@@ -22,7 +22,8 @@ typedef struct ShapePen {
     FlShapedRun out;
     FlFontId font;
     i64 units_per_em;
-    i64 q4;
+    i64 x_q4;
+    i64 y_q4;
     i64 base;
     i64 units;
 } ShapePen;
@@ -77,8 +78,8 @@ static kbts_font* kb_font(FontShaperFont* font) {
     return font != nullptr ? &font->font : nullptr;
 }
 
-static i64 units_to_26_6(const ShapePen* pen, i64 units) {
-    const i64 scaled = units * pen->q4 * 16;
+static i64 units_to_26_6(const ShapePen* pen, i64 units, i64 q4) {
+    const i64 scaled = units * q4 * 16;
     const i64 half = pen->units_per_em / 2;
     return (scaled >= 0 ? scaled + half : scaled - half) / pen->units_per_em;
 }
@@ -95,8 +96,8 @@ static void pen_emit_glyph(ShapePen* pen, const kbts_glyph* glyph) {
     *out = (FlShapedGlyph) {
         .font = pen->font,
         .glyph_index = glyph->Id,
-        .x = (i32)(pen->base + units_to_26_6(pen, pen->units + glyph->OffsetX)),
-        .y = (i32)units_to_26_6(pen, glyph->OffsetY),
+        .x = (i32)(pen->base + units_to_26_6(pen, pen->units + glyph->OffsetX, pen->x_q4)),
+        .y = (i32)units_to_26_6(pen, glyph->OffsetY, pen->y_q4),
         .byte_offset = glyph_byte_offset(pen, glyph),
     };
     pen->out.count++;
@@ -110,7 +111,7 @@ static void pen_emit_run(ShapePen* pen, const FontShaperFace* face, kbts_run* ru
     while (kbts_GlyphIteratorNext(&run->Glyphs, &glyph)) {
         pen_emit_glyph(pen, glyph);
     }
-    pen->base += units_to_26_6(pen, pen->units);
+    pen->base += units_to_26_6(pen, pen->units, pen->x_q4);
     pen->units = 0;
 }
 
@@ -125,7 +126,8 @@ static void shape_text(kbts_shape_context* context, FlString text) {
 }
 
 static FlShapedRun collect_runs(kbts_shape_context* context, const FontShaperRun* run, FlArena* arena) {
-    ShapePen pen = { .context = context, .arena = arena, .q4 = run->size_q4 };
+    const i64 x_q4 = run->size_x_q4 != 0 ? run->size_x_q4 : run->size_q4;
+    ShapePen pen = { .context = context, .arena = arena, .x_q4 = x_q4, .y_q4 = run->size_q4 };
     pen.out.glyphs = arena_pos_type(arena, FlShapedGlyph);
     kbts_run shaped;
     while (kbts_ShapeRun(context, &shaped)) {

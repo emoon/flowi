@@ -9,6 +9,7 @@ typedef struct Entry {
     FlFontId font;
     FlFontId fallback;
     u16 size_q4;
+    u16 size_x_q4;
     FlString text;
     FlShapedRun shaped;
 } Entry;
@@ -47,8 +48,13 @@ void shaped_run_cache_clear(ShapedRunCache* self) {
     self->bytes = 0;
 }
 
+static u16 effective_size_x_q4(const FontShaperRun* run) {
+    return run->size_x_q4 != 0 ? run->size_x_q4 : run->size_q4;
+}
+
 static u64 entry_hash(const FontShaperRun* run, FlString text) {
-    const u64 fonts = (u64)run->primary.id << 32 | (u64)run->fallback.id << 16 | run->size_q4;
+    const u64 x_q4 = effective_size_x_q4(run);
+    const u64 fonts = (((u64)run->primary.id << 40) | ((u64)run->fallback.id << 24) | ((u64)run->size_q4 << 12)) ^ x_q4;
     return hashmap_hash(text.data, text.length) ^ fonts;
 }
 
@@ -58,7 +64,8 @@ static bool same_text(FlString a, FlString b) {
 
 static bool entry_matches(const Entry* entry, const FontShaperRun* run, FlString text) {
     const bool fonts = entry->font == run->primary.id && entry->fallback == run->fallback.id;
-    return fonts && entry->size_q4 == run->size_q4 && same_text(entry->text, text);
+    return fonts && entry->size_q4 == run->size_q4 && entry->size_x_q4 == effective_size_x_q4(run)
+           && same_text(entry->text, text);
 }
 
 bool shaped_run_cache_find(ShapedRunCache* self, const FontShaperRun* run, FlString text, FlShapedRun* out) {
@@ -92,6 +99,7 @@ FlShapedRun shaped_run_cache_store(ShapedRunCache* self, const FontShaperRun* ru
         .font = run->primary.id,
         .fallback = run->fallback.id,
         .size_q4 = run->size_q4,
+        .size_x_q4 = effective_size_x_q4(run),
         .text = { .data = text_copy, .length = text.length },
         .shaped = { .glyphs = glyphs, .count = shaped.count, .width = shaped.width },
     };

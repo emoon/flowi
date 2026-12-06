@@ -236,14 +236,21 @@ static void rasterize_ascii_glyph(FT_Face ft_face, SwAtlas* atlas, Glyph* glyph,
 
 // Rasterize ASCII 0-127 into an atlas using a FreeType face.
 
-static void rasterize_and_update_glyph_table(FT_Face ft_face, SwAtlas* atlas, u16 font_size,
-                                             FontRenderMode render_mode) {
+static void sw_ft_set_size(FT_Face face, u16 size, float pixel_aspect) {
+    const float pa = pixel_aspect > 0.0f ? pixel_aspect : 1.0f;
+    const float dpi = 72.0f * pa + 0.5f;
+    const FT_UInt horz_dpi = dpi >= 1.0f ? (FT_UInt)dpi : 72u;
+    FT_Set_Char_Size(face, 0, (FT_F26Dot6)size << 6, horz_dpi, 72);
+}
+
+static void rasterize_and_update_glyph_table(FT_Face ft_face, SwAtlas* atlas, u16 font_size, FontRenderMode render_mode,
+                                             float pixel_aspect) {
     int ascii_count = 128;
     Glyph* ascii_glyphs = arena_alloc_array_zero(atlas->arena, Glyph, ascii_count);
     atlas->glyphs = arena_alloc_array_zero(atlas->arena, Glyph*, ft_face->num_glyphs);
     atlas->glyph_count = (u32)ft_face->num_glyphs;
 
-    FT_Set_Pixel_Sizes(ft_face, font_size, font_size);
+    sw_ft_set_size(ft_face, font_size, pixel_aspect);
 
     for_count(char_code, ascii_count) {
         rasterize_ascii_glyph(ft_face, atlas, &ascii_glyphs[char_code], char_code, render_mode);
@@ -254,7 +261,7 @@ static void rasterize_and_update_glyph_table(FT_Face ft_face, SwAtlas* atlas, u1
 // guarantee no other thread uses it concurrently.
 
 static bool rasterize_atlas_with_temp_face(FT_Library library, SwFace* face, SwAtlas* atlas, u16 size,
-                                           FontRenderMode render_mode) {
+                                           FontRenderMode render_mode, float pixel_aspect) {
     if (face->font_data == nullptr || face->font_data_size == 0) {
         log_error("rasterize_atlas_with_temp_face: font_data is null or empty");
         return false;
@@ -265,9 +272,9 @@ static bool rasterize_atlas_with_temp_face(FT_Library library, SwFace* face, SwA
         return false;
     }
 
-    FT_Set_Pixel_Sizes(temp_face, 0, size);
+    sw_ft_set_size(temp_face, size, pixel_aspect);
     atlas->line_height = temp_face->size->metrics.height;
-    rasterize_and_update_glyph_table(temp_face, atlas, size, render_mode);
+    rasterize_and_update_glyph_table(temp_face, atlas, size, render_mode, pixel_aspect);
 
     FT_Done_Face(temp_face);
     return true;
@@ -278,6 +285,7 @@ typedef struct AtlasRasterizeContext {
     SwAtlas* atlas;
     u16 size;
     FontRenderMode render_mode;
+    float pixel_aspect;
 } AtlasRasterizeContext;
 
 // Job function for atlas rasterization; runs on a background thread with a job-local FT_Library.
@@ -297,7 +305,8 @@ static void atlas_rasterize_job(void* user_data, FlJobsWorkerInfo info) {
         return;
     }
 
-    bool success = rasterize_atlas_with_temp_face(library, ctx->face, ctx->atlas, ctx->size, ctx->render_mode);
+    bool success = rasterize_atlas_with_temp_face(library, ctx->face, ctx->atlas, ctx->size, ctx->render_mode,
+                                                  ctx->pixel_aspect);
     FT_Done_FreeType(library);
     ctx->atlas->status = success ? FontStatus_Ready : FontStatus_Failed;
 }
@@ -428,8 +437,8 @@ static SwFace* sw_face_get(SwGlyphCache* self, FlFontId font_id) {
     return face;
 }
 
-static void init_on_demand_atlas(SwAtlas* atlas, FT_Face ft_face) {
-    FT_Set_Pixel_Sizes(ft_face, 0, atlas->size);
+static void init_on_demand_atlas(SwAtlas* atlas, FT_Face ft_face, float pixel_aspect) {
+    sw_ft_set_size(ft_face, atlas->size, pixel_aspect);
     atlas->line_height = ft_face->size->metrics.height;
     atlas->glyphs = arena_alloc_array_zero(atlas->arena, Glyph*, ft_face->num_glyphs);
     atlas->glyph_count = (u32)ft_face->num_glyphs;
@@ -451,8 +460,10 @@ static SwAtlas* create_atlas_at_size(SwGlyphCache* self, SwFace* face, u16 size)
     atlas->arena = arena_new();
     atlas->size = size;
 
+    const float pixel_aspect = font_cache_get_pixel_aspect(self->shared);
+
     if (face->on_demand_face != nullptr && font_cache_is_fallback_font(self->shared, face->id)) {
-        init_on_demand_atlas(atlas, face->on_demand_face);
+        init_on_demand_atlas(atlas, face->on_demand_face, pixel_aspect);
         return atlas;
     }
 
@@ -463,6 +474,7 @@ static SwAtlas* create_atlas_at_size(SwGlyphCache* self, SwFace* face, u16 size)
     ctx->atlas = atlas;
     ctx->size = size;
     ctx->render_mode = self->render_mode;
+    ctx->pixel_aspect = pixel_aspect;
 
     // Ensure all writes to atlas are visible to the worker thread before the job starts.
     atomic_thread_fence(memory_order_release);
@@ -527,7 +539,7 @@ static void copy_gray_bitmap(Glyph* glyph, const FT_Bitmap* bitmap, FlArena* are
 // Rasterize a single glyph from a FreeType face (on-demand path for glyphs the atlas job did not rasterize).
 
 static Glyph* rasterize_glyph_from_face(SwGlyphCache* self, SwAtlas* atlas, FT_Face ft_face, u32 glyph_index) {
-    FT_Set_Pixel_Sizes(ft_face, 0, atlas->size);
+    sw_ft_set_size(ft_face, atlas->size, font_cache_get_pixel_aspect(self->shared));
 
     if (FT_Load_Glyph(ft_face, glyph_index, glyph_load_flags(self->render_mode)) != 0) {
         return nullptr;

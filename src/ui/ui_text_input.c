@@ -23,6 +23,11 @@ static inline float ui_scale_of(const FlUiCtx* ctx) {
     return ctx->ui_scale > 0.0f ? ctx->ui_scale : 1.0f;
 }
 
+static inline float ui_scale_x_of(const FlUiCtx* ctx) {
+    const float pa = ctx->pixel_aspect > 0.0f ? ctx->pixel_aspect : 1.0f;
+    return ui_scale_of(ctx) * pa;
+}
+
 // Authored lengths of the field's chrome.
 static const float s_widget_height = (float)FlWidgetHeight_SM;
 static const float s_border_width = (float)FlBorderWidth_Medium;
@@ -181,9 +186,9 @@ static void scroll_to_cursor(const TextField* f, float visible_width) {
 
     // The scroll offset and cursor_x are in screen coordinates (Clay takes manual scroll_pos unscaled), so
     // the authored viewport width and margin are scaled into the same space.
-    const float scale = ui_scale_of(f->ctx);
-    const float visible_px = visible_width * scale;
-    const float margin_px = 10.0f * scale;
+    const float scale_x = ui_scale_x_of(f->ctx);
+    const float visible_px = visible_width * scale_x;
+    const float margin_px = 10.0f * scale_x;
     const float cursor_x = cursor_offset(f);
     const float cursor_screen_x = cursor_x - state->scroll_offset_x;
 
@@ -262,13 +267,14 @@ static FieldBox bordered_box(const FlTextInputConfig* cfg) {
 static FieldBox borderless_box(const FlUiCtx* ctx, u32 clay_id) {
     const FlElementState last = ui_get_element_state_by_id(clay_id);
     const float scale = ui_scale_of(ctx);
+    const float scale_x = ui_scale_x_of(ctx);
     return (FieldBox) {
         .outer_width = sizing_grow(),
         .outer_height = sizing_grow(),
         .inner_width = sizing_grow(),
         .inner_height = sizing_grow(),
         .content_height = last.size.y / scale,
-        .visible_width = last.size.x / scale,
+        .visible_width = last.size.x / scale_x,
         .text_align = LayoutAlignmentY_Center,
     };
 }
@@ -292,6 +298,7 @@ static void render_cursor(const TextField* f, const FieldBox* box, u32 clay_id) 
     // Everything below is screen coordinates. The cursor offset and the font metrics are measured at the scaled
     // size; the chrome lengths and the hairline constants are authored lengths and are scaled here.
     const float scale = ui_scale_of(ctx);
+    const float scale_x = ui_scale_x_of(ctx);
     const float text_height = ui_text_edit_measure(ctx, S("M")).y;
     const float text_top = (box->content_height * scale - text_height) / 2.0f;
     const FlColor color = ui_get_theme_colors(ctx)->text.primary;
@@ -301,12 +308,13 @@ static void render_cursor(const TextField* f, const FieldBox* box, u32 clay_id) 
 
     // Slightly taller than the text, offset 1px up so it extends 1px above and 3px below.
     Clay_ElementDeclaration cursor_decl = {
-        .layout = { .sizing = { .width = clay_fixed(2.0f * scale), .height = clay_fixed(text_height + 4.0f * scale) } },
+        .layout
+        = { .sizing = { .width = clay_fixed(2.0f * scale_x), .height = clay_fixed(text_height + 4.0f * scale) } },
         .backgroundColor = (Clay_Color) { color.r, color.g, color.b, color.a },
         .floating = { .attachTo = CLAY_ATTACH_TO_ELEMENT_WITH_ID,
                       .parentId = clay_id,
                       .attachPoints = { .element = CLAY_ATTACH_POINT_LEFT_TOP, .parent = CLAY_ATTACH_POINT_LEFT_TOP },
-                      .offset = { .x = box->padding * scale + cursor_offset(f) - state->scroll_offset_x,
+                      .offset = { .x = box->padding * scale_x + cursor_offset(f) - state->scroll_offset_x,
                                   .y = text_top - 1.0f * scale },
                       .zIndex = 10 },
     };

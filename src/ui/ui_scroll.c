@@ -84,17 +84,27 @@ static bool get_element_bounds(u32 element_id, FlVec2* out_pos, FlVec2* out_size
     return true;
 }
 
+static f32 scroll_axis_scale(const FlUiCtx* ctx, bool is_vertical) {
+    f32 scale_y = ui_scale_or_one(ctx->ui_scale);
+    if (is_vertical) {
+        return scale_y;
+    }
+    f32 pa = ctx->pixel_aspect > 0.0f ? ctx->pixel_aspect : 1.0f;
+    return scale_y * pa;
+}
+
 static void handle_mouse_wheel(ScrollAreaState* state, FlVec2 max_scroll, f32 scroll_speed, bool smooth_scroll) {
     FlVec2 wheel = ui_get_mouse_wheel();
     if (wheel.x == 0.0f && wheel.y == 0.0f) {
         return;
     }
 
-    // Apply the scroll-speed multiplier. wheel.y is positive when scrolling up, and scrolling content up
-    // decreases the offset.
+    // Apply the scroll-speed multiplier in physical pixels (scroll_speed is authored logical px/notch).
+    // wheel.y is positive when scrolling up, and scrolling content up decreases the offset.
+    const FlUiCtx* ctx = g_ui_ctx;
     FlVec2 scroll_delta = {
-        .x = -wheel.x * scroll_speed,
-        .y = -wheel.y * scroll_speed,
+        .x = -wheel.x * scroll_speed * scroll_axis_scale(ctx, false),
+        .y = -wheel.y * scroll_speed * scroll_axis_scale(ctx, true),
     };
 
     if (smooth_scroll) {
@@ -156,7 +166,7 @@ static f32 vec2_along(FlVec2 v, bool is_vertical) {
 }
 
 static f32 scrollbar_track_length(const FlUiCtx* ctx, const ItemState* item, bool is_vertical) {
-    f32 measured = vec2_along(item->state.size, is_vertical) / ui_scale_or_one(ctx->ui_scale);
+    f32 measured = vec2_along(item->state.size, is_vertical) / scroll_axis_scale(ctx, is_vertical);
     return positive_or(measured, 100.0f); // Fallback for first frame
 }
 
@@ -241,10 +251,12 @@ static FlSignal scrollbar_on_track(float* value, FlScrollbarConfig cfg, Scrollba
     f32 range = cfg.max - cfg.min;
     f32 normalized = range > 0.0f ? (*value - cfg.min) / range : 0.0f;
 
-    f32 scale = ui_scale_or_one(ctx->ui_scale);
-    FlVec2 mouse = { ctx->input_state.mouse.x / scale, ctx->input_state.mouse.y / scale };
+    f32 scale_x = scroll_axis_scale(ctx, false);
+    f32 scale_y = scroll_axis_scale(ctx, true);
+    FlVec2 mouse = { ctx->input_state.mouse.x / scale_x, ctx->input_state.mouse.y / scale_y };
     f32 mouse_pos = vec2_along(mouse, is_vertical);
-    f32 track_start = vec2_along(item->state.pos, is_vertical) / scale + (f32)track.end_pad;
+    f32 track_start
+        = vec2_along(item->state.pos, is_vertical) / scroll_axis_scale(ctx, is_vertical) + (f32)track.end_pad;
 
     if (signal.pressed) {
         f32 thumb_start = track_start + normalized * usable_track;
@@ -639,7 +651,7 @@ static void scroll_to_widget_internal(u32 widget_clay_id, FlScrollToOptions opts
         .viewport_height = viewport.h,
         .max_scroll = max_scroll_y,
         .current_target = scroll->scroll_target.y,
-        .margin = positive_or(opts.margin, SCROLL_DEFAULT_MARGIN),
+        .margin = positive_or(opts.margin, SCROLL_DEFAULT_MARGIN) * scroll_axis_scale(ctx, true),
     };
     f32 new_scroll_y = scroll_target_for_align(opts.align, geometry);
     if (opts.align == FlScrollAlign_Nearest) {

@@ -77,11 +77,13 @@ struct FlFontCache {
     StatsRegistry* stats;
     FontShaper* shaper;
     ShapedRunCache* shaped_runs;
+    float pixel_aspect;
 };
 
 FlFontCache* font_cache_new(FlArena* arena) {
     FlFontCache* cache = arena_alloc_zero(arena, FlFontCache);
     cache->next_id = 1;
+    cache->pixel_aspect = 1.0f;
     cache->arena = arena_new();
     cache->shape_arena = arena_new();
     cache->tab_arena = arena_new();
@@ -454,10 +456,39 @@ static bool face_has_metrics(const FontFace* face) {
            && face->metrics_face != nullptr;
 }
 
-// Size a metrics face to a quarter-px key: 26.6 nominal height q4 << 4 at 72 dpi, the same FT_Request_Size
-// that FT_Set_Pixel_Sizes issues when the key is a whole pixel; fractional keys size at fractional ppem.
-static void ft_set_size_q4(FT_Face face, u16 q4) {
-    FT_Set_Char_Size(face, 0, (FT_F26Dot6)q4 << 4, 72, 72);
+static FT_UInt ft_horz_dpi(float pixel_aspect) {
+    const float pa = pixel_aspect > 0.0f ? pixel_aspect : 1.0f;
+    const float dpi = 72.0f * pa + 0.5f;
+    return dpi >= 1.0f ? (FT_UInt)dpi : 72u;
+}
+
+void font_cache_set_pixel_aspect(FlFontCache* self, float pixel_aspect) {
+    if (self == nullptr) {
+        return;
+    }
+    const float pa = pixel_aspect > 0.0f ? pixel_aspect : 1.0f;
+    if (self->pixel_aspect == pa) {
+        return;
+    }
+    self->pixel_aspect = pa;
+    shaped_run_cache_clear(self->shaped_runs);
+    for_count(i, self->face_count) {
+        FontFace* face = &self->faces[i];
+        face->ascii_glyphs_size = 0;
+        if (face->arena != nullptr) {
+            hashmap_new(&face->glyph_cache, face->arena, 256);
+            hashmap_new(&face->fixed_advances, face->arena, 16);
+        }
+    }
+}
+
+float font_cache_get_pixel_aspect(const FlFontCache* self) {
+    return (self != nullptr && self->pixel_aspect > 0.0f) ? self->pixel_aspect : 1.0f;
+}
+
+// Size a metrics face to a quarter-px key: 26.6 nominal height q4 << 4 at (72 * pixel_aspect, 72) dpi.
+static void ft_set_size_q4(FT_Face face, u16 q4, float pixel_aspect) {
+    FT_Set_Char_Size(face, 0, (FT_F26Dot6)q4 << 4, ft_horz_dpi(pixel_aspect), 72);
 }
 
 // Advance and outline come from the same face. The advance is zero when no face maps the codepoint.
@@ -474,7 +505,7 @@ static CachedGlyph ft_compute_glyph(FlFontCache* self, FontFace* face, u16 q4, u
 
     mutex_lock_auto(&self->ft_lock);
     FT_Face mf = resolved->metrics_face;
-    ft_set_size_q4(mf, q4);
+    ft_set_size_q4(mf, q4, self->pixel_aspect);
     if (FT_Load_Glyph(mf, glyph.glyph_index, FT_LOAD_NO_BITMAP | FT_LOAD_COMPUTE_METRICS) == 0) {
         out.advance = (int)mf->glyph->advance.x;
     }
@@ -652,7 +683,7 @@ static FlFontMetrics face_vmetrics(FlFontCache* self, FontFace* face, u16 q4) {
             FT_Face mf = face->metrics_face;
             if (mf != nullptr && q4 != 0) {
                 mutex_lock_auto(&self->ft_lock);
-                ft_set_size_q4(mf, q4);
+                ft_set_size_q4(mf, q4, self->pixel_aspect);
                 out.ascent = (float)mf->size->metrics.ascender / 64.0f;
                 out.descent = (float)-mf->size->metrics.descender / 64.0f;
                 out.line_height = (float)mf->size->metrics.height / 64.0f;
@@ -769,7 +800,14 @@ static bool kb_request(const AdvanceRun* run, FontShaperRun* out) {
         return false;
     }
     const FontFace* fallback = run_fallback(run);
-    *out = (FontShaperRun) { .primary = { .font = face->shaper_font, .id = face->id }, .size_q4 = run->q4 };
+    const float pa = run->cache->pixel_aspect > 0.0f ? run->cache->pixel_aspect : 1.0f;
+    const float x_q4_f = (float)run->q4 * pa + 0.5f;
+    const u16 size_x_q4 = x_q4_f >= 65535.0f ? 65535 : (u16)(x_q4_f >= 1.0f ? x_q4_f : 1.0f);
+    *out = (FontShaperRun) {
+        .primary = { .font = face->shaper_font, .id = face->id },
+        .size_q4 = run->q4,
+        .size_x_q4 = size_x_q4,
+    };
     if (fallback == nullptr) {
         return true;
     }
@@ -1130,7 +1168,7 @@ bool font_cache_get_glyph_outline(FlFontCache* self, FlFontId font_id, u16 size_
     // Held across the whole extraction: the size request, glyph load, both decompose passes, and the CBox/
     // advance reads all touch shared per-face and library state that a worker-thread face build could corrupt.
     mutex_lock_auto(&self->ft_lock);
-    ft_set_size_q4(mf, size_q4);
+    ft_set_size_q4(mf, size_q4, self->pixel_aspect);
 
     if (!load_outline_glyph(mf, glyph_id)) {
         return false;

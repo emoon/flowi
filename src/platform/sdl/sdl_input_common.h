@@ -21,6 +21,11 @@ typedef struct SdlInputCommon {
     // the event's window (drawable size over window size).
     float mouse_scale;
 
+    // Optional host render dimensions: when the SDL renderer uses SDL_RenderSetLogicalSize with a non-square preview
+    // aspect (e.g. 640x480 presenting a 640x240 framebuffer), mouse coordinates map from SDL logical size to these.
+    float render_width;
+    float render_height;
+
     // The window whose close counts as a quit (0 for any window).
     u32 quit_window_id;
 

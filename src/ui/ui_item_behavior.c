@@ -169,7 +169,7 @@ static void apply_drag_signals(const ItemInput* in, FlSignal* signal) {
 }
 
 static void apply_wheel_signal(const ItemInput* in, FlSignal* signal) {
-    if (signal->hovered) {
+    if (in->ui->hot_scroll_target_id == in->widget_id) {
         signal->wheel_delta.x = in->ui->input_state.mouse.wheel_x_cached;
         signal->wheel_delta.y = in->ui->input_state.mouse.wheel_y_cached;
     }

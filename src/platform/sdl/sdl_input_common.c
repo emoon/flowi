@@ -71,6 +71,29 @@ static float sdl_pointer_scale(const SdlInputCommon* self, Uint32 window_id) {
     return sdl_window_pixel_scale(SDL_GetWindowFromID(window_id));
 }
 
+// Per-axis pointer scale: when SDL_RenderSetLogicalSize presents a non-square framebuffer (e.g. 640x240 in a 640x480
+// 4:3 preview), map SDL's logical-size mouse coordinates directly into the host's render dimensions.
+static void sdl_pointer_scale_xy(const SdlInputCommon* self, Uint32 window_id, float* out_x, float* out_y) {
+    SDL_Window* window = SDL_GetWindowFromID(window_id);
+    if (window != nullptr && self->render_width > 0.0f && self->render_height > 0.0f) {
+        SDL_Renderer* renderer = SDL_GetRenderer(window);
+        if (renderer != nullptr) {
+            int log_w = 0;
+            int log_h = 0;
+            SDL_RenderGetLogicalSize(renderer, &log_w, &log_h);
+            if (log_w > 0 && log_h > 0) {
+                const float base = self->mouse_scale > 0.0f ? self->mouse_scale : 1.0f;
+                *out_x = (self->render_width / (float)log_w) * base;
+                *out_y = (self->render_height / (float)log_h) * base;
+                return;
+            }
+        }
+    }
+    const float scale = sdl_pointer_scale(self, window_id);
+    *out_x = scale;
+    *out_y = scale;
+}
+
 static void push_window_event(FlUiCtx* ctx, FlWindowEventType type, u64 timestamp) {
     FlWindowEvent event = { .type = type, .timestamp = timestamp };
     platform_input_push_window_event(ctx, event);
@@ -192,12 +215,14 @@ static void translate_mouse_motion(SdlInputCommon* self, FlUiCtx* ctx, const SDL
         platform_input_push_mouse_event(ctx, event);
         return;
     }
-    const float scale = sdl_pointer_scale(self, m->windowID);
+    float scale_x = 1.0f;
+    float scale_y = 1.0f;
+    sdl_pointer_scale_xy(self, m->windowID, &scale_x, &scale_y);
     FlMouseEvent event = { .type = FlMouseEvent_Move,
-                           .move = { .x = (float)m->x * scale,
-                                     .y = (float)m->y * scale,
-                                     .delta_x = (float)m->xrel * scale,
-                                     .delta_y = (float)m->yrel * scale },
+                           .move = { .x = (float)m->x * scale_x,
+                                     .y = (float)m->y * scale_y,
+                                     .delta_x = (float)m->xrel * scale_x,
+                                     .delta_y = (float)m->yrel * scale_y },
                            .timestamp = timestamp };
     platform_input_push_mouse_event(ctx, event);
 }
@@ -208,11 +233,13 @@ static void translate_mouse_button(const SdlInputCommon* self, FlUiCtx* ctx, con
     if (button == FlMouseButton_Count) {
         return;
     }
-    const float scale = sdl_pointer_scale(self, b->windowID);
+    float scale_x = 1.0f;
+    float scale_y = 1.0f;
+    sdl_pointer_scale_xy(self, b->windowID, &scale_x, &scale_y);
     FlMouseEvent event = { .type = is_down ? FlMouseEvent_Button_Down : FlMouseEvent_Button_Up,
                            .button = { .button = button,
-                                       .x = (float)b->x * scale,
-                                       .y = (float)b->y * scale,
+                                       .x = (float)b->x * scale_x,
+                                       .y = (float)b->y * scale_y,
                                        .click_count = is_down ? b->clicks : 0 },
                            .timestamp = timestamp };
     platform_input_push_mouse_event(ctx, event);

@@ -135,6 +135,13 @@ impl Input {
         unsafe { crate::sys::fl_input_get_scale() }
     }
 
+    /// Returns the pixel aspect ratio (horizontal scale / vertical scale; 1.0 for square pixels).
+    #[inline]
+    pub fn get_pixel_aspect() -> f32 {
+        let _frame = crate::frame_thread::frame_thread_guard("Input::get_pixel_aspect");
+        unsafe { crate::sys::fl_input_get_pixel_aspect() }
+    }
+
     /// Starts a drag that hides the cursor and is not stopped by the screen edge.
     ///
     /// Read the motion with `Input::mouse_drag_delta`, which is multiplied by `scale`. Call

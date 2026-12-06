@@ -379,7 +379,8 @@ pub use toolkit::dock::*;
 
 /// The embedded host tier: the opaque `Host` handle, its settings and the `fl_host_*` functions.
 pub use toolkit::host::{
-    fl_host_create, fl_host_destroy, fl_host_frame_begin, fl_host_frame_end, fl_host_read_pixels, Host, HostSettings,
+    fl_host_create, fl_host_destroy, fl_host_frame_begin, fl_host_frame_end, fl_host_read_pixels, fl_host_set_scale,
+    Host, HostSettings,
 };
 
 /// The SDL event pump for an embedded host: the opaque `SdlPump` handle, its settings, the pad callback and the

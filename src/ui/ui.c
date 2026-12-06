@@ -211,6 +211,7 @@ FlUiCtx* ui_create(FlArena* arena, UiShared* shared) {
     // Identity scale until the app pushes an absolute pair via ui_set_scale.
     ctx->ui_scale = 1.0f;
     ctx->text_scale = 1.0f;
+    ctx->pixel_aspect = 1.0f;
 
     // Cursor starts visible (zero-init leaves requested_cursor at the arrow, the per-frame default).
     ctx->cursor_visible = true;
@@ -439,13 +440,9 @@ void ui_ctx_set_dock_workspace(FlUiCtx* ctx, struct FlDockWorkspace* ws) {
     ctx->dock_workspace = ws; // non-owning: the shared registry owns the workspace
 }
 
-// The previous frame's hot_id decides the wheel's arbiter.
+// The previous frame's topmost hovered scroll target decides the wheel's arbiter.
 static bool hot_item_is_scroll_target(const FlUiCtx* self) {
-    if (self->hot_id == 0) {
-        return false;
-    }
-    ItemState* hot_item = hashmap_get(&self->shared->item_state, self->hot_id);
-    return hot_item && (hot_item->flags & FlItemFlags_scroll_target);
+    return self->hot_scroll_target_id != 0;
 }
 
 // Worst case is every item in the hashmap being focusable, plus 4x headroom for items created during the
@@ -505,6 +502,7 @@ void ui_update_begin(FlUiCtx* self) {
     painter_begin_frame(self->painter, (PainterFrame) { .font_cache = self->shared->font_cache,
                                                         .ui_scale = self->ui_scale,
                                                         .text_scale = self->text_scale,
+                                                        .pixel_aspect = self->pixel_aspect,
                                                         .state_arena = self->render_frame_allocator_state });
 
     list_uniform_begin_update(self->list_uniform_ctx);
@@ -814,11 +812,14 @@ FlVec2 ui_mouse_position(FlLayoutId layout_id) {
         return (FlVec2) { 0 };
     }
 
-    const float ui_scale = g_ui_ctx->ui_scale;
-    const float inv_scale = ui_scale != 0.0f ? 1.0f / ui_scale : 0.0f;
+    const float ui_scale_y = g_ui_ctx->ui_scale;
+    const float pa = g_ui_ctx->pixel_aspect > 0.0f ? g_ui_ctx->pixel_aspect : 1.0f;
+    const float ui_scale_x = ui_scale_y * pa;
+    const float inv_x = ui_scale_x != 0.0f ? 1.0f / ui_scale_x : 0.0f;
+    const float inv_y = ui_scale_y != 0.0f ? 1.0f / ui_scale_y : 0.0f;
     return (FlVec2) {
-        .x = (g_ui_ctx->input_state.mouse.x - state.pos.x) * inv_scale,
-        .y = (g_ui_ctx->input_state.mouse.y - state.pos.y) * inv_scale,
+        .x = (g_ui_ctx->input_state.mouse.x - state.pos.x) * inv_x,
+        .y = (g_ui_ctx->input_state.mouse.y - state.pos.y) * inv_y,
     };
 }
 
@@ -849,8 +850,7 @@ void ui_track_element(FlLayoutId layout_id) {
 FlVec2 ui_mouse_wheel_delta(FlLayoutId layout_id) {
     FlUiCtx* self = g_ui_ctx;
     u32 clay_id = ui_layout_id_to_clay_id(layout_id);
-    ItemState* item = hashmap_get(&self->shared->item_state, clay_id);
-    if (item == nullptr || !item->state.hot) {
+    if (clay_id == 0 || self->hot_scroll_target_id != clay_id) {
         return (FlVec2) { 0 };
     }
     return (FlVec2) {
@@ -1030,6 +1030,7 @@ void ui_update_end(FlUiCtx* self, float dt) {
 
     // hot_id is what the next frame reads.
     self->hot_id = self->next_hot_id;
+    self->hot_scroll_target_id = self->next_hot_scroll_target_id;
 
     ui_navigation_update(self);
 
@@ -1071,7 +1072,8 @@ void ui_text_styled_impl(FlString string, FlTextConfig config) {
     // crossing for the Clay path; the measure callback and clay_to_render_ir read these fields back.
     const float text_scale = self->text_scale > 0.0f ? self->text_scale : 1.0f;
     u16 authored_size = config.font_size ? config.font_size : font_cache_get_size(self->shared->font_cache, font_id);
-    u16 font_size = (u16)max((float)authored_size * text_scale + 0.5f, 1.0f);
+    const float min_px = text_scale < 1.0f ? min((float)authored_size, 8.0f) : 1.0f;
+    u16 font_size = (u16)max((float)authored_size * text_scale + 0.5f, min_px);
 
     Clay_TextElementConfig clay_config
         = { .fontId = font_id,
@@ -1098,19 +1100,29 @@ FlVec2 ui_get_screen_size(void) {
 // multiplies authored logical pixels by them, and computes nothing. Composition (monitor DPI x user zoom, or a
 // reference-fit policy) lives in the app layer, which pushes the product here.
 
-void ui_set_scale(float ui_scale, float text_scale) {
+void ui_set_scale_ex(float ui_scale, float text_scale, float pixel_aspect) {
     FlUiCtx* ctx = g_ui_ctx;
+    const float pa = pixel_aspect > 0.0f ? pixel_aspect : 1.0f;
 
     ctx->ui_scale = ui_scale;
     ctx->text_scale = text_scale;
+    ctx->pixel_aspect = pa;
 
-    // Glyph/SVG pixel sizes key on the UI scale, so the GPU backend regenerates its atlases here (no-op for the
-    // software backend). This seam, not a resolution change, is the regen trigger.
+    if (ctx->shared->font_cache != nullptr) {
+        font_cache_set_pixel_aspect(ctx->shared->font_cache, pa);
+    }
+    image_set_ui_scale(ui_scale);
+
+    // Glyph/SVG pixel sizes key on the UI scale, so backends regenerate atlases here.
     if (ctx->shared->renderer.scale_changed) {
         ctx->shared->renderer.scale_changed(ctx->shared->renderer.user_data, ui_scale);
     }
 
-    log_info("UI scale set to ui_scale=%.3f, text_scale=%.3f", ui_scale, text_scale);
+    log_info("UI scale set to ui_scale=%.3f, text_scale=%.3f, pixel_aspect=%.3f", ui_scale, text_scale, pa);
+}
+
+void ui_set_scale(float ui_scale, float text_scale) {
+    ui_set_scale_ex(ui_scale, text_scale, 1.0f);
 }
 
 void ui_set_display_resolution(int width, int height) {
@@ -1136,6 +1148,11 @@ float ui_get_scale(void) {
 float ui_get_text_scale(void) {
     FlUiCtx* ctx = g_ui_ctx;
     return ctx ? ctx->text_scale : 1.0f;
+}
+
+float ui_get_pixel_aspect(void) {
+    FlUiCtx* ctx = g_ui_ctx;
+    return (ctx && ctx->pixel_aspect > 0.0f) ? ctx->pixel_aspect : 1.0f;
 }
 
 void ui_background_set(ImageHandle handle) {

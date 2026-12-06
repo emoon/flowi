@@ -56,5 +56,7 @@ extern "C" {
     /// The format is RGB24 for the software renderer and RGBA8 for the GPU. Returns false if the render backend
     /// cannot read its pixels back.
     pub fn fl_host_read_pixels(host: *mut crate::sys::Host, out: *mut crate::sys::PixelReadback) -> bool;
+    /// Sets the UI scale, text scale, and pixel aspect ratio on the host's window context.
+    pub fn fl_host_set_scale(host: *mut crate::sys::Host, ui_scale: f32, text_scale: f32, pixel_aspect: f32);
 }
 

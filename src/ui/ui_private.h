@@ -455,15 +455,18 @@ typedef struct FlUiCtx {
     float layout_width;
     float layout_height;
 
-    // UI scale: two absolute factors the core is handed via ui_set_scale. Authored logical pixels are
-    // multiplied by ui_scale (chrome) / text_scale (type). Default (1.0, 1.0).
+    // UI scale: absolute factors handed via ui_set_scale / ui_set_scale_ex. Authored logical pixels are
+    // multiplied by ui_scale * pixel_aspect (horizontal chrome), ui_scale (vertical chrome), and text_scale (type).
     float ui_scale;
     float text_scale;
+    float pixel_aspect;
 
     // IMGUI interaction tracking
-    u32 hot_id;      // ID of widget mouse is over
-    u32 active_id;   // ID of widget being interacted with
-    u32 next_hot_id; // Hot ID for next frame (built during frame)
+    u32 hot_id;               // ID of widget mouse is over
+    u32 active_id;            // ID of widget being interacted with
+    u32 next_hot_id;          // Hot ID for next frame (built during frame)
+    u32 hot_scroll_target_id; // Topmost hovered FlItemFlags_scroll_target (independent of non-scroll children)
+    u32 next_hot_scroll_target_id;
 
     // Mouse state captured at ui_update_begin (before input clears the flags)
     bool mouse_pressed_this_frame;

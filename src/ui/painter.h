@@ -34,8 +34,10 @@ typedef struct PainterFrame {
     struct FlFontCache* font_cache;
     // ui_scale / text_scale: absolute, set by the app via ui_set_scale. Font handles carry authored sizes,
     // so text draws multiply text_scale in themselves; text_scale <= 0 means 1.0.
+    // pixel_aspect: horizontal-to-vertical pixel aspect multiplier (<= 0 means 1.0, square pixels).
     float ui_scale;
     float text_scale;
+    float pixel_aspect;
     // Per-frame state; can be the same arena used for Clay state.
     struct FlArena* state_arena;
 } PainterFrame;

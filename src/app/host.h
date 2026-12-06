@@ -53,3 +53,6 @@ bool host_read_pixels(FlHost* host, FlSurface* surface, FlPixelReadback* out);
 
 // The UI context of the window a sized host_create opened, or nullptr for a host without one.
 FlUiCtx* host_window_context(FlHost* host);
+
+// Render dimensions of the sized host's window context (0, 0 when unsized).
+void host_window_size(const FlHost* host, float* out_width, float* out_height);

@@ -41,8 +41,10 @@ struct Painter {
     FlArena* arena;       // Painter's own arena, reset each frame; holds the element-local IR byte stream
     FlArena* state_arena; // Per-frame state: transient glyph layout and span/segment bookkeeping
     FlFontCache* font_cache;
-    float ui_scale; // Absolute; set by the app via ui_set_scale
+    float ui_scale;   // Absolute vertical scale; set by the app via ui_set_scale
+    float ui_scale_x; // Absolute horizontal scale: ui_scale * pixel_aspect
     float text_scale;
+    float pixel_aspect;
 
     PaintScope scope_stack[PAINTER_MAX_SCOPE_DEPTH];
     u32 scope_depth;
@@ -50,6 +52,10 @@ struct Painter {
 
 static inline float scale(const Painter* p, float v) {
     return v * p->ui_scale;
+}
+
+static inline float scale_x(const Painter* p, float v) {
+    return v * p->ui_scale_x;
 }
 
 Painter* painter_create(FlArena* persistent_arena) {
@@ -69,6 +75,8 @@ void painter_begin_frame(Painter* p, PainterFrame frame) {
 
     p->font_cache = frame.font_cache;
     p->ui_scale = frame.ui_scale;
+    p->pixel_aspect = frame.pixel_aspect > 0.0f ? frame.pixel_aspect : 1.0f;
+    p->ui_scale_x = frame.ui_scale * p->pixel_aspect;
     p->text_scale = frame.text_scale > 0.0f ? frame.text_scale : 1.0f;
     p->state_arena = frame.state_arena;
     p->scope_depth = 0;
@@ -211,7 +219,7 @@ void painter_text(Painter* p, float x, float y, FlString text, FlFontId font, Fl
 
     // 1:1 scale: the painter draws at the reference-scaled size directly, no separate display zoom.
     ir_text_layout(p->arena, p->font_cache, font, font_cache_whole_px_to_q4(font_size), 1.0f, color, text, cursor_x,
-                      baseline_y, 0.0f);
+                   baseline_y, 0.0f);
     painter_record_end(p, span, start);
 }
 
@@ -251,12 +259,11 @@ static bool painter_prepare_line(const Painter* p, float x, float y, FlString te
     // is authored px; it scales with text_scale.
     FlFontMetrics vm = font_cache_get_font_metrics(p->font_cache, style.font_id, size_px);
     *out = (StyledLine) {
-        .shaped = font_cache_shape_line(p->font_cache, style.font_id, size_q4,
-                                        (TabbedLine) { text, style.tab_width }),
+        .shaped = font_cache_shape_line(p->font_cache, style.font_id, size_q4, (TabbedLine) { text, style.tab_width }),
         .style = { .font = style.font_id, .size_q4 = size_q4, .scale = 1.0f },
-        .at = { .cursor_x = scale(p, x),
+        .at = { .cursor_x = scale_x(p, x),
                 .baseline_y = scale(p, y) + vm.ascent,
-                .letter_spacing = style.letter_spacing * p->text_scale },
+                .letter_spacing = style.letter_spacing * p->text_scale * p->pixel_aspect },
         .line_height = vm.line_height,
     };
     return true;
@@ -286,7 +293,8 @@ static void painter_emit_fill_rect(Painter* p, FlRect rect, const FlRectConfig* 
     FlCornerRadius scaled = {
         .tl = scale(p, radius.tl), .tr = scale(p, radius.tr), .bl = scale(p, radius.bl), .br = scale(p, radius.br)
     };
-    FlRect scaled_rect = { .x = scale(p, rect.x), .y = scale(p, rect.y), .w = scale(p, rect.w), .h = scale(p, rect.h) };
+    FlRect scaled_rect
+        = { .x = scale_x(p, rect.x), .y = scale(p, rect.y), .w = scale_x(p, rect.w), .h = scale(p, rect.h) };
     ir_fill_rect(p->arena, scaled_rect, scaled, config->corner, effect);
 }
 
@@ -326,16 +334,17 @@ void painter_rects(Painter* p, const FlColoredRect* rects, u32 rect_count) {
 // height. Letter spacing is counted up to the glyph that ends the slice, with none after the last glyph of the line.
 static void painter_emit_span_fill(Painter* p, const StyledLine* line, const TextSpanSlice* slice, float y) {
     const u32 last = line->shaped.count - 1;
-    const float inv = 1.0f / p->ui_scale;
+    const float inv_x = 1.0f / p->ui_scale_x;
+    const float inv_y = 1.0f / p->ui_scale;
     const float spacing = line->at.letter_spacing;
     const float left = (float)slice->x_start / 64.0f + (float)slice->first_glyph * spacing;
-    const float right = (float)slice->x_end / 64.0f + (float)(slice->first_glyph + slice->glyph_count < last
-                                                               ? slice->first_glyph + slice->glyph_count
-                                                               : last) * spacing;
-    const FlRect rect = { .x = (line->at.cursor_x + left) * inv,
-                          .y = y,
-                          .w = (right - left) * inv,
-                          .h = line->line_height * inv };
+    const float right
+        = (float)slice->x_end / 64.0f
+          + (float)(slice->first_glyph + slice->glyph_count < last ? slice->first_glyph + slice->glyph_count : last)
+                * spacing;
+    const FlRect rect = {
+        .x = (line->at.cursor_x + left) * inv_x, .y = y, .w = (right - left) * inv_x, .h = line->line_height * inv_y
+    };
     const FlRectConfig config = { .corner = { slice->bg, slice->bg, slice->bg, slice->bg } };
     painter_emit_fill_rect(p, rect, &config, painter_current_effect(p));
 }
@@ -401,13 +410,14 @@ void painter_rect_stroke(Painter* p, FlRect rect, float radius, FlStroke stroke)
         return;
     }
     const float r = scale(p, radius);
-    const float w = scale(p, width);
+    const float wx = scale_x(p, width);
+    const float wy = scale(p, width);
     const FlCmdBorder band = {
-        .rect = { .x = scale(p, rect.x), .y = scale(p, rect.y), .w = scale(p, rect.w), .h = scale(p, rect.h) },
-        .w_l = w,
-        .w_r = w,
-        .w_t = w,
-        .w_b = w,
+        .rect = { .x = scale_x(p, rect.x), .y = scale(p, rect.y), .w = scale_x(p, rect.w), .h = scale(p, rect.h) },
+        .w_l = wx,
+        .w_r = wx,
+        .w_t = wy,
+        .w_b = wy,
         .radius = { .tl = r, .tr = r, .bl = r, .br = r },
         .color = stroke.color,
         .stroke = painter_scale_dash(p, stroke.dash),
@@ -445,17 +455,23 @@ static void painter_record_snapped_rect(Painter* p, FlRect rect, FlColor color) 
 
 void painter_hline(Painter* p, float x, float y, float length, FlColor color) {
     painter_record_snapped_rect(
-        p, (FlRect) { .x = scale(p, x), .y = scale(p, y), .w = scale(p, length), .h = device_hairline(p->ui_scale) },
+        p,
+        (FlRect) { .x = scale_x(p, x), .y = scale(p, y), .w = scale_x(p, length), .h = device_hairline(p->ui_scale) },
         color);
 }
 
 void painter_vline(Painter* p, float x, float y, float length, FlColor color) {
     painter_record_snapped_rect(
-        p, (FlRect) { .x = scale(p, x), .y = scale(p, y), .w = device_hairline(p->ui_scale), .h = scale(p, length) },
+        p,
+        (FlRect) { .x = scale_x(p, x), .y = scale(p, y), .w = device_hairline(p->ui_scale_x), .h = scale(p, length) },
         color);
 }
 
 // A logical length scaled to pixels, or the fallback pixel length when it is not positive.
+static float painter_extent_x_or(const Painter* p, float length, float fallback_px) {
+    return length > 0.0f ? scale_x(p, length) : fallback_px * p->pixel_aspect;
+}
+
 static float painter_extent_or(const Painter* p, float length, float fallback_px) {
     return length > 0.0f ? scale(p, length) : fallback_px;
 }
@@ -477,15 +493,15 @@ bool painter_image(Painter* p, FlRect rect, FlImageHandle image, FlColor color) 
     }
 
     // A non-positive dimension falls back to the image's native pixel size.
-    FlRect dst = { .x = scale(p, rect.x),
+    FlRect dst = { .x = scale_x(p, rect.x),
                    .y = scale(p, rect.y),
-                   .w = painter_extent_or(p, rect.w, (float)native_w),
+                   .w = painter_extent_x_or(p, rect.w, (float)native_w),
                    .h = painter_extent_or(p, rect.h, (float)native_h) };
 
     FlImageSource source = { .kind = FlImageKind_Static };
     source.handle = image;
     ir_image(p->arena, source, FlImageMode_Color, dst, (FlRect) { 0 }, color, FlImageFilter_Linear,
-                painter_current_effect(p));
+             painter_current_effect(p));
     painter_record_end(p, span, start);
     return true;
 }
@@ -516,9 +532,9 @@ bool painter_image_sub(Painter* p, FlImageSub sub) {
         return false;
     }
 
-    FlRect dst = { .x = scale(p, sub.dx),
+    FlRect dst = { .x = scale_x(p, sub.dx),
                    .y = scale(p, sub.dy),
-                   .w = painter_extent_or(p, sub.dw, src.w),
+                   .w = painter_extent_x_or(p, sub.dw, src.w),
                    .h = painter_extent_or(p, sub.dh, src.h) };
     if (dst.w <= 0.0f || dst.h <= 0.0f) {
         return false;
@@ -532,8 +548,7 @@ bool painter_image_sub(Painter* p, FlImageSub sub) {
 
     FlImageSource source = { .kind = FlImageKind_Static };
     source.handle = sub.image;
-    ir_image(p->arena, source, FlImageMode_Color, dst, src, sub.color, FlImageFilter_Linear,
-                painter_current_effect(p));
+    ir_image(p->arena, source, FlImageMode_Color, dst, src, sub.color, FlImageFilter_Linear, painter_current_effect(p));
     painter_record_end(p, span, start);
     return true;
 }
@@ -549,7 +564,10 @@ void painter_dynamic_image(Painter* p, FlVec2 pos, FlDynamicImage* image, FlColo
         return;
     }
 
-    FlRect dst = { .x = scale(p, pos.x), .y = scale(p, pos.y), .w = (float)image->width, .h = (float)image->height };
+    FlRect dst = { .x = scale_x(p, pos.x),
+                   .y = scale(p, pos.y),
+                   .w = (float)image->width * p->pixel_aspect,
+                   .h = (float)image->height };
 
     // The dynamic buffer crosses the IR as a live buffer; the backend deinterleaves/colorizes it.
     FlImageSource source = { .kind = FlImageKind_Dynamic };
@@ -580,9 +598,9 @@ void painter_polyline(Painter* p, const FlPolyPoint* points, u32 point_count, Fl
     }
 
     FlPolyPoint* dst = ir_polyline(p->arena, style.stroke.color, style.fill_color, scale(p, style.stroke.width),
-                                      scale(p, style.baseline_y), style.flags, point_count, painter_current_effect(p));
+                                   scale(p, style.baseline_y), style.flags, point_count, painter_current_effect(p));
     for (u32 i = 0; i < point_count; i++) {
-        dst[i].x = scale(p, points[i].x);
+        dst[i].x = scale_x(p, points[i].x);
         dst[i].y = scale(p, points[i].y);
         dst[i].intensity = points[i].intensity;
     }
@@ -609,8 +627,8 @@ void painter_arc(Painter* p, FlVec2 center, float radius, float start_angle, flo
     }
     // Angles are unitless (radians); only the lengths scale.
     const u32 flags = stroke.cap == FlStrokeCap_Round ? FL_IR_ARC_ROUND_CAPS : 0u;
-    ir_arc(p->arena, scale(p, center.x), scale(p, center.y), scale(p, radius), scale(p, stroke.width), start_angle,
-              sweep, stroke.color, flags, painter_current_effect(p));
+    ir_arc(p->arena, scale_x(p, center.x), scale(p, center.y), scale(p, radius), scale(p, stroke.width), start_angle,
+           sweep, stroke.color, flags, painter_current_effect(p));
     painter_record_end(p, span, start);
 }
 
@@ -624,8 +642,8 @@ void painter_circle_bordered(Painter* p, FlVec2 center, float radius, FlColor co
     if (span == nullptr) {
         return;
     }
-    ir_circle_stroked(p->arena, scale(p, center.x), scale(p, center.y), scale(p, radius), color, border.color,
-                         scale(p, border.width), painter_scale_dash(p, border.dash), painter_current_effect(p));
+    ir_circle_stroked(p->arena, scale_x(p, center.x), scale(p, center.y), scale(p, radius), color, border.color,
+                      scale(p, border.width), painter_scale_dash(p, border.dash), painter_current_effect(p));
     painter_record_end(p, span, start);
 }
 
@@ -643,8 +661,8 @@ void painter_diamond_bordered(Painter* p, FlVec2 center, FlVec2 half_extent, FlC
     if (span == nullptr) {
         return;
     }
-    ir_diamond(p->arena, scale(p, center.x), scale(p, center.y), scale(p, half_extent.x), scale(p, half_extent.y),
-                  color, border.color, scale(p, border.width), painter_current_effect(p));
+    ir_diamond(p->arena, scale_x(p, center.x), scale(p, center.y), scale_x(p, half_extent.x), scale(p, half_extent.y),
+               color, border.color, scale(p, border.width), painter_current_effect(p));
     painter_record_end(p, span, start);
 }
 
@@ -668,8 +686,8 @@ void painter_bars(Painter* p, float baseline_y, const FlBar* bars, u32 bar_count
 
     FlBar* dst = ir_bars(p->arena, scale(p, baseline_y), color, bar_count, painter_current_effect(p));
     for (u32 i = 0; i < bar_count; i++) {
-        dst[i].x = scale(p, bars[i].x);
-        dst[i].w = scale(p, bars[i].w);
+        dst[i].x = scale_x(p, bars[i].x);
+        dst[i].w = scale_x(p, bars[i].w);
         dst[i].h = scale(p, bars[i].h);
     }
     painter_record_end(p, span, start);

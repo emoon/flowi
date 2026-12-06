@@ -68,6 +68,8 @@ pub struct EmbeddedSettings {
     /// Background workers the job system starts. Only read by the entry point that brings
     /// the process-wide foundation up; once it is up the count is fixed for the process.
     pub job_threads: i32,
+    /// Optional initial `(ui_scale, text_scale, pixel_aspect)` applied right after the host comes up.
+    pub scale: Option<(f32, f32, f32)>,
 }
 
 impl EmbeddedSettings {
@@ -84,6 +86,7 @@ impl EmbeddedSettings {
             render_height: height,
             mount_working_directory: false,
             job_threads: 1,
+            scale: None,
         }
     }
 
@@ -97,6 +100,13 @@ impl EmbeddedSettings {
     /// one. Ignored if some other entry point already brought the foundation up.
     pub fn with_job_threads(mut self, job_threads: i32) -> EmbeddedSettings {
         self.job_threads = job_threads;
+        self
+    }
+
+    /// Set the initial UI scale, text scale, and horizontal pixel aspect ratio (1.0 for square pixels,
+    /// e.g. 2.0 for 640x240 on a 4:3 CRT).
+    pub fn with_scale(mut self, ui_scale: f32, text_scale: f32, pixel_aspect: f32) -> EmbeddedSettings {
+        self.scale = Some((ui_scale, text_scale, pixel_aspect));
         self
     }
 }
@@ -345,6 +355,10 @@ impl Application {
         let host = unsafe { sys::fl_host_create(arena.as_raw().cast(), &sys_settings) };
         if host.is_null() {
             return None;
+        }
+        if let Some((ui_scale, text_scale, pixel_aspect)) = settings.scale {
+            // SAFETY: host is non-null and owned by this thread.
+            unsafe { sys::fl_host_set_scale(host, ui_scale, text_scale, pixel_aspect) };
         }
 
         Some(Application {

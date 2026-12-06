@@ -143,3 +143,4 @@ void image_stop_loading(void);
 // Start-of-frame pump: runs deferred backend uploads and flushes the dedup cache once it outgrows its bound
 
 void image_begin_frame(void);
+void image_set_ui_scale(float scale);

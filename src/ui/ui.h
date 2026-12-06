@@ -303,6 +303,7 @@ FlVec2 ui_mouse_wheel_delta(FlLayoutId layout_id);
 // app's job: it pushes the product here. A font handle names an authored size; text_scale is
 // multiplied in per draw.
 void ui_set_scale(float ui_scale, float text_scale);
+void ui_set_scale_ex(float ui_scale, float text_scale, float pixel_aspect);
 
 // Set the display layout area in physical pixels. This is the rendering resolution only; it has no scale side
 // effect (set scale independently via ui_set_scale). Call it when the window/display resolution changes.
@@ -313,6 +314,9 @@ float ui_get_scale(void);
 
 // Get the current absolute text scale.
 float ui_get_text_scale(void);
+
+// Get the horizontal-to-vertical pixel aspect ratio multiplier (1.0 = square pixels, 2.0 = 640x240 on 4:3).
+float ui_get_pixel_aspect(void);
 
 struct Painter;
 

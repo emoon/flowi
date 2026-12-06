@@ -58,6 +58,8 @@ extern "C" {
     pub fn fl_input_get_element_state_by_id(id: crate::sys::ElementId) -> crate::sys::ElementState;
     /// Returns the UI scale, the factor from logical to physical pixels.
     pub fn fl_input_get_scale() -> f32;
+    /// Returns the pixel aspect ratio (horizontal scale / vertical scale; 1.0 for square pixels).
+    pub fn fl_input_get_pixel_aspect() -> f32;
     /// Returns the id of the topmost hovered element, or 0 if nothing is hovered.
     ///
     /// To find your own object from the result, hash the ids of your objects and keep a map from the hashed id to

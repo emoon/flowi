@@ -1,4 +1,5 @@
 #include "software_renderer.h"
+#include <ui/font_cache.h>
 #include "sr_background.h"
 #include "sr_command.h"
 #include "sr_image_backend.h"
@@ -97,10 +98,19 @@ static void change_resolution(void* user_data, FlSurface* surface, int width, in
     (void)create_tile_setup((SwSurface*)surface, width, height); // an oversized request keeps the old setup
 }
 
-// No-op: glyphs are rasterized on demand at the requested size.
+// Rebuild SW glyph atlases when pixel_aspect changes (size changes are handled on demand per size).
 static void scale_changed(void* user_data, float ui_scale) {
-    (void)user_data;
     (void)ui_scale;
+    RenderData* self = (RenderData*)user_data;
+    if (self == nullptr || self->font_cache == nullptr) {
+        return;
+    }
+    const float pa = font_cache_get_pixel_aspect(self->font_cache);
+    if (self->glyph_cache != nullptr && self->last_pixel_aspect != pa) {
+        sw_glyph_cache_destroy(self->glyph_cache);
+        self->glyph_cache = nullptr;
+    }
+    self->last_pixel_aspect = pa;
 }
 
 // Scalar tail covering the rightmost width & 15 columns the 16-px SIMD loop skips, one pixel at a time.
@@ -389,6 +399,7 @@ static BackgroundState background_from_frame(const FlBackground* bg) {
 // Build the SW glyph cache on first use, once the font cache has been set.
 static SwGlyphCache* ensure_glyph_cache(RenderData* self) {
     if (self->glyph_cache == nullptr && self->font_cache != nullptr) {
+        self->last_pixel_aspect = font_cache_get_pixel_aspect(self->font_cache);
         self->glyph_cache = sw_glyph_cache_new(self->perm_arena, self->font_cache, self->render_mode);
     }
     return self->glyph_cache;

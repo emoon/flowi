@@ -265,6 +265,25 @@ FlUiCtx* host_window_context(FlHost* host) {
     return host->window_ctx;
 }
 
+void host_window_size(const FlHost* host, float* out_width, float* out_height) {
+    FL_ASSERT(host != nullptr);
+    if (host->window_ctx != nullptr) {
+        if (out_width) {
+            *out_width = host->window_ctx->layout_width;
+        }
+        if (out_height) {
+            *out_height = host->window_ctx->layout_height;
+        }
+    } else {
+        if (out_width) {
+            *out_width = 0.0f;
+        }
+        if (out_height) {
+            *out_height = 0.0f;
+        }
+    }
+}
+
 // The public `fl_host_*` surface: thin forwarders onto the internal entry points above. flowi's own code never
 // calls these (see the note in app/host.h).
 
@@ -307,4 +326,13 @@ void fl_host_frame_end(FlHost* host) {
 bool fl_host_read_pixels(FlHost* host, FlPixelReadback* out) {
     FL_ASSERT(host != nullptr);
     return host_read_pixels(host, host->window_surface, out);
+}
+
+void fl_host_set_scale(FlHost* host, float ui_scale, float text_scale, float pixel_aspect) {
+    FL_ASSERT(host != nullptr);
+    if (host->window_ctx == nullptr) {
+        return;
+    }
+    ui_make_current(host->window_ctx);
+    ui_set_scale_ex(ui_scale, text_scale, pixel_aspect);
 }

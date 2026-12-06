@@ -127,6 +127,7 @@ typedef struct RenderData {
 
     struct FlFontCache* font_cache;   // Shared font layer (metrics + raster sources); injected via ui_set_font_cache
     struct SwGlyphCache* glyph_cache; // SW glyph realization, built lazily from font_cache + render_mode
+    float last_pixel_aspect;          // Pixel aspect of glyph_cache; mismatch triggers rebuild on scale_changed
     FontRenderMode render_mode;       // Rasterization target, fixed at create time
 
     struct ImageCache* image_cache; // SW realized-pixel pool: created with this backend, freed in destroy

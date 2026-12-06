@@ -131,6 +131,7 @@ EXPORTS
     fl_host_frame_begin
     fl_host_frame_end
     fl_host_read_pixels
+    fl_host_set_scale
     fl_icon_get
     fl_icon_load
     fl_image
@@ -154,6 +155,7 @@ EXPORTS
     fl_input_gamepad_connected
     fl_input_get_element_state
     fl_input_get_element_state_by_id
+    fl_input_get_pixel_aspect
     fl_input_get_scale
     fl_input_hashed_id
     fl_input_hot_id

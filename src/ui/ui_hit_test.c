@@ -80,6 +80,9 @@ static void item_set_interaction(FlUiCtx* self, ItemState* item, u32 id) {
     const Vec2 mouse = { self->input_state.mouse.x, self->input_state.mouse.y };
     if (ui_item_hit_contains(item, mouse) && item_may_become_hot(self, id)) {
         self->next_hot_id = id;
+        if (item->flags & FlItemFlags_scroll_target) {
+            self->next_hot_scroll_target_id = id;
+        }
     }
 
     item->state.hot = (self->hot_id == id) ? 1 : 0;
@@ -152,6 +155,7 @@ static bool is_overlay_marker(Clay_RenderCommandType type) {
 
 void ui_hit_test_frame(FlUiCtx* self, Clay_RenderCommandArray commands, float dt) {
     self->next_hot_id = 0;
+    self->next_hot_scroll_target_id = 0;
     const u64 pass = ++self->shared->hit_test_pass;
 
     // Commands carry each element's full bounding box, not its clipped rect.

@@ -418,6 +418,10 @@ float fl_input_get_scale(void) {
     return ui_get_scale();
 }
 
+float fl_input_get_pixel_aspect(void) {
+    return ui_get_pixel_aspect();
+}
+
 FlElementId fl_input_hot_id(void) {
     return ui_hot_id();
 }

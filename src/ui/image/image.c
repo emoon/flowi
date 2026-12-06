@@ -53,6 +53,12 @@ void image_begin_frame(void) {
     }
 }
 
+void image_set_ui_scale(float scale) {
+    if (s_image_system) {
+        image_system_set_ui_scale(s_image_system, scale);
+    }
+}
+
 static void convert_load_options(const FlImageLoadOptions* options, ImageDecodeOptions* out_decode,
                                  ImageThumbnailOptions* out_thumb) {
     ImageDecodeBackgroundMode bg_mode = ImageDecodeBackgroundMode_Regular;
@@ -100,10 +106,8 @@ ImageHandle image_load_async_with_options(FlVfsMount* mount, FlString relative_p
     // Callers (e.g. custom list renderers) may load the same image every frame; the dedup cache returns the
     // existing request id for an identical mount instance + path + options.
     bool was_cached = false;
-    const ImageLoadSource source = { .mount = mount,
-                                     .relative_path = relative_path,
-                                     .options = &decode_opts,
-                                     .thumb_options = &thumb_opts };
+    const ImageLoadSource source
+        = { .mount = mount, .relative_path = relative_path, .options = &decode_opts, .thumb_options = &thumb_opts };
     FlImageLoadRequestId request_id = image_system_load_dedup(s_image_system, &source, &was_cached);
 
     if (!was_cached) {
@@ -125,10 +129,8 @@ ImageHandle image_reload_evicted(FlVfsMount* mount, FlString relative_path, FlIm
 
     image_cache_record_initial_miss();
 
-    const ImageLoadSource source = { .mount = mount,
-                                     .relative_path = relative_path,
-                                     .options = &decode_opts,
-                                     .thumb_options = &thumb_opts };
+    const ImageLoadSource source
+        = { .mount = mount, .relative_path = relative_path, .options = &decode_opts, .thumb_options = &thumb_opts };
     FlImageLoadRequestId request_id = image_system_load(s_image_system, &source, (FlImageLoadRequestId)old_handle);
     return (ImageHandle)request_id;
 }

@@ -76,6 +76,7 @@ bool fl_sdl_pump_pump(FlSdlPump* pump, FlHost* host, float mouse_scale) {
     const u32 window_ids[1] = { pump->window_id };
 
     pump->input.mouse_scale = mouse_scale;
+    host_window_size(host, &pump->input.render_width, &pump->input.render_height);
     pump->input.quit_requested = false;
     sdl_input_common_pump_multi(&pump->input, window_ids, contexts, 1);
     return !pump->input.quit_requested;

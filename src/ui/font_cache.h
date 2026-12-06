@@ -52,6 +52,8 @@ typedef struct FlFontRasterSource {
 FlFontCache* font_cache_new(struct FlArena* arena);
 void font_cache_destroy(FlFontCache* self);
 void font_cache_update(FlFontCache* self);
+void font_cache_set_pixel_aspect(FlFontCache* self, float pixel_aspect);
+float font_cache_get_pixel_aspect(const FlFontCache* self);
 StatsRegistry* font_cache_stats(FlFontCache* self);
 FlFontId font_cache_load_font(FlFontCache* self, FlVfsMount* mount, FlString relative_path, u16 font_size);
 // Load a FreeType font from memory. The bytes are copied; the face is ready synchronously.

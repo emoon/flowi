@@ -36,7 +36,9 @@ void ui_image_impl(ImageHandle handle, FlImageOpts opts) {
     source->kind = 0;
     source->handle = (FlImageHandle)handle;
 
-    ui_emit_image_element(source, opts.color, image_sizing(opts.fill_container, (float)data.width, (float)data.height));
+    const float pa = g_ui_ctx->pixel_aspect > 0.0f ? g_ui_ctx->pixel_aspect : 1.0f;
+    ui_emit_image_element(source, opts.color,
+                          image_sizing(opts.fill_container, (float)data.width * pa, (float)data.height));
 }
 
 void ui_dynamic_image_impl(FlDynamicImage* image, FlImageOpts opts) {
@@ -53,6 +55,7 @@ void ui_dynamic_image_impl(FlDynamicImage* image, FlImageOpts opts) {
     source->dynamic.stride = (u32)image->user_stride;
     source->dynamic.alpha_only = image->is_alpha_only;
 
+    const float pa = g_ui_ctx->pixel_aspect > 0.0f ? g_ui_ctx->pixel_aspect : 1.0f;
     ui_emit_image_element(source, opts.color,
-                          image_sizing(opts.fill_container, (float)image->width, (float)image->height));
+                          image_sizing(opts.fill_container, (float)image->width * pa, (float)image->height));
 }

@@ -57,6 +57,8 @@ FL_API void fl_host_frame_end(FlHost* host);
 // The format is RGB24 for the software renderer and RGBA8 for the GPU. Returns false if the render backend
 // cannot read its pixels back.
 FL_API bool fl_host_read_pixels(FlHost* host, FlPixelReadback* out);
+// Sets the UI scale, text scale, and pixel aspect ratio on the host's window context.
+FL_API void fl_host_set_scale(FlHost* host, float ui_scale, float text_scale, float pixel_aspect);
 
 
 #ifdef __cplusplus
