@@ -813,9 +813,8 @@ FlVec2 ui_mouse_position(FlLayoutId layout_id) {
     }
 
     const float ui_scale_y = g_ui_ctx->ui_scale;
-    const float pa = g_ui_ctx->pixel_aspect > 0.0f ? g_ui_ctx->pixel_aspect : 1.0f;
-    const float ui_scale_x = ui_scale_y * pa;
-    const float inv_x = ui_scale_x != 0.0f ? 1.0f / ui_scale_x : 0.0f;
+    const float scale_x = ui_scale_x(g_ui_ctx);
+    const float inv_x = scale_x != 0.0f ? 1.0f / scale_x : 0.0f;
     const float inv_y = ui_scale_y != 0.0f ? 1.0f / ui_scale_y : 0.0f;
     return (FlVec2) {
         .x = (g_ui_ctx->input_state.mouse.x - state.pos.x) * inv_x,
@@ -852,6 +851,12 @@ FlVec2 ui_mouse_wheel_delta(FlLayoutId layout_id) {
     u32 clay_id = ui_layout_id_to_clay_id(layout_id);
     if (clay_id == 0 || self->hot_scroll_target_id != clay_id) {
         return (FlVec2) { 0 };
+    }
+    if (self->popup_focus_scope_id != 0) {
+        const ItemState* item = hashmap_get(&self->shared->item_state, clay_id);
+        if (item == nullptr || item->popup_scope_id != self->popup_focus_scope_id) {
+            return (FlVec2) { 0 };
+        }
     }
     return (FlVec2) {
         .x = self->input_state.mouse.wheel_x_cached,
@@ -904,7 +909,8 @@ void ui_spacer(float height_logical) {
 
 // clang-format off
 void ui_spacer_h(float width_logical) {
-    const float width = ui_spacer_extent(width_logical);
+    const FlUiCtx* ctx = g_ui_ctx;
+    const float width = ui_scale_and_snap(width_logical, ctx ? ui_scale_x(ctx) : 1.0f);
     Clay__OpenElement();
     Clay_ElementDeclaration config = { .layout = { .sizing = {
             .width = { .size = { .minMax = { width, width } },
@@ -1072,8 +1078,7 @@ void ui_text_styled_impl(FlString string, FlTextConfig config) {
     // crossing for the Clay path; the measure callback and clay_to_render_ir read these fields back.
     const float text_scale = self->text_scale > 0.0f ? self->text_scale : 1.0f;
     u16 authored_size = config.font_size ? config.font_size : font_cache_get_size(self->shared->font_cache, font_id);
-    const float min_px = text_scale < 1.0f ? min((float)authored_size, 8.0f) : 1.0f;
-    u16 font_size = (u16)max((float)authored_size * text_scale + 0.5f, min_px);
+    u16 font_size = ui_scale_font_px(authored_size, text_scale);
 
     Clay_TextElementConfig clay_config
         = { .fontId = font_id,
@@ -1148,11 +1153,6 @@ float ui_get_scale(void) {
 float ui_get_text_scale(void) {
     FlUiCtx* ctx = g_ui_ctx;
     return ctx ? ctx->text_scale : 1.0f;
-}
-
-float ui_get_pixel_aspect(void) {
-    FlUiCtx* ctx = g_ui_ctx;
-    return (ctx && ctx->pixel_aspect > 0.0f) ? ctx->pixel_aspect : 1.0f;
 }
 
 void ui_background_set(ImageHandle handle) {

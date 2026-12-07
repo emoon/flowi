@@ -456,12 +456,6 @@ static bool face_has_metrics(const FontFace* face) {
            && face->metrics_face != nullptr;
 }
 
-static FT_UInt ft_horz_dpi(float pixel_aspect) {
-    const float pa = pixel_aspect > 0.0f ? pixel_aspect : 1.0f;
-    const float dpi = 72.0f * pa + 0.5f;
-    return dpi >= 1.0f ? (FT_UInt)dpi : 72u;
-}
-
 void font_cache_set_pixel_aspect(FlFontCache* self, float pixel_aspect) {
     if (self == nullptr) {
         return;
@@ -474,21 +468,26 @@ void font_cache_set_pixel_aspect(FlFontCache* self, float pixel_aspect) {
     shaped_run_cache_clear(self->shaped_runs);
     for_count(i, self->face_count) {
         FontFace* face = &self->faces[i];
+        if (face->status != FontStatus_Ready) {
+            continue;
+        }
         face->ascii_glyphs_size = 0;
-        if (face->arena != nullptr) {
-            hashmap_new(&face->glyph_cache, face->arena, 256);
-            hashmap_new(&face->fixed_advances, face->arena, 16);
+        if (face->glyph_cache.base.buckets != nullptr) {
+            hashmap_clear(&face->glyph_cache);
+        }
+        if (face->fixed_advances.base.buckets != nullptr) {
+            hashmap_clear(&face->fixed_advances);
         }
     }
 }
 
 float font_cache_get_pixel_aspect(const FlFontCache* self) {
-    return (self != nullptr && self->pixel_aspect > 0.0f) ? self->pixel_aspect : 1.0f;
+    return self != nullptr ? self->pixel_aspect : 1.0f;
 }
 
 // Size a metrics face to a quarter-px key: 26.6 nominal height q4 << 4 at (72 * pixel_aspect, 72) dpi.
 static void ft_set_size_q4(FT_Face face, u16 q4, float pixel_aspect) {
-    FT_Set_Char_Size(face, 0, (FT_F26Dot6)q4 << 4, ft_horz_dpi(pixel_aspect), 72);
+    FT_Set_Char_Size(face, 0, (FT_F26Dot6)q4 << 4, (FT_UInt)font_cache_horz_dpi(pixel_aspect), 72);
 }
 
 // Advance and outline come from the same face. The advance is zero when no face maps the codepoint.
@@ -800,8 +799,7 @@ static bool kb_request(const AdvanceRun* run, FontShaperRun* out) {
         return false;
     }
     const FontFace* fallback = run_fallback(run);
-    const float pa = run->cache->pixel_aspect > 0.0f ? run->cache->pixel_aspect : 1.0f;
-    const float x_q4_f = (float)run->q4 * pa + 0.5f;
+    const float x_q4_f = (float)run->q4 * run->cache->pixel_aspect + 0.5f;
     const u16 size_x_q4 = x_q4_f >= 65535.0f ? 65535 : (u16)(x_q4_f >= 1.0f ? x_q4_f : 1.0f);
     *out = (FontShaperRun) {
         .primary = { .font = face->shaper_font, .id = face->id },

@@ -24,8 +24,7 @@ static inline float ui_scale_of(const FlUiCtx* ctx) {
 }
 
 static inline float ui_scale_x_of(const FlUiCtx* ctx) {
-    const float pa = ctx->pixel_aspect > 0.0f ? ctx->pixel_aspect : 1.0f;
-    return ui_scale_of(ctx) * pa;
+    return ui_scale_of(ctx) * ctx->pixel_aspect;
 }
 
 // Authored lengths of the field's chrome.

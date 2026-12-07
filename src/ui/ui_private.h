@@ -457,6 +457,7 @@ typedef struct FlUiCtx {
 
     // UI scale: absolute factors handed via ui_set_scale / ui_set_scale_ex. Authored logical pixels are
     // multiplied by ui_scale * pixel_aspect (horizontal chrome), ui_scale (vertical chrome), and text_scale (type).
+    // pixel_aspect is validated > 0.0f at creation and in ui_set_scale_ex.
     float ui_scale;
     float text_scale;
     float pixel_aspect;
@@ -627,6 +628,18 @@ void ui_make_current(FlUiCtx* ctx);
 
 // The single active UI context, defined in ui.c. g_ui_ctx is the thin accessor over it.
 extern FlUiCtx* g_ui_ctx;
+
+// Horizontal chrome scale (ui_scale * pixel_aspect); pixel_aspect > 0 is enforced at creation and ui_set_scale_ex.
+static inline float ui_scale_x(const FlUiCtx* ctx) {
+    return ctx->ui_scale * ctx->pixel_aspect;
+}
+
+// Physical font size in px with an 8px legibility floor when downscaling (text_scale < 1.0).
+static inline u16 ui_scale_font_px(u16 authored_size, float text_scale) {
+    const float min_px = text_scale < 1.0f ? ((float)authored_size < 8.0f ? (float)authored_size : 8.0f) : 1.0f;
+    const float scaled = (float)authored_size * text_scale + 0.5f;
+    return (u16)(scaled > min_px ? scaled : min_px);
+}
 
 // The item's persisted state for id, created on first use and re-scoped into the current popup. Never nullptr.
 ItemState* get_or_create_key(FlUiCtx* self, u32 id);

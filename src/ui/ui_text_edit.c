@@ -40,7 +40,7 @@ static u16 font_size_px(FlUiCtx* ctx) {
         size = 16;
     }
     const float text_scale = ctx->text_scale > 0.0f ? ctx->text_scale : 1.0f;
-    return (u16)max((float)size * text_scale + 0.5f, 1.0f);
+    return ui_scale_font_px((u16)size, text_scale);
 }
 
 Vec2 ui_text_edit_measure(FlUiCtx* ctx, FlString text) {

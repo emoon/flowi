@@ -175,3 +175,9 @@ bool font_cache_get_glyph_outline(FlFontCache* self, FlFontId font_id, u16 size_
 
 // Raster source access. Returns false if the font id is unknown or the font is not ready yet.
 bool font_cache_get_raster_source(FlFontCache* self, FlFontId font_id, FlFontRasterSource* out);
+
+// FreeType horizontal DPI for a validated pixel_aspect > 0 (vertical DPI is always 72).
+static inline u32 font_cache_horz_dpi(float pixel_aspect) {
+    const float dpi = 72.0f * pixel_aspect + 0.5f;
+    return dpi >= 1.0f ? (u32)dpi : 72u;
+}

@@ -237,10 +237,7 @@ static void rasterize_ascii_glyph(FT_Face ft_face, SwAtlas* atlas, Glyph* glyph,
 // Rasterize ASCII 0-127 into an atlas using a FreeType face.
 
 static void sw_ft_set_size(FT_Face face, u16 size, float pixel_aspect) {
-    const float pa = pixel_aspect > 0.0f ? pixel_aspect : 1.0f;
-    const float dpi = 72.0f * pa + 0.5f;
-    const FT_UInt horz_dpi = dpi >= 1.0f ? (FT_UInt)dpi : 72u;
-    FT_Set_Char_Size(face, 0, (FT_F26Dot6)size << 6, horz_dpi, 72);
+    FT_Set_Char_Size(face, 0, (FT_F26Dot6)size << 6, (FT_UInt)font_cache_horz_dpi(pixel_aspect), 72);
 }
 
 static void rasterize_and_update_glyph_table(FT_Face ft_face, SwAtlas* atlas, u16 font_size, FontRenderMode render_mode,

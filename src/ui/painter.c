@@ -214,7 +214,7 @@ void painter_text(Painter* p, float x, float y, FlString text, FlFontId font, Fl
         return;
     }
 
-    float cursor_x = scale(p, x);
+    float cursor_x = scale_x(p, x);
     float baseline_y = scale(p, y) + (float)glyph_list.ascender / 64.0f;
 
     // 1:1 scale: the painter draws at the reference-scaled size directly, no separate display zoom.

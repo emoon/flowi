@@ -27,8 +27,7 @@ static float ui_ctx_scale_y(void) {
 }
 
 static float ui_ctx_scale_x(void) {
-    const float pa = g_ui_ctx->pixel_aspect > 0.0f ? g_ui_ctx->pixel_aspect : 1.0f;
-    return g_ui_ctx->ui_scale * pa;
+    return ui_scale_x(g_ui_ctx);
 }
 
 static void ui_apply_sizing(Clay_Sizing* out, FlLayoutSizing sizing, float scale_x, float scale_y) {

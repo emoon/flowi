@@ -315,9 +315,6 @@ float ui_get_scale(void);
 // Get the current absolute text scale.
 float ui_get_text_scale(void);
 
-// Get the horizontal-to-vertical pixel aspect ratio multiplier (1.0 = square pixels, 2.0 = 640x240 on 4:3).
-float ui_get_pixel_aspect(void);
-
 struct Painter;
 
 // Register the process-wide default filesystem mount that fl_font_load / fl_image_load resolve against. The
