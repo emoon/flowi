@@ -5,23 +5,7 @@
 mod common;
 
 use common::Readback;
-use flowi::{align, col, grow, text_styled, Application, Color, TextConfig, TextVAlign};
-
-fn frame(_: &mut ()) {
-    // The painter path draws at a fixed top-left (8, 32) regardless of layout; a layout-participating
-    // run honours the alignment.
-    col! { width: grow!(), height: grow!(), align: align!(Right, Bottom) {
-        // Owned temporary.
-        text_styled(
-            format!("{}!", "Styled"),
-            TextConfig {
-                color: Color { r: 255, g: 0, b: 0, a: 255 },
-                valign: TextVAlign::Top,
-                ..Default::default()
-            },
-        );
-    }}
-}
+use flowi::{abi, align, col, grow, text_styled, Application, Color, Text, TextConfig, TextVAlign};
 
 fn assert_config_red(brightest: [u8; 3]) {
     assert!(
@@ -35,16 +19,20 @@ fn assert_config_red(brightest: [u8; 3]) {
     );
 }
 
-#[test]
-fn ui_text_styled_layout_config_color() {
-    // ui_scale is 1.0, so window px map 1:1 to layout px. The 16px default font (scale 2) gives a
-    // "Styled!" run wide/tall enough to ink a clear bottom-right band.
-    let mut app = Application::new(256, 96, true);
-
+fn assert_red_styled_run(app: &mut Application, mut emit: impl FnMut()) {
     let mut state = ();
-    assert!(app.tick(&mut state, frame), "first tick should keep running");
+    // The painter path draws at a fixed top-left (8, 32) regardless of layout; a layout-participating
+    // run honours the alignment.
+    assert!(
+        app.tick(&mut state, |_| {
+            col! { width: grow!(), height: grow!(), align: align!(Right, Bottom) {
+                emit();
+            }}
+        }),
+        "tick should keep running"
+    );
 
-    let shot = Readback::capture(&mut app);
+    let shot = Readback::capture(app);
     assert_eq!(shot.byte_len(), 256 * 96 * 3, "tightly-packed RGB24");
 
     let (w, h) = (shot.width(), shot.height());
@@ -71,4 +59,48 @@ fn ui_text_styled_layout_config_color() {
         shot.inked_in((128, 56), (w, h)) > 50,
         "bottom-right region should hold the layout-placed run"
     );
+}
+
+#[test]
+fn ui_text_styled_layout_config_color() {
+    // ui_scale is 1.0, so window px map 1:1 to layout px. The 16px default font (scale 2) gives a
+    // "Styled!" run wide/tall enough to ink a clear bottom-right band.
+    let mut app = Application::new(256, 96, true);
+    let red = Color {
+        r: 255,
+        g: 0,
+        b: 0,
+        a: 255,
+    };
+
+    assert_red_styled_run(&mut app, || {
+        text_styled(
+            format!("{}!", "Styled"),
+            TextConfig {
+                color: red,
+                valign: TextVAlign::Top,
+                ..Default::default()
+            },
+        );
+    });
+    assert_red_styled_run(&mut app, || {
+        Text::styled(
+            format!("{}!", "Styled"),
+            TextConfig {
+                color: red,
+                valign: TextVAlign::Top,
+                ..Default::default()
+            },
+        );
+    });
+    assert_red_styled_run(&mut app, || {
+        Text::styled(
+            format!("{}!", "Styled"),
+            abi::TextConfig {
+                color: red,
+                valign: TextVAlign::Top,
+                ..Default::default()
+            },
+        );
+    });
 }

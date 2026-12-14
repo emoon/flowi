@@ -425,7 +425,6 @@ pub use generated::scrollbar::Scrollbar;
 pub use generated::spacer::Spacer;
 pub use generated::switch::Switch;
 pub use generated::tab_bar::TabBar;
-pub use generated::text::Text;
 pub use generated::theme::Theme;
 pub use generated::ui_floating::Floating;
 pub use generated::ui_input::Input as UiInput;
@@ -493,10 +492,10 @@ pub use crate::sys::ScrollbarOrientation;
 
 /// The raw C-layout types whose crate-root name belongs to an ergonomic front-end.
 ///
-/// Some façade methods take these directly (Text::styled takes [`abi::TextConfig`], Icon::get takes
-/// [`abi::Icon`], Cursor::set takes [`abi::Cursor`]), while the crate root's [`TextConfig`], [`Icon`] and
-/// [`Cursor`] are the ergonomic forms. Prefer the root's forms. Fields here are ABI-shaped: raw strings
-/// instead of &str, raw pointers instead of `Option<&T>`.
+/// Some façade methods take these directly (Icon::get takes [`abi::Icon`], Cursor::set takes
+/// [`abi::Cursor`]), while the crate root's [`TextConfig`], [`Icon`] and [`Cursor`] are the ergonomic
+/// forms. Prefer the root's forms. Fields here are ABI-shaped: raw strings instead of &str, raw
+/// pointers instead of `Option<&T>`.
 pub mod abi {
     /// Which built-in toolkit icon: the argument [`Icon::get`](crate::Icon::get) takes. The root's
     /// [`Icon`](crate::Icon) is the registry façade (load / get), so the icon selector lives here.
@@ -516,8 +515,8 @@ pub mod abi {
     /// [`element_state`](crate::element_state) hands back, in logical (authoring) px. Prefer it.
     pub use crate::sys::ElementState;
 
-    /// The ABI config [`Text::styled`](crate::Text::styled) takes. The root's
-    /// [`TextConfig`](crate::TextConfig) is the &str/`Option<FontId>` ergonomic twin.
+    /// The raw ABI twin of [`TextConfig`](crate::TextConfig). [`TextConfig`](crate::TextConfig)
+    /// converts into this via `From`, and [`Text::styled`](crate::Text::styled) accepts either.
     pub use crate::sys::TextConfig;
 
     /// The ABI twin of the safe [`WidgetConfig`](crate::WidgetConfig): the widget field every ABI widget
@@ -919,78 +918,11 @@ macro_rules! dock_panel {
     };
 }
 
-/// Per-call styling for [`text_styled`]. Build one with ..Default::default() and set only the fields you
-/// care about; [`Default`] is [`valign`](Self::valign) = [`TextVAlign::Center`] and every other field zero.
-/// A zero field means "use the fallback": [`font`](Self::font) None → the active font, [`font_size`](Self::font_size) 0 → the
-/// font's default size, [`no_wrap`](Self::no_wrap) false → word wrap. [`color`](Self::color) has no
-/// fallback: a zeroed colour is transparent, so set it for visible text.
-#[derive(Copy, Clone, Debug)]
-pub struct TextConfig {
-    /// Font override; None uses the active font.
-    pub font: Option<FontId>,
-    /// Pixel size; 0 uses the font's default size.
-    pub font_size: u16,
-    /// Text colour. Zeroed (transparent) by default, so set it for visible text.
-    pub color: Color,
-    /// Extra spacing between glyphs, in px.
-    pub letter_spacing: u16,
-    /// Line height in px; 0 uses the font metric.
-    pub line_height: u16,
-    /// Vertical alignment within the line box. Defaults to [`TextVAlign::Center`].
-    pub valign: TextVAlign,
-    /// Disable word wrap (single line) when true.
-    pub no_wrap: bool,
-    /// Single-line overflow handling. Defaults to [`Overflow::Clip`] (hard-clip); [`Overflow::Elide`] truncates
-    /// to the longest fitting prefix and appends an ellipsis.
-    pub overflow: Overflow,
-}
+/// [`TextConfig`], the [`Text`] façade it belongs to, and [`text_styled`].
+mod text;
 
-impl Default for TextConfig {
-    fn default() -> Self {
-        TextConfig {
-            font: None,
-            font_size: 0,
-            color: Color {
-                r: 0,
-                g: 0,
-                b: 0,
-                a: 0,
-            },
-            letter_spacing: 0,
-            line_height: 0,
-            valign: TextVAlign::Center,
-            no_wrap: false,
-            overflow: Overflow::Clip,
-        }
-    }
-}
-
-impl TextConfig {
-    /// Lower to the raw TextConfig the seam takes. font: None becomes the C font_id = 0 (active font).
-    fn to_sys(self) -> sys::TextConfig {
-        sys::TextConfig {
-            font_id: self.font.map_or(0, |f| f.0),
-            font_size: self.font_size,
-            color: self.color,
-            letter_spacing: self.letter_spacing,
-            line_height: self.line_height,
-            valign: self.valign,
-            no_wrap: self.no_wrap,
-            overflow: self.overflow,
-        }
-    }
-}
-
-/// Emit a configurable layout-participating text element, the [`TextConfig`] form of
-/// [`Text::styled`]. Like the plain [`Text::emit`], the run lays out as a normal element inside the
-/// current container; unlike it, config carries per-call font, size, colour, spacing, vertical alignment, and
-/// wrap control. Build config with [`TextConfig::default`] plus the fields you want (e.g. TextConfig { color,
-/// valign, ..Default::default() }). Call inside a frame callback within a layout scope. Accepts any
-/// `impl AsRef<str>`; the bytes are copied into the per-frame arena, so temporaries (e.g. a format! result) are
-/// fine, and callers never construct a RawStr.
-pub fn text_styled(text: impl AsRef<str>, config: TextConfig) {
-    Text::styled(text, config.to_sys())
-}
+/// Layout-participating text: the [`Text`] façade, its [`TextConfig`], and the [`text_styled`] sugar.
+pub use text::{text_styled, Text, TextConfig};
 
 /// [`SliderConfig`], the [`Slider`] façade it belongs to, and the slider format-string validation.
 mod slider;
