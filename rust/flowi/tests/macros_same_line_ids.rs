@@ -1,8 +1,8 @@
-//! Two col! invocations with their ids omitted share one source line, so the synthesised fallback ids agree
+//! Two scroll! invocations with their ids omitted share one source line, so the synthesised fallback ids agree
 //! on file!() and line!() and only column!() keeps them apart. Debug builds abort on duplicate element ids,
 //! so a clean tick shows the two invocations got distinct ids.
 
-use flowi::{col, fixed, row, Application};
+use flowi::{fixed, row, scroll, Application};
 
 // Default clear color (theme surface.base).
 const CLEAR: [u8; 3] = [14, 14, 16];
@@ -18,7 +18,7 @@ const OW: f32 = 2.0 * CW + GAP as f32 + 2.0 * PAD as f32; // 46
 const OH: f32 = CH + 2.0 * PAD as f32; // 40
 
 #[test]
-#[rustfmt::skip] // The two same-line col! invocations below must stay on one line.
+#[rustfmt::skip] // The two same-line scroll! invocations below must stay on one line.
 fn same_line_idless_macros_get_distinct_ids() {
     // ui_scale is 1.0 at this size, so reference px equal window px.
     let mut app = Application::new(64, 64, true);
@@ -28,7 +28,7 @@ fn same_line_idless_macros_get_distinct_ids() {
         app.tick(&mut state, |_: &mut ()| {
             row! { "root", width: fixed!(OW), height: fixed!(OH), color: [220, 40, 40], padding: 8, gap: 6 {
                 // Both children omit their ids and share this source line.
-                col! { width: fixed!(CW), height: fixed!(CH), color: [40, 200, 90] {} } col! { width: fixed!(CW), height: fixed!(CH), color: [40, 200, 90] {} }
+                scroll! { width: fixed!(CW), height: fixed!(CH), color: [40, 200, 90] {} } scroll! { width: fixed!(CW), height: fixed!(CH), color: [40, 200, 90] {} }
             }}
         }),
         "tick with two same-line id-less containers should keep running (no duplicate-id abort)"

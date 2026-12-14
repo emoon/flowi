@@ -77,13 +77,24 @@ impl Stroke {
     /// A solid stroke of `width` logical px in `color`. Its cap is [`StrokeCap::Butt`], which only
     /// [`Painter::arc`] reads: lines and polylines always have round caps.
     pub const fn new(width: f32, color: Color) -> Self {
-        Self { width, color, dash: StrokeStyle { dash_len: 0.0, gap_len: 0.0 }, cap: StrokeCap::Butt }
+        Self {
+            width,
+            color,
+            dash: StrokeStyle {
+                dash_len: 0.0,
+                gap_len: 0.0,
+            },
+            cap: StrokeCap::Butt,
+        }
     }
 
     /// The same stroke dashed, both lengths in logical px. Only the rect and circle outlines draw dashes,
     /// and only on the GPU backend.
     pub const fn with_dash(self, dash_len: f32, gap_len: f32) -> Self {
-        Self { dash: StrokeStyle { dash_len, gap_len }, ..self }
+        Self {
+            dash: StrokeStyle { dash_len, gap_len },
+            ..self
+        }
     }
 
     /// The same stroke with `cap` at its ends. Only [`Painter::arc`] reads the cap.
@@ -108,8 +119,8 @@ pub use crate::sys::{CornerColors, ImageSub, PolylineStyle};
 /// The VFS driver ABI a host implements to add a file system: the [`VfsPlugin`] vtable, its result types and
 /// the status and capability enums. Hand a finished driver to [`Vfs::register_driver`].
 pub use crate::sys::{
-    PluginCreateResult, VfsDriverCapabilities, VfsDriverError, VfsMountOptions, VfsOpenResult,
-    VfsListingCallback, VfsPlugin, VfsReadResult, VfsSizeResult, VfsStatus,
+    PluginCreateResult, VfsDriverCapabilities, VfsDriverError, VfsListingCallback, VfsMountOptions,
+    VfsOpenResult, VfsPlugin, VfsReadResult, VfsSizeResult, VfsStatus,
 };
 
 /// The opaque, Copy image handle returned by [`Image::load`] and consumed by [`Image::is_ready`],
@@ -163,8 +174,9 @@ pub use crate::sys::DropRelationship;
 /// Sizing for the width / height fields is given by the sub-macros [`fixed!`], [`grow!`], [`percent!`], and
 /// [`fit!`]. The remaining LayoutConfig fields have their own sub-macros: [`clip!`] (clipping + manual
 /// scroll), [`border!`] (color + uniform width), and [`align!`] (child alignment). Each container macro takes
-/// an optional positional string id (a stable file:line:column id is synthesised when omitted), flat
-/// name: value fields, and a trailing { } body block.
+/// an optional positional id, flat name: value fields, and a trailing { } body block. When the id is
+/// omitted, [`layout!`], [`row!`], [`col!`], and [`placed!`] use [`Layout::start_auto`] so they are safe
+/// in loops and reusable helpers; [`scroll!`] and [`floating!`] synthesise a stable file:line:column id.
 ///
 /// padding: and radius: both take a scalar or a per-side/per-corner value, via Into: padding: accepts a
 /// u16 (uniform), a (vertical, horizontal) pair, a `[top, right, bottom, left]` array (both in CSS's
@@ -253,10 +265,10 @@ pub use crate::vfs::{
 /// pixels out.
 mod host;
 
+pub use crate::sys::PadType;
 /// The embedded-mode vocabulary: the events an embedding host pushes in, and the pixels
 /// it presents itself. The tier they drive is [`Application::embedded`].
 pub use host::{InputEvent, PadCallback, PadInfo, Pixels, SdlEventPump, SdlPumpConfig};
-pub use crate::sys::PadType;
 
 /// The decoded-event vocabulary [`Application::push_input`] takes. The mouse, gamepad and window
 /// events are safe: a [`SafeMouseEvent`] holds a [`MouseEventKind`] whose variants carry their payload,
@@ -1030,10 +1042,11 @@ impl Default for TextInput {
 /// - A (name, seed) tuple carries a disambiguating seed: Layout::start(("lane", track_index)). The seed
 ///   accepts a usize (an .enumerate() counter), i32, or u32, each cast to the stored i32.
 ///
-/// Sibling elements emitted from one source line in a loop (timeline lanes, list rows) all share the macro's
-/// synthesised file:line:column id and would collide, a fatal duplicate-id assert in debug builds. The
-/// seed disambiguates them without formatting a unique name per sibling. To disambiguate across more than one
-/// axis (e.g. track × clip), pack the indices into the single i32 seed yourself: `("clip", (track << 16) | clip)`.
+/// Sibling elements emitted from one source line in a loop that need queryable or stateful identities
+/// (timeline lanes, list rows, scroll areas, floating popups) would collide on a fixed name, a fatal
+/// duplicate-id assert in debug builds. The seed disambiguates them without formatting a unique name per
+/// sibling. To disambiguate across more than one axis (e.g. track × clip), pack the indices into the single
+/// i32 seed yourself: `("clip", (track << 16) | clip)`.
 pub struct LayoutId {
     name: Box<str>,
     seed: i32,

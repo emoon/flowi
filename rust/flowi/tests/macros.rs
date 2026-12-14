@@ -24,7 +24,7 @@ fn macros_nested_row_col_render() {
         app.tick(&mut state, |_: &mut ()| {
             // The single top-level element, so Clay places it at (0,0).
             row! { "root", width: fixed!(OW), height: fixed!(OH), color: [220, 40, 40], padding: 8, gap: 6 {
-                // Two leaf children, ids omitted -> distinct auto file:line:column ids.
+                // Two leaf children, ids omitted -> auto-IDs via Layout::start_auto().
                 col! { width: fixed!(CW), height: fixed!(CH), color: [40, 200, 90] {} }
                 col! { width: fixed!(CW), height: fixed!(CH), color: [40, 200, 90] {} }
             }}

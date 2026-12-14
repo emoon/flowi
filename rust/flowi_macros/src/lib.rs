@@ -6,11 +6,13 @@
 //! (Element-anchored floating, which needs a hashed parent_id).
 //!
 //! The container macros share one surface: [`layout`] (general, explicit direction),
-//! [`row`] / [`col`] (direction presets), [`scroll`] (a scroll area) and [`floating`]
-//! (a floating element). Each takes an optional positional id, flat name: value fields
+//! [`row`] / [`col`] (direction presets), [`placed`] (offset child), [`scroll`] (a scroll area) and
+//! [`floating`] (a floating element). Each takes an optional positional id, flat name: value fields
 //! in any order, and a trailing { } body block. The id is any flowi::LayoutId: a bare
-//! string, or a (name, seed) tuple to disambiguate repeated ids in a loop. A stable
-//! file:line:column id is synthesised when it is omitted. Sizing for the width / height
+//! string, or a (name, seed) tuple to disambiguate repeated ids in a loop. When omitted, layout
+//! containers ([`layout`], [`row`], [`col`], [`placed`]) use `Layout::start_auto` so they work
+//! in loops and reusable helpers; stateful containers ([`scroll`], [`floating`], [`menu`],
+//! [`menubar`]) synthesise a stable file:line:column id. Sizing for the width / height
 //! fields comes from the sub-macros [`fixed`] / [`grow`] / [`percent`] / [`fit`],
 //! which expand to a LayoutSizingAxis value. The remaining LayoutConfig fields have
 //! matching sub-macros: [`clip`] (clipping + manual scroll), [`border`] (color +
@@ -161,7 +163,9 @@ pub fn menu_header(input: TokenStream) -> TokenStream {
 /// min_width (logical px; 0.0 = default 180) and disabled (bool), and the trailing { body } of child items.
 #[proc_macro]
 pub fn submenu(input: TokenStream) -> TokenStream {
-    expand(input, |c: Container| c.expand_open_conditional(OpenConditional::submenu()))
+    expand(input, |c: Container| {
+        c.expand_open_conditional(OpenConditional::submenu())
+    })
 }
 
 /// The menu bar (the MenuBar::begin/body/MenuBar::end pair). Like [`scroll`], and unlike [`menu`], its
@@ -181,7 +185,9 @@ pub fn menubar(input: TokenStream) -> TokenStream {
 /// default 180) and disabled (bool), and the trailing { body } of dropdown items.
 #[proc_macro]
 pub fn menubar_menu(input: TokenStream) -> TokenStream {
-    expand(input, |c: Container| c.expand_open_conditional(OpenConditional::menubar_menu()))
+    expand(input, |c: Container| {
+        c.expand_open_conditional(OpenConditional::menubar_menu())
+    })
 }
 
 /// A fixed axis: min == max == value. Exactly one argument.
@@ -259,5 +265,52 @@ mod tests {
             body: None,
         };
         assert_eq!(c.id_tokens().to_string(), quote! { "root" }.to_string());
+    }
+
+    #[test]
+    fn unnamed_layout_uses_start_auto() {
+        for kind in [
+            LayoutKind::Layout,
+            LayoutKind::Row,
+            LayoutKind::Col,
+            LayoutKind::Placed,
+        ] {
+            let c = Container {
+                id: None,
+                fields: Fields::default(),
+                body: None,
+            };
+            let tokens = c.expand_layout(kind).unwrap().to_string();
+            assert!(
+                tokens.contains(":: flowi :: Layout :: start_auto () ;"),
+                "unnamed layout should call Layout::start_auto(), got: {tokens}"
+            );
+            assert!(
+                !tokens.contains(":: flowi :: Layout :: start ("),
+                "unnamed layout should not call Layout::start(), got: {tokens}"
+            );
+        }
+    }
+
+    #[test]
+    fn named_layout_uses_start_with_id() {
+        for kind in [
+            LayoutKind::Layout,
+            LayoutKind::Row,
+            LayoutKind::Col,
+            LayoutKind::Placed,
+        ] {
+            let e: Expr = syn::parse_str("\"panel\"").unwrap();
+            let c = Container {
+                id: Some(e),
+                fields: Fields::default(),
+                body: None,
+            };
+            let tokens = c.expand_layout(kind).unwrap().to_string();
+            assert!(
+                tokens.contains(":: flowi :: Layout :: start (\"panel\") ;"),
+                "named layout should call Layout::start(\"panel\"), got: {tokens}"
+            );
+        }
     }
 }

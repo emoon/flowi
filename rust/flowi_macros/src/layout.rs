@@ -59,7 +59,9 @@ impl LayoutKind {
         match self {
             LayoutKind::Row => quote! { ::flowi::LayoutDirection::LeftToRight },
             LayoutKind::Col => quote! { ::flowi::LayoutDirection::TopToBottom },
-            LayoutKind::Layout | LayoutKind::Placed => fields.paren_or("direction", default_direction),
+            LayoutKind::Layout | LayoutKind::Placed => {
+                fields.paren_or("direction", default_direction)
+            }
         }
     }
 
@@ -80,11 +82,14 @@ impl Container {
     /// panics or returns early.
     pub(crate) fn expand_layout(&self, kind: LayoutKind) -> syn::Result<TokenStream2> {
         let config = self.layout_config(kind)?;
-        let id = self.id_tokens();
+        let start = match &self.id {
+            Some(id) => quote! { ::flowi::Layout::start(#id); },
+            None => quote! { ::flowi::Layout::start_auto(); },
+        };
         let guarded = self.end_guarded_body();
         Ok(quote! {
             {
-                ::flowi::Layout::start(#id);
+                #start
                 ::flowi::Layout::configure(#config);
                 #guarded
             }
