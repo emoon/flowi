@@ -126,6 +126,7 @@ static int emit_tab_header(const LeafTabs* tabs, FlDockNodeId leaf_id, const FlT
         .height = DOCK_TAB_HEIGHT,
         .stretch = lone,
         .selected_variant = lone ? FlWidgetVariant_Ghost : FlWidgetVariant_Soft,
+        .selected_bg = lone ? theme->surface.elevated : (FlColor) { 0 },
     };
     const FlTabBarConfig header_cfg = {
         .item_radius = (f32)FlRadius_SM,
@@ -136,7 +137,8 @@ static int emit_tab_header(const LeafTabs* tabs, FlDockNodeId leaf_id, const FlT
     u32 instance_id = (u32)leaf_id << 8;
     int new_selected = tabs->selected;
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_fixed(DOCK_TAB_HEIGHT) },
-                   .color = theme->surface.elevated) {
+                   .color = theme->surface.elevated,
+                   .border = fl_border_lrtb(theme->border.default_color, 0, 0, 0, FlBorderWidth_Thin)) {
         const UiTabStrip strip = {
             .name = FL_S("fl_dock_tab"),
             .instance_id = instance_id,

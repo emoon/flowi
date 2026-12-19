@@ -72,6 +72,8 @@ typedef struct UiTabStripLayout {
     bool stretch;
     // Variant the selected tab paints with; Solid, the zero, is the accent fill. Unselected tabs stay Ghost.
     FlWidgetVariant selected_variant;
+    // Optional background override for the selected tab (alpha 0 uses the variant's default).
+    FlColor selected_bg;
 } UiTabStripLayout;
 
 typedef struct UiTabStrip {

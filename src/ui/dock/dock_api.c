@@ -44,6 +44,31 @@ void fl_dock_dock_outer_share(uint64_t panel, FlDockSide side, float share) {
     dock_tree_apply(tree, &req);
 }
 
+static bool apply_on_panel_leaf(uint64_t target_panel, FlDockRequest req) {
+    FlDockTree* tree = dock_workspace_current()->tree;
+    FlDockNode* target = dock_tree_find_leaf_with_panel(tree, target_panel);
+    if (target == nullptr) {
+        return false;
+    }
+    req.target_node = target->id;
+    return dock_tree_apply(tree, &req);
+}
+
+bool fl_dock_split_panel(uint64_t panel, uint64_t target_panel, FlDockSide side, float share) {
+    return apply_on_panel_leaf(
+        target_panel, (FlDockRequest) { .kind = FlDockRequest_Split, .panel = panel, .side = side, .ratio = share });
+}
+
+bool fl_dock_tab_panel(uint64_t panel, uint64_t target_panel) {
+    return apply_on_panel_leaf(target_panel, (FlDockRequest) { .kind = FlDockRequest_Tab, .panel = panel });
+}
+
+bool fl_dock_close_panel(uint64_t panel) {
+    FlDockTree* tree = dock_workspace_current()->tree;
+    FlDockRequest req = { .kind = FlDockRequest_Close, .panel = panel };
+    return dock_tree_apply(tree, &req);
+}
+
 void fl_dock_promote_panel(uint64_t panel) {
     dock_promote_panel(panel); // resolves the current workspace itself
 }

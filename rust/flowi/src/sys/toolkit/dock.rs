@@ -16,7 +16,10 @@ pub enum DockSide {
 
 const _: () = {
     assert!(core::mem::size_of::<DockSide>() == 4, "DockSide size drift");
-    assert!(core::mem::align_of::<DockSide>() == 4, "DockSide align drift");
+    assert!(
+        core::mem::align_of::<DockSide>() == 4,
+        "DockSide align drift"
+    );
 };
 
 // Panels that the user can dock, tab, split and drag out of the window.
@@ -65,6 +68,24 @@ extern "C" {
     /// `share` is a fraction of the workspace along the axis of `side`, so 0.25 with `DockSide::Left` is a quarter
     /// of the width. It is limited so that both regions keep their minimum size. A `share` of 0 or less takes half.
     pub fn fl_dock_dock_outer_share(panel: u64, side: crate::sys::DockSide, share: f32);
+    /// Splits the leaf holding `target_panel` on `side` and places `panel` in the new leaf.
+    ///
+    /// `share` is the fraction of the split given to `panel` (0 or less takes half). Returns false if `target_panel`
+    /// is not docked in a leaf or the split request is rejected.
+    pub fn fl_dock_split_panel(
+        panel: u64,
+        target_panel: u64,
+        side: crate::sys::DockSide,
+        share: f32,
+    ) -> bool;
+    /// Docks or moves `panel` as a tab of the leaf holding `target_panel`.
+    ///
+    /// Returns false if `target_panel` is not docked in a leaf or the tab request is rejected.
+    pub fn fl_dock_tab_panel(panel: u64, target_panel: u64) -> bool;
+    /// Removes `panel` from the dock tree, collapsing its leaf if empty.
+    ///
+    /// Returns true if the panel was present and removed.
+    pub fn fl_dock_close_panel(panel: u64) -> bool;
     /// Lays out the tiles of the current workspace for this frame.
     ///
     /// Call it after `fl_dock_workspace_begin` and before the first `fl_dock_panel`, inside the UI frame.
@@ -129,4 +150,3 @@ extern "C" {
     /// Returns which dock family the current workspace accepts (0 accepts any).
     pub fn fl_dock_family_filter() -> u32;
 }
-

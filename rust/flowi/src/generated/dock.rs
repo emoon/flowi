@@ -90,6 +90,34 @@ impl Dock {
         unsafe { crate::sys::fl_dock_dock_outer_share(panel, side, share) }
     }
 
+    /// Splits the leaf holding `target_panel` on `side` and places `panel` in the new leaf.
+    ///
+    /// `share` is the fraction of the split given to `panel` (0 or less takes half). Returns false if `target_panel`
+    /// is not docked in a leaf or the split request is rejected.
+    #[inline]
+    pub fn split_panel(panel: u64, target_panel: u64, side: crate::sys::DockSide, share: f32) -> bool {
+        let _frame = crate::frame_thread::frame_thread_guard("Dock::split_panel");
+        unsafe { crate::sys::fl_dock_split_panel(panel, target_panel, side, share) }
+    }
+
+    /// Docks or moves `panel` as a tab of the leaf holding `target_panel`.
+    ///
+    /// Returns false if `target_panel` is not docked in a leaf or the tab request is rejected.
+    #[inline]
+    pub fn tab_panel(panel: u64, target_panel: u64) -> bool {
+        let _frame = crate::frame_thread::frame_thread_guard("Dock::tab_panel");
+        unsafe { crate::sys::fl_dock_tab_panel(panel, target_panel) }
+    }
+
+    /// Removes `panel` from the dock tree, collapsing its leaf if empty.
+    ///
+    /// Returns true if the panel was present and removed.
+    #[inline]
+    pub fn close_panel(panel: u64) -> bool {
+        let _frame = crate::frame_thread::frame_thread_guard("Dock::close_panel");
+        unsafe { crate::sys::fl_dock_close_panel(panel) }
+    }
+
     /// Lays out the tiles of the current workspace for this frame.
     ///
     /// Call it after `Dock::workspace_begin` and before the first `Dock::panel`, inside the UI frame.

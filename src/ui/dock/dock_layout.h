@@ -45,7 +45,7 @@ f32 dock_ui_scale(void);
 #define DOCK_TAB_MAX_WIDTH 180.0f
 
 // The height of a leaf's tab header, in reference pixels.
-#define DOCK_TAB_HEIGHT 32.0f
+#define DOCK_TAB_HEIGHT 25.0f
 
 // The floor under a tile, in logical px, for the whole tile and for the content area below its tab header. The floor
 // is flat per split: a split holds it for its two direct children only, not for the subtree under them, so a chain

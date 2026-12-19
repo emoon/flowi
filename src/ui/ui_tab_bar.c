@@ -121,7 +121,8 @@ static FlLayoutChildAlignment tab_alignment(bool stretch) {
 // cfg.widget.text_color is forwarded and spans both states.
 static FlWidgetColors tab_colors(const UiTabStrip* strip, ItemState* item, bool is_selected) {
     FlWidgetVariant variant = is_selected ? strip->layout.selected_variant : FlWidgetVariant_Ghost;
-    return fl_resolve_widget_colors(variant, (FlColor) { 0 }, strip->cfg.widget.text_color, item, strip->theme,
+    FlColor bg_override = is_selected ? strip->layout.selected_bg : (FlColor) { 0 };
+    return fl_resolve_widget_colors(variant, bg_override, strip->cfg.widget.text_color, item, strip->theme,
                                     /*animate_text=*/true);
 }
 

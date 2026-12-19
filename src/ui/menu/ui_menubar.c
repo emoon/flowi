@@ -14,7 +14,7 @@
 #include "../ui_tokens.h"
 
 // Menu bar top row height in logical px.
-#define UI_MENUBAR_HEIGHT 30.0f
+#define UI_MENUBAR_HEIGHT 24.0f
 
 // Menu bar surface: the bar is level 0 and each top's dropdown is level 1.
 

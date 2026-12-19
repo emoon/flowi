@@ -69,6 +69,19 @@ FL_API void fl_dock_dock_outer(uint64_t panel, FlDockSide side);
 // `share` is a fraction of the workspace along the axis of `side`, so 0.25 with `FlDockSide_Left` is a quarter
 // of the width. It is limited so that both regions keep their minimum size. A `share` of 0 or less takes half.
 FL_API void fl_dock_dock_outer_share(uint64_t panel, FlDockSide side, float share);
+// Splits the leaf holding `target_panel` on `side` and places `panel` in the new leaf.
+//
+// `share` is the fraction of the split given to `panel` (0 or less takes half). Returns false if `target_panel`
+// is not docked in a leaf or the split request is rejected.
+FL_API bool fl_dock_split_panel(uint64_t panel, uint64_t target_panel, FlDockSide side, float share);
+// Docks or moves `panel` as a tab of the leaf holding `target_panel`.
+//
+// Returns false if `target_panel` is not docked in a leaf or the tab request is rejected.
+FL_API bool fl_dock_tab_panel(uint64_t panel, uint64_t target_panel);
+// Removes `panel` from the dock tree, collapsing its leaf if empty.
+//
+// Returns true if the panel was present and removed.
+FL_API bool fl_dock_close_panel(uint64_t panel);
 // Lays out the tiles of the current workspace for this frame.
 //
 // Call it after `fl_dock_workspace_begin` and before the first `fl_dock_panel`, inside the UI frame.

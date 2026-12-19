@@ -17,7 +17,7 @@ extern "C" {
 #endif
 
 // Thickness (logical px) of the divider strip that fills a split's seam, which is also its grab area.
-#define FL_DOCK_DIVIDER_THICKNESS 6.0f
+#define FL_DOCK_DIVIDER_THICKNESS 4.0f
 
 // A split spans extent_px along its axis and the divider is dragged to cursor_rel_px (the cursor's offset from
 // the split's leading edge along that axis). The new child[0] fraction is the clamped cursor_rel_px / extent_px,

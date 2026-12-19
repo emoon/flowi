@@ -64,6 +64,7 @@ FLOWI_1.0 {
     fl_destroy;
     fl_dock_active_panel;
     fl_dock_add_panel;
+    fl_dock_close_panel;
     fl_dock_dock_outer;
     fl_dock_dock_outer_share;
     fl_dock_family_filter;
@@ -80,6 +81,8 @@ FLOWI_1.0 {
     fl_dock_set_family_filter;
     fl_dock_set_panel_family;
     fl_dock_set_panel_visible;
+    fl_dock_split_panel;
+    fl_dock_tab_panel;
     fl_dock_workspace_begin;
     fl_dock_workspace_emit;
     fl_dock_workspace_end;
