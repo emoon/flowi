@@ -117,58 +117,166 @@ UTEST(direct_ui_calls, font_queries_resolve_active_and_handle_invalid_fonts) {
     fl_app_destroy(app);
 }
 
-// A real frame passes the context's text_scale to the painter, and the public measure API does not apply it. An
-// app authors in logical pixels and feeds the measured results back into layout, which applies the scale, so
-// scaling in the measure API would apply it twice.
-UTEST(direct_ui_calls, a_frame_scales_painter_text_but_not_the_measure_api) {
+typedef struct ScaleCase {
+    float ui_scale;
+    float text_scale;
+    float pixel_aspect;
+} ScaleCase;
+
+static const FlCmdTextRun* draw_styled_run(FlString text, FlTextStyle style) {
+    const FlPaintSpan* drawn = nullptr;
+    ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
+        struct Painter* p = g_ui_ctx->painter;
+        void* slot = nullptr;
+        painter_scope_push(p, &slot);
+        fl_painter_text_styled(4.0f, 4.0f, text, style, ui_color(255, 255, 255, 255));
+        painter_scope_pop(p);
+        drawn = (const FlPaintSpan*)slot;
+    }
+    if (drawn == nullptr || drawn->first == nullptr) {
+        return nullptr;
+    }
+    return (const FlCmdTextRun*)((const FlCmdHeader*)drawn->first->ir + 1);
+}
+
+static void check_scale_case(int* utest_result, FlUiCtx* ctx, FlFontId font, ScaleCase sc, FlVec2* out) {
+    const FlString text = FL_S("AA");
+    const FlTextStyle style = { .font_id = font, .font_size = 12.5f, .letter_spacing = 1.25f };
+    const float ui_scale_x = sc.ui_scale * sc.pixel_aspect;
+    ui_set_scale_ex(sc.ui_scale, sc.text_scale, sc.pixel_aspect);
+
+    ui_update_begin(ctx);
+    const FlTextMetrics measured = fl_text_measure(text, style);
+    const FlTextMetrics measured_one = fl_text_measure(FL_S("A"), style);
+    const FlFontMetrics vmetrics = fl_font_metrics(font, style.font_size);
+    const float x0 = fl_text_offset_to_x(text, style, 0);
+    const float x1 = fl_text_offset_to_x(text, style, 1);
+    const float x_end = fl_text_offset_to_x(text, style, 2);
+    const float x_past = fl_text_offset_to_x(text, style, 99);
+    const FlCmdTextRun* run = draw_styled_run(text, style);
+    const uint32_t off_neg = fl_text_x_to_offset(text, style, -1.0f);
+    const uint32_t off_first = fl_text_x_to_offset(text, style, x1 * 0.5f);
+    const uint32_t off_second = fl_text_x_to_offset(text, style, x1);
+    const uint32_t off_end = fl_text_x_to_offset(text, style, x_end);
+    ui_update_end(ctx, 1.0f / 60.0f);
+
+    if (out != nullptr) {
+        *out = (FlVec2) { .x = measured.width, .y = vmetrics.line_height };
+    }
+    EXPECT_TRUE_MSG(measured.width > 0.0f && vmetrics.line_height > 0.0f, "measurements are non-zero");
+    if (run == nullptr) {
+        EXPECT_TRUE_MSG(false, "the styled draw attached a paint span");
+        return;
+    }
+    EXPECT_EQ_MSG((int)run->size, (int)font_cache_quantize_size_q4(style.font_size * sc.text_scale),
+                  "painter run rasterizes at q4(font_size * text_scale)");
+    EXPECT_EQ_MSG((int)run->glyph_count, 2, "two glyphs emitted for AA");
+
+    const FlGlyph* glyphs = (const FlGlyph*)(run + 1);
+    const FlShapedRun shaped
+        = font_cache_shape_line(ctx->shared->font_cache, font, run->size, (TabbedLine) { text, style.tab_width });
+    const float one_shaped_w
+        = (float)font_cache_shape_line(ctx->shared->font_cache, font, run->size, (TabbedLine) { FL_S("A"), 0.0f }).width
+          / 64.0f / ui_scale_x;
+    const float drawn_step_x = (glyphs[1].x - glyphs[0].x) / ui_scale_x;
+    const float drawn_width
+        = (float)shaped.width / 64.0f / ui_scale_x + style.letter_spacing * sc.text_scale / sc.ui_scale;
+    const float drawn_ascent = (glyphs[0].y - 4.0f * sc.ui_scale) / sc.ui_scale;
+
+    EXPECT_EQ_MSG((int)shaped.count, 2, "shaped run matches emitted glyph count");
+    EXPECT_NEAR_MSG(measured_one.width, one_shaped_w, 0.001f, "single glyph width matches shaped run");
+    EXPECT_NEAR_MSG(measured.width, drawn_width, 0.001f, "width matches painter_text_styled in logical space");
+    EXPECT_NEAR_MSG(measured.ascent, drawn_ascent, 0.001f, "ascent matches painter_text_styled baseline");
+    EXPECT_NEAR_MSG(vmetrics.ascent, measured.ascent, 0.001f, "fl_font_metrics ascent matches fl_text_measure");
+    EXPECT_NEAR_MSG(vmetrics.descent, measured.descent, 0.001f, "fl_font_metrics descent matches fl_text_measure");
+    EXPECT_NEAR_MSG(vmetrics.line_height, measured.height, 0.001f, "fl_font_metrics height matches fl_text_measure");
+    EXPECT_NEAR_MSG(x0, 0.0f, 0.001f, "offset_to_x(0) is 0");
+    EXPECT_NEAR_MSG(x1, drawn_step_x, 0.001f, "offset_to_x(1) matches drawn glyph origin delta");
+    EXPECT_NEAR_MSG(x_end, measured.width, 0.001f, "offset_to_x(len) matches measured width");
+    EXPECT_NEAR_MSG(x_past, measured.width, 0.001f, "offset_to_x past end matches measured width");
+    EXPECT_EQ_MSG((int)off_neg, 0, "x_to_offset before line returns 0");
+    EXPECT_EQ_MSG((int)off_first, 0, "x_to_offset in first glyph returns 0");
+    EXPECT_EQ_MSG((int)off_second, 1, "x_to_offset at exact offset_to_x(1) returns 1");
+    EXPECT_EQ_MSG((int)off_end, 2, "x_to_offset at exact offset_to_x(len) returns length");
+}
+
+static void check_mid_frame_scale_change(int* utest_result, FlUiCtx* ctx, FlFontId font, FlTextStyle style) {
+    const FlString text = FL_S("AA");
+    ui_set_scale_ex(1.0f, 1.0f, 1.0f);
+    ui_update_begin(ctx);
+    ui_set_scale_ex(1.0f, 1.5f, 1.0f);
+    const FlTextMetrics mid_measured = fl_text_measure(text, style);
+    const FlFontMetrics mid_vmetrics = fl_font_metrics(font, style.font_size);
+    const FlCmdTextRun* run_mid = draw_styled_run(text, style);
+    ui_update_end(ctx, 1.0f / 60.0f);
+
+    if (run_mid == nullptr) {
+        EXPECT_TRUE_MSG(false, "mid-frame draw attached a span");
+        return;
+    }
+    const FlGlyph* glyphs_mid = (const FlGlyph*)(run_mid + 1);
+    EXPECT_EQ_MSG((int)run_mid->size, (int)font_cache_quantize_size_q4(style.font_size * 1.5f),
+                  "mid-frame ui_set_scale_ex updates painter text size");
+    EXPECT_NEAR_MSG(mid_measured.ascent, glyphs_mid[0].y - 4.0f, 0.001f,
+                    "mid-frame measure ascent matches painter baseline");
+    EXPECT_NEAR_MSG(mid_vmetrics.line_height, mid_measured.height, 0.001f, "mid-frame font_metrics matches measure");
+}
+
+static void check_fractional_hit_round_trip(int* utest_result, FlUiCtx* ctx) {
+    FlFontId builtin = font_cache_load_default_font(ctx->shared->font_cache, 1);
+    ui_set_scale_ex(1.3f, 1.0f, 1.0f);
+    ui_update_begin(ctx);
+    const FlString abcd = FL_S("ABCD");
+    const FlTextStyle builtin_style = { .font_id = builtin };
+    const float off3_x = fl_text_offset_to_x(abcd, builtin_style, 3);
+    const uint32_t off3 = fl_text_x_to_offset(abcd, builtin_style, off3_x);
+    ui_update_end(ctx, 1.0f / 60.0f);
+    EXPECT_EQ_MSG((int)off3, 3, "x_to_offset matches exact offset_to_x(3) at ui_scale=1.3");
+}
+
+static void check_default_font_size_at_2x(int* utest_result, FlUiCtx* ctx, FlFontId font, u16 authored) {
+    ui_set_scale(2.0f, 2.0f);
+    ui_update_begin(ctx);
+    const FlTextMetrics default_measured = fl_text_measure(FL_S("AA"), (FlTextStyle) { .font_id = 0 });
+    const FlFontMetrics default_vmetrics = fl_font_metrics(0, 0.0f);
+    const FlCmdTextRun* run_default = draw_styled_run(FL_S("AA"), (FlTextStyle) { .font_id = font });
+    ui_update_end(ctx, 1.0f / 60.0f);
+
+    if (run_default == nullptr) {
+        EXPECT_TRUE_MSG(false, "default-size draw attached a span");
+        return;
+    }
+    EXPECT_EQ_MSG((int)run_default->size, (int)font_cache_quantize_size_q4((float)authored * 2.0f),
+                  "ui_update_begin hands the context's text_scale to the painter, so the run rasterizes at 2x");
+    EXPECT_NEAR_MSG(default_vmetrics.line_height, default_measured.height, 0.001f,
+                    "font_size 0 fl_font_metrics matches fl_text_measure at 2x");
+}
+
+UTEST(direct_ui_calls, scaled_measure_matches_painter_text_in_logical_space) {
     FlUiCtx* ctx = render_fixture_get();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
-    ui_set_scale(1.0f, 1.0f);
 
-    // A FreeType face is needed here. The built-in default font reports the same metrics at every size, so it
-    // cannot tell a scaled query from an unscaled one.
     const u16 authored = 16;
     FlFontId font
         = font_cache_load_font_memory(ctx->shared->font_cache, k_glyph_test_ttf, k_glyph_test_ttf_size, authored);
     ASSERT_TRUE_MSG(font != FONT_ID_INVALID, "the embedded test font loads");
     ui_font_set(font);
 
-    ui_update_begin(ctx);
-    FlTextMetrics measured_at_1 = fl_text_measure(FL_S("AA"), (FlTextStyle) { .font_id = font, .font_size = 12.0f });
-    FlFontMetrics vmetrics_at_1 = fl_font_metrics(font, 12.0f);
-    ui_update_end(ctx, 1.0f / 60.0f);
-    ASSERT_TRUE_MSG(measured_at_1.width > 0.0f && vmetrics_at_1.line_height > 0.0f,
-                    "both measurements are non-zero, so comparing them means something");
+    FlVec2 at_1 = { 0 };
+    FlVec2 at_2 = { 0 };
+    check_scale_case(utest_result, ctx, font, (ScaleCase) { 1.0f, 1.0f, 1.0f }, &at_1);
+    check_scale_case(utest_result, ctx, font, (ScaleCase) { 2.0f, 2.0f, 1.0f }, &at_2);
+    check_scale_case(utest_result, ctx, font, (ScaleCase) { 1.0f, 1.5f, 1.0f }, nullptr);
+    check_scale_case(utest_result, ctx, font, (ScaleCase) { 1.0f, 1.0f, 2.0f }, nullptr);
 
-    ui_set_scale(2.0f, 2.0f);
+    EXPECT_NEAR_MSG(at_2.x, at_1.x, 1.0f, "equal ui_scale/text_scale keeps logical width near 1x");
+    EXPECT_NEAR_MSG(at_2.y, at_1.y, 1.0f, "equal ui_scale/text_scale keeps logical line height near 1x");
 
-    const FlPaintSpan* drawn = nullptr;
-    ui_update_begin(ctx);
-    FlTextMetrics measured_at_2 = fl_text_measure(FL_S("AA"), (FlTextStyle) { .font_id = font, .font_size = 12.0f });
-    FlFontMetrics vmetrics_at_2 = fl_font_metrics(font, 12.0f);
-    ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
-        struct Painter* p = g_ui_ctx->painter;
-        ASSERT_TRUE_MSG(p != nullptr, "a painter is available inside the layout scope");
-        void* slot = nullptr;
-        painter_scope_push(p, &slot);
-        // font_size 0 takes the authored load size, the path that depends most on the scale reaching the
-        // painter.
-        fl_painter_text_styled(4.0f, 4.0f, FL_S("AA"), (FlTextStyle) { .font_id = font }, ui_color(255, 255, 255, 255));
-        painter_scope_pop(p);
-        drawn = (const FlPaintSpan*)slot;
-    }
-    ui_update_end(ctx, 1.0f / 60.0f);
-
-    ASSERT_TRUE_MSG(drawn != nullptr && drawn->first != nullptr, "the styled draw attached a paint span");
-    const FlCmdTextRun* run = (const FlCmdTextRun*)((const FlCmdHeader*)drawn->first->ir + 1);
-    ASSERT_EQ_MSG((int)run->size, (int)font_cache_quantize_size_q4((float)authored * 2.0f),
-                  "ui_update_begin hands the context's text_scale to the painter, so the run rasterizes at 2x");
-
-    ASSERT_NEAR_MSG(measured_at_2.width, measured_at_1.width, 0.0001f,
-                    "fl_text_measure stays in logical space; layout applies the scale, and doing it here too "
-                    "would apply it twice");
-    ASSERT_NEAR_MSG(vmetrics_at_2.line_height, vmetrics_at_1.line_height, 0.0001f,
-                    "fl_font_metrics stays logical for the same reason");
+    const FlTextStyle style = { .font_id = font, .font_size = 12.5f, .letter_spacing = 1.25f };
+    check_mid_frame_scale_change(utest_result, ctx, font, style);
+    check_fractional_hit_round_trip(utest_result, ctx);
+    check_default_font_size_at_2x(utest_result, ctx, font, authored);
+    ui_set_scale(1.0f, 1.0f);
 }
 
 // The painter's styled draw call treats font_id 0 as the active font, the same rule fl_text_measure applies, so

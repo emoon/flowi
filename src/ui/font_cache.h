@@ -115,6 +115,8 @@ FlTextMetrics font_cache_measure_text(FlFontCache* self, FlString text, FlTextSt
 // Hit testing on the line font_cache_measure_text measures, with the same style. A font that is unknown or not ready
 // gives 0. The offsets are bytes of `text`.
 u32 font_cache_x_to_offset(FlFontCache* self, FlString text, FlTextStyle style, float x);
+// Same as font_cache_x_to_offset, comparing x against glyph boundaries divided by scale_x (<= 0 means 1.0).
+u32 font_cache_x_to_offset_scaled(FlFontCache* self, FlString text, FlTextStyle style, float x, float scale_x);
 float font_cache_offset_to_x(FlFontCache* self, FlString text, FlTextStyle style, u32 offset);
 
 typedef struct FlShapedGlyph {

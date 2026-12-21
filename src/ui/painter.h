@@ -45,6 +45,9 @@ typedef struct PainterFrame {
 // Call before any painter operation this frame; resets the painter's internal arena.
 void painter_begin_frame(Painter* p, PainterFrame frame);
 
+// Update the painter's scale factors immediately.
+void painter_set_scale(Painter* p, float ui_scale, float text_scale, float pixel_aspect);
+
 // Painting scopes, driven by the layout begin/end seam.
 //
 // A scope is pushed/popped in lockstep with each layout element's begin/end. The first painter call inside an

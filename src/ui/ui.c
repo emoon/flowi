@@ -1152,6 +1152,7 @@ void ui_set_scale_ex(float ui_scale, float text_scale, float pixel_aspect) {
     ctx->text_scale = text_scale;
     ctx->pixel_aspect = pa;
 
+    painter_set_scale(ctx->painter, ui_scale, text_scale, pa);
     if (ctx->shared->font_cache != nullptr) {
         font_cache_set_pixel_aspect(ctx->shared->font_cache, pa);
     }

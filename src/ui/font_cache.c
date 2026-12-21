@@ -941,7 +941,7 @@ FlTextMetrics font_cache_measure_text(FlFontCache* self, FlString text, FlTextSt
     return out;
 }
 
-static bool style_hit_line(FlFontCache* self, FlString text, FlTextStyle style, HitLine* out) {
+static bool style_hit_line(FlFontCache* self, FlString text, FlTextStyle style, float scale_x, HitLine* out) {
     FontFace* face = face_for_metrics(self, style.font_id, "font_cache_hit_test");
     if (face == nullptr) {
         return false;
@@ -952,18 +952,23 @@ static bool style_hit_line(FlFontCache* self, FlString text, FlTextStyle style, 
     }
     *out = (HitLine) { .shaped = font_cache_shape_line(self, face->id, q4, (TabbedLine) { text, style.tab_width }),
                        .letter_spacing = style.letter_spacing,
+                       .scale_x = scale_x > 0.0f ? scale_x : 1.0f,
                        .text_length = (u32)text.length };
     return true;
 }
 
-u32 font_cache_x_to_offset(FlFontCache* self, FlString text, FlTextStyle style, float x) {
+u32 font_cache_x_to_offset_scaled(FlFontCache* self, FlString text, FlTextStyle style, float x, float scale_x) {
     HitLine line;
-    return style_hit_line(self, text, style, &line) ? hit_line_offset_at(line, x) : 0;
+    return style_hit_line(self, text, style, scale_x, &line) ? hit_line_offset_at(line, x) : 0;
+}
+
+u32 font_cache_x_to_offset(FlFontCache* self, FlString text, FlTextStyle style, float x) {
+    return font_cache_x_to_offset_scaled(self, text, style, x, 1.0f);
 }
 
 float font_cache_offset_to_x(FlFontCache* self, FlString text, FlTextStyle style, u32 offset) {
     HitLine line;
-    return style_hit_line(self, text, style, &line) ? hit_line_x_of_offset(line, offset) : 0.0f;
+    return style_hit_line(self, text, style, 1.0f, &line) ? hit_line_x_of_offset(line, offset) : 0.0f;
 }
 
 // String-independent vertical metrics at a fractional size: what font_cache_measure_text reports minus the

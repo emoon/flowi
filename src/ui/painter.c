@@ -69,15 +69,19 @@ void painter_destroy(Painter* p) {
     p->arena = nullptr;
 }
 
+void painter_set_scale(Painter* p, float ui_scale, float text_scale, float pixel_aspect) {
+    p->ui_scale = ui_scale;
+    p->pixel_aspect = pixel_aspect > 0.0f ? pixel_aspect : 1.0f;
+    p->ui_scale_x = ui_scale * p->pixel_aspect;
+    p->text_scale = text_scale > 0.0f ? text_scale : 1.0f;
+}
+
 void painter_begin_frame(Painter* p, PainterFrame frame) {
     // Spans from the previous frame are dropped with the arena.
     fl_arena_rewind(p->arena);
 
     p->font_cache = frame.font_cache;
-    p->ui_scale = frame.ui_scale;
-    p->pixel_aspect = frame.pixel_aspect > 0.0f ? frame.pixel_aspect : 1.0f;
-    p->ui_scale_x = frame.ui_scale * p->pixel_aspect;
-    p->text_scale = frame.text_scale > 0.0f ? frame.text_scale : 1.0f;
+    painter_set_scale(p, frame.ui_scale, frame.text_scale, frame.pixel_aspect);
     p->state_arena = frame.state_arena;
     p->scope_depth = 0;
 }

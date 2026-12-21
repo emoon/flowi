@@ -268,22 +268,53 @@ void fl_text_styled(FlString text, FlTextConfig config) {
     ui_text_styled_impl(text, config);
 }
 
+typedef struct TextScale {
+    float ui_y;
+    float ui_x;
+    float text;
+} TextScale;
+
+static TextScale active_text_scale(const FlUiCtx* self) {
+    const float ui_y = self->ui_scale > 0.0f ? self->ui_scale : 1.0f;
+    const float text = self->text_scale > 0.0f ? self->text_scale : 1.0f;
+    return (TextScale) {
+        .ui_y = ui_y,
+        .ui_x = ui_y * self->pixel_aspect,
+        .text = text,
+    };
+}
+
+static FlTextStyle to_physical_text_style(const FlUiCtx* self, FlTextStyle style, TextScale s) {
+    style.font_id = resolve_font_id(self, style.font_id);
+    style.font_size = font_cache_resolve_size_px(self->shared->font_cache, style.font_id, style.font_size, s.text);
+    style.letter_spacing *= s.text * self->pixel_aspect;
+    return style;
+}
+
 FlTextMetrics fl_text_measure(FlString text, FlTextStyle style) {
     FlUiCtx* self = g_ui_ctx;
-    style.font_id = resolve_font_id(self, style.font_id);
-    return font_cache_measure_text(self->shared->font_cache, text, style);
+    const TextScale s = active_text_scale(self);
+    style = to_physical_text_style(self, style, s);
+    FlTextMetrics m = font_cache_measure_text(self->shared->font_cache, text, style);
+    m.width /= s.ui_x;
+    m.height /= s.ui_y;
+    m.ascent /= s.ui_y;
+    m.descent /= s.ui_y;
+    return m;
 }
 
 uint32_t fl_text_x_to_offset(FlString text, FlTextStyle style, float x) {
     FlUiCtx* self = g_ui_ctx;
-    style.font_id = resolve_font_id(self, style.font_id);
-    return font_cache_x_to_offset(self->shared->font_cache, text, style, x);
+    const TextScale s = active_text_scale(self);
+    style = to_physical_text_style(self, style, s);
+    return font_cache_x_to_offset_scaled(self->shared->font_cache, text, style, x, s.ui_x);
 }
 
 float fl_text_offset_to_x(FlString text, FlTextStyle style, uint32_t offset) {
     FlUiCtx* self = g_ui_ctx;
-    style.font_id = resolve_font_id(self, style.font_id);
-    return font_cache_offset_to_x(self->shared->font_cache, text, style, offset);
+    const TextScale s = active_text_scale(self);
+    style = to_physical_text_style(self, style, s);
+    return font_cache_offset_to_x(self->shared->font_cache, text, style, offset) / s.ui_x;
 }
 
 // The scroll (fl_scroll_area_*), floating (fl_floating_*) and layout (fl_layout_*) families are defined
@@ -616,7 +647,14 @@ bool fl_font_ensure_loaded(void) {
 
 FlFontMetrics fl_font_metrics(FlFontId font, float size) {
     FlUiCtx* self = g_ui_ctx;
-    return font_cache_get_font_metrics(self->shared->font_cache, resolve_font_id(self, font), size);
+    const TextScale s = active_text_scale(self);
+    const FlFontId resolved = resolve_font_id(self, font);
+    const float size_px = font_cache_resolve_size_px(self->shared->font_cache, resolved, size, s.text);
+    FlFontMetrics m = font_cache_get_font_metrics(self->shared->font_cache, resolved, size_px);
+    m.ascent /= s.ui_y;
+    m.descent /= s.ui_y;
+    m.line_height /= s.ui_y;
+    return m;
 }
 
 uint32_t fl_image_load(FlString path) {

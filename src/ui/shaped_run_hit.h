@@ -3,11 +3,13 @@
 #include <core/types.h>
 #include "font_cache.h"
 
-// A shaped line and what the caller adds to it: letter spacing in pixels between glyphs, and the byte length of the
-// string it was shaped from.
+// A shaped line and what the caller adds to it: letter spacing in pixels between glyphs, the divisor converting
+// physical x to the caller's coordinate space (1.0 for physical pixels), and the byte length of the string it was
+// shaped from.
 typedef struct HitLine {
     FlShapedRun shaped;
     float letter_spacing;
+    float scale_x;
     u32 text_length;
 } HitLine;
 

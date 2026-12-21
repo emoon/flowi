@@ -1,6 +1,6 @@
 //! Text, font, and text-scale queries across the default font, a proportional TTF, and a failed load.
 
-use flowi::{Application, Font, FontId, Text, TextStyle, UiInput};
+use flowi::{Application, EmbeddedSettings, Font, FontId, Text, TextStyle, UiInput};
 
 /// Metrics within this many px of the expected cell math count as a match.
 const TOLERANCE: f32 = 0.5;
@@ -107,4 +107,87 @@ fn text_measure_reports_default_font_cells() {
         }),
         "second tick should keep running"
     );
+    drop(app);
+    assert_logical_scale_contract();
+}
+
+fn measure_scale_case(ui_scale: f32, text_scale: f32, pixel_aspect: f32) -> (f32, f32) {
+    let settings = EmbeddedSettings::new(256, 128)
+        .with_working_directory()
+        .with_scale(ui_scale, text_scale, pixel_aspect);
+    let mut app = Application::embedded(settings).expect("embedded flowi");
+
+    let font = Font::load(ROBOTO_PATH, 20);
+    assert!(Font::ensure_loaded());
+
+    app.begin_frame(1.0 / 60.0);
+    let style_plain = TextStyle {
+        font_id: font.0,
+        font_size: 12.5,
+        letter_spacing: 0.0,
+        tab_width: 0.0,
+    };
+    let style_spaced = TextStyle {
+        letter_spacing: 2.0,
+        ..style_plain
+    };
+    let text = "ABCD";
+    let m_plain = Text::measure(text, style_plain);
+    let m_spaced = Text::measure(text, style_spaced);
+    let fm = Font::metrics(font, 12.5);
+
+    assert!(
+        (m_plain.height - fm.line_height).abs() < 1e-3
+            && (m_plain.ascent - fm.ascent).abs() < 1e-3
+            && (m_plain.descent - fm.descent).abs() < 1e-3,
+        "Text::measure vertical metrics must match Font::metrics at ({ui_scale}, {text_scale}, {pixel_aspect})"
+    );
+
+    let expected_gap = 3.0 * 2.0 * (text_scale / ui_scale);
+    assert!(
+        ((m_spaced.width - m_plain.width) - expected_gap).abs() < 1e-3,
+        "letter spacing must scale by text_scale / ui_scale at ({ui_scale}, {text_scale}, {pixel_aspect}): got {}, expected {}",
+        m_spaced.width - m_plain.width,
+        expected_gap
+    );
+
+    assert!(Text::offset_to_x(text, style_spaced, 0).abs() < 1e-4);
+    assert!(
+        (Text::offset_to_x(text, style_spaced, text.len() as u32) - m_spaced.width).abs() < 1e-3
+    );
+    for offset in 0..=text.len() as u32 {
+        let x = Text::offset_to_x(text, style_spaced, offset);
+        assert_eq!(Text::x_to_offset(text, style_spaced, x), offset);
+    }
+    assert_eq!(Text::x_to_offset(text, style_spaced, -1.0), 0);
+    assert_eq!(
+        Text::x_to_offset(text, style_spaced, m_spaced.width + 1.0),
+        text.len() as u32
+    );
+    app.end_frame();
+    (m_plain.width, m_plain.height)
+}
+
+fn assert_logical_scale_contract() {
+    let (base_width, base_height) = measure_scale_case(1.0, 1.0, 1.0);
+    let scales = [
+        (2.0f32, 2.0f32, 1.0f32),
+        (1.0f32, 1.5f32, 1.0f32),
+        (1.0f32, 1.0f32, 2.0f32),
+        (1.3f32, 1.0f32, 1.0f32),
+    ];
+    for (ui_scale, text_scale, pixel_aspect) in scales {
+        let (width, height) = measure_scale_case(ui_scale, text_scale, pixel_aspect);
+        let ratio = text_scale / ui_scale;
+        assert!(
+            (width - base_width * ratio).abs() < 2.0,
+            "logical width should track text_scale/ui_scale at ({ui_scale}, {text_scale}, {pixel_aspect}): got {width}, expected ~{}",
+            base_width * ratio
+        );
+        assert!(
+            (height - base_height * ratio).abs() < 2.0,
+            "logical height should track text_scale/ui_scale at ({ui_scale}, {text_scale}, {pixel_aspect}): got {height}, expected ~{}",
+            base_height * ratio
+        );
+    }
 }
