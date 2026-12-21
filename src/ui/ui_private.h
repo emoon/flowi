@@ -646,6 +646,14 @@ static inline float ui_scale_x(const FlUiCtx* ctx) {
     return ctx->ui_scale * ctx->pixel_aspect;
 }
 
+static inline FlVec2 ui_to_logical(const FlUiCtx* ctx, float dx, float dy) {
+    const float scale_y = ctx->ui_scale;
+    const float scale_x = ui_scale_x(ctx);
+    const float inv_x = scale_x != 0.0f ? 1.0f / scale_x : 0.0f;
+    const float inv_y = scale_y != 0.0f ? 1.0f / scale_y : 0.0f;
+    return (FlVec2) { .x = dx * inv_x, .y = dy * inv_y };
+}
+
 // Physical font size in px with an 8px legibility floor when downscaling (text_scale < 1.0).
 static inline u16 ui_scale_font_px(u16 authored_size, float text_scale) {
     const float min_px = text_scale < 1.0f ? ((float)authored_size < 8.0f ? (float)authored_size : 8.0f) : 1.0f;

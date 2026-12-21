@@ -183,8 +183,8 @@ static void scroll_to_cursor(const TextField* f, float visible_width) {
         return;
     }
 
-    // The scroll offset and cursor_x are in screen coordinates (Clay takes manual scroll_pos unscaled), so
-    // the authored viewport width and margin are scaled into the same space.
+    // The scroll offset and cursor_x are in screen coordinates, so the authored viewport width and margin are
+    // scaled into the same space.
     const float scale_x = ui_scale_x_of(f->ctx);
     const float visible_px = visible_width * scale_x;
     const float margin_px = 10.0f * scale_x;
@@ -393,7 +393,7 @@ static void render_field(const TextField* f, FlLayoutId input_id, bool focused) 
             .clip = { .horizontal = true,
                       .vertical = false,
                       .manual_scroll = true,
-                      .scroll_pos = { .x = -state->scroll_offset_x, .y = 0.0f } }) {
+                      .scroll_pos = ui_to_logical(f->ctx, -state->scroll_offset_x, 0.0f) }) {
             if (focused) {
                 scroll_to_cursor(f, box.visible_width);
             }

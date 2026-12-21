@@ -840,10 +840,8 @@ u32 ui_hot_id(void) {
     return g_ui_ctx->hot_id;
 }
 
-// Pointer position in an element's local logical (authoring) space: (mouse - origin) / ui_scale. The
-// element rect lands in physical pixels (Clay lays out at the actual resolution) and the mouse is fed in that
-// same physical space, so dividing the local delta by ui_scale converts back to the logical authoring space the
-// Painter draws in, so a canvas can hit-test the cursor against its painted geometry at any UI scale.
+// Pointer position in an element's local logical (authoring) space: (mouse - origin) divided by
+// (ui_scale * pixel_aspect, ui_scale), matching FlSignal.mouse_pos and the Painter.
 
 FlVec2 ui_mouse_position(FlLayoutId layout_id) {
     FlElementState state = ui_get_element_state(layout_id);
@@ -851,14 +849,8 @@ FlVec2 ui_mouse_position(FlLayoutId layout_id) {
         return (FlVec2) { 0 };
     }
 
-    const float ui_scale_y = g_ui_ctx->ui_scale;
-    const float scale_x = ui_scale_x(g_ui_ctx);
-    const float inv_x = scale_x != 0.0f ? 1.0f / scale_x : 0.0f;
-    const float inv_y = ui_scale_y != 0.0f ? 1.0f / ui_scale_y : 0.0f;
-    return (FlVec2) {
-        .x = (g_ui_ctx->input_state.mouse.x - state.pos.x) * inv_x,
-        .y = (g_ui_ctx->input_state.mouse.y - state.pos.y) * inv_y,
-    };
+    return ui_to_logical(g_ui_ctx, g_ui_ctx->input_state.mouse.x - state.pos.x,
+                         g_ui_ctx->input_state.mouse.y - state.pos.y);
 }
 
 // Scroll Target registration. A plain layout area never enters item_state on its own: only ui_item_behavior

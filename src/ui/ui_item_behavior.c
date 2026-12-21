@@ -243,8 +243,9 @@ FlSignal ui_item_behavior(FlLayoutId lay_id, FlItemFlags flags, FlWidgetConfig c
         apply_pointer_signals(&in, &signal);
     }
 
-    signal.mouse_pos.x = self->input_state.mouse.x - ITEM_LEFT(item);
-    signal.mouse_pos.y = self->input_state.mouse.y - ITEM_TOP(item);
+    signal.mouse_pos = item->state.found ? ui_to_logical(self, self->input_state.mouse.x - ITEM_LEFT(item),
+                                                         self->input_state.mouse.y - ITEM_TOP(item))
+                                         : (FlVec2) { 0 };
 
     // The hot/active/focus animations run in item_state_update, off the flags stored above.
 

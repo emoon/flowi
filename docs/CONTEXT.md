@@ -866,12 +866,10 @@ a click is a higher-level widget [[#Signal]]-borne outcome (press-then-release o
 widget), not the raw button state.
 
 **Mouse Position**:
-The cursor location relative to an element's rect (`mouse_position(id)`), in [[#Logical pixel]]
+The cursor location relative to an element's rect (`mouse_position(id)` and `Signal.mouse_pos`), in [[#Logical pixel]]
 (authoring) space — the same space a [[#Canvas]] paints in, so cursor→content math
-(cursor-anchored zoom) needs no scale conversion and reads the same logical point at any UI scale. This authoring-space
-reading is the **default** the app reaches for; the physical-pixel cursor position carried on a
-widget's interaction [[#Signal]] (`mouse_pos`) is the exception, kept for the rare widget that works in device
-pixels.
+(cursor-anchored zoom) and sub-element hit-testing need no scale conversion and read the same logical point at any UI
+scale.
 _Avoid_: "pointer" as a distinct concept — it names the same cursor; the query vocabulary says
 "mouse".
 

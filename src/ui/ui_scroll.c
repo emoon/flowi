@@ -426,11 +426,8 @@ void fl_scroll_area_begin(FlLayoutId id, FlScrollAreaConfig config) {
     // Track the container in item_state so ui_is_widget_visible / ui_scroll_to_widget can read its screen rect.
     ui_track_element(id);
 
-    // scroll_pos is negative: the content is offset up/left.
-    FlVec2 scroll_pos = {
-        .x = -state->scroll_offset.x,
-        .y = -state->scroll_offset.y,
-    };
+    // scroll_pos is negative logical pixels: the content is offset up/left.
+    FlVec2 scroll_pos = ui_to_logical(ctx, -state->scroll_offset.x, -state->scroll_offset.y);
 
     FlLayoutClip clip = {
         .horizontal = config.direction == FlLayoutDirection_LeftToRight,

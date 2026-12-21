@@ -178,9 +178,9 @@ pub struct LayoutClip {
     ///
     /// If false, the position the layout keeps from the previous frame is used.
     pub manual_scroll: bool,
-    /// The offset applied to the children, in screen pixels. It is used when `manual_scroll` is true.
+    /// The offset applied to the children, in logical pixels. It is used when `manual_scroll` is true.
     ///
-    /// Negative values move the content up and to the left. The UI scale does not change this value.
+    /// Negative values move the content up and to the left.
     pub scroll_pos: crate::sys::Vec2,
 }
 

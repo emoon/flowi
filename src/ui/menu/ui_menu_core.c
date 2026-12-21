@@ -284,11 +284,10 @@ void menu_configure_panel(FlUiCtx* ctx, int level, float min_w) {
         .border = fl_border(theme->border.default_color, FlBorderWidth_Thin),
     };
     if (g.capped) {
-        f32 scale = ctx->ui_scale > 0.0f ? ctx->ui_scale : 1.0f;
         cfg.clip = (FlLayoutClip) {
             .vertical = true,
             .manual_scroll = true,
-            .scroll_pos = { 0.0f, -m->levels[level].scroll_offset * scale },
+            .scroll_pos = { 0.0f, -m->levels[level].scroll_offset },
         };
     }
     fl_layout_configure(cfg);

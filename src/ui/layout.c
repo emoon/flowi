@@ -175,15 +175,15 @@ static void ui_apply_border(Clay_BorderElementConfig* out, const FlLayoutBorder*
     out->gapLen = border->stroke.gap_len * scale_y;
 }
 
-static void ui_apply_clip(Clay_ClipElementConfig* out, const FlLayoutClip* clip) {
+static void ui_apply_clip(Clay_ClipElementConfig* out, const FlLayoutClip* clip, float scale_x, float scale_y) {
     out->horizontal = clip->horizontal;
     out->vertical = clip->vertical;
 
     // The caller sets manual_scroll when it owns scroll_pos; an offset of exactly zero is then still honored as
-    // a manual offset. Scroll positions are in screen coordinates and do not scale.
+    // a manual offset.
     if (clip->manual_scroll) {
-        out->childOffset.x = clip->scroll_pos.x;
-        out->childOffset.y = clip->scroll_pos.y;
+        out->childOffset.x = clip->scroll_pos.x * scale_x;
+        out->childOffset.y = clip->scroll_pos.y * scale_y;
     } else if (clip->horizontal || clip->vertical) {
         // Clay-managed scrolling: the scroll position from the previous frame.
         Clay_Vector2 scroll_offset = Clay_GetScrollOffset();
@@ -222,7 +222,7 @@ void fl_layout_configure(FlLayoutConfig config) {
 
     ui_apply_border(&temp.border, &config.border, scale_x, scale_y, config.direction);
 
-    ui_apply_clip(&temp.clip, &config.clip);
+    ui_apply_clip(&temp.clip, &config.clip, scale_x, scale_y);
 
     // Placed child (flowi divergence): when enabled, the engine positions this child at an explicit
     // content-space offset (scrolling and clipping with its parent) instead of by flex flow. The offset is

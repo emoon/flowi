@@ -29,7 +29,9 @@ pub struct Signal {
     pub dragging: bool,
     /// Whether the row is in the selection of its list. Only `fl_list_item_begin` sets it.
     pub selected: bool,
-    /// The mouse position relative to the widget, in physical pixels.
+    /// The mouse position relative to the widget, in logical pixels.
+    ///
+    /// It is {0, 0} if the widget was not laid out in the previous frame.
     pub mouse_pos: crate::sys::Vec2,
     /// The id of the column under the mouse (0 for none).
     ///

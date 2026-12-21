@@ -42,8 +42,8 @@ FL_API FlVec2 fl_input_mouse_wheel(void);
 FL_API FlKeyModifier fl_input_keyboard_modifiers(void);
 // Returns the mouse position relative to the element `id`, in logical pixels.
 //
-// This is the space the painter draws in. It is {0, 0} if the element was not laid out this frame. The
-// `FlSignal.mouse_pos` field is in physical pixels instead.
+// This is the space the painter draws in. The rect comes from the previous frame, and `fl_input_mouse_position`
+// returns {0, 0} if `id` has no recorded bounds from then.
 FL_API FlVec2 fl_input_mouse_position(FlLayoutId id);
 // Returns true if `button` went down this frame.
 FL_API bool fl_input_mouse_pressed(FlMouseButton button);

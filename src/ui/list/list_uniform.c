@@ -179,7 +179,7 @@ FlListUniformRange list_uniform_begin_rows(FlListUniformContext* self, FlString 
     self->visible_end = visible.end;
 
     f64 first_item_top = list_geometry_row_top(rows, self->visible_start);
-    FlVec2 scroll_pos = { 0, (f32)(first_item_top - self->current_state->scroll_offset) };
+    FlVec2 scroll_pos = ui_to_logical(self->ui_ctx, 0.0f, (f32)(first_item_top - self->current_state->scroll_offset));
 
     bool has_bar = scroll.scrollbar_mode != FlScrollbarDisplayMode_Never && max_scroll > 0.0;
     f32 bar_reserve = has_bar ? ui_scroll_overlay_bar_reserve() : 0.0f;

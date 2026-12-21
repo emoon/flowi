@@ -23,8 +23,8 @@ extern "C" {
     pub fn fl_input_keyboard_modifiers() -> crate::sys::KeyModifier;
     /// Returns the mouse position relative to the element `id`, in logical pixels.
     ///
-    /// This is the space the painter draws in. It is {0, 0} if the element was not laid out this frame. The
-    /// `Signal.mouse_pos` field is in physical pixels instead.
+    /// This is the space the painter draws in. The rect comes from the previous frame, and `fl_input_mouse_position`
+    /// returns {0, 0} if `id` has no recorded bounds from then.
     pub fn fl_input_mouse_position(id: crate::sys::LayoutId) -> crate::sys::Vec2;
     /// Returns true if `button` went down this frame.
     pub fn fl_input_mouse_pressed(button: crate::sys::MouseButton) -> bool;

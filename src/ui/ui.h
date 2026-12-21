@@ -278,10 +278,10 @@ u32 ui_hot_id(void);
 
 // Pointer position relative to a layout element's rect, in element-local logical (authoring) coordinates,
 // the same space the Painter (ui/painter.h) authors in, so a canvas can hit-test the cursor against its own
-// painted geometry directly. Computed as (mouse - element_origin) / ui_scale, so it stays the same logical
-// position at any UI scale (unlike FlSignal.mouse_pos, which is element-local but in physical pixels). The
-// element's resolved rect is from the previous frame (immediate mode), so query an element that existed last
-// frame. Returns {0, 0} if the element is not in the layout (see ui_get_element_state().found).
+// painted geometry directly. Computed as (mouse - element_origin) / (ui_scale * pixel_aspect, ui_scale), so
+// it stays the same logical position at any UI scale, matching FlSignal.mouse_pos. The element's resolved rect
+// is from the previous frame (immediate mode), so query an element that existed last frame. Returns {0, 0} if
+// the element is not in the layout (see ui_get_element_state().found).
 FlVec2 ui_mouse_position(FlLayoutId layout_id);
 
 // Mark a layout area (or widget) as a Scroll Target for this frame: it opts into mouse-wheel routing over its

@@ -100,9 +100,9 @@ typedef struct FlLayoutClip {
     //
     // If false, the position the layout keeps from the previous frame is used.
     bool manual_scroll;
-    // The offset applied to the children, in screen pixels. It is used when `manual_scroll` is true.
+    // The offset applied to the children, in logical pixels. It is used when `manual_scroll` is true.
     //
-    // Negative values move the content up and to the left. The UI scale does not change this value.
+    // Negative values move the content up and to the left.
     FlVec2 scroll_pos;
 } FlLayoutClip;
 

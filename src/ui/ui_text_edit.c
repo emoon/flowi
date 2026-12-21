@@ -29,8 +29,8 @@ static STB_TEXTEDIT_CHARTYPE STB_TEXTEDIT_GETCHAR(const FlTextInputState* state,
     return state->buffer[pos];
 }
 
-// Font size in physical px: the cursor overlay and the manual scroll offset reach Clay in screen coordinates
-// (layout.c hands manual scroll_pos through unscaled), so text_scale is applied to the font handle's authored size.
+// Font size in physical px: the cursor overlay and scroll offset are tracked in screen coordinates, so
+// text_scale is applied to the font handle's authored size.
 static u16 font_size_px(FlUiCtx* ctx) {
     if (!ctx->shared->font_cache) {
         return 16;

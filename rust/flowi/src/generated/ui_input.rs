@@ -53,8 +53,8 @@ impl Input {
 
     /// Returns the mouse position relative to the element `id`, in logical pixels.
     ///
-    /// This is the space the painter draws in. It is {0, 0} if the element was not laid out this frame. The
-    /// `Signal.mouse_pos` field is in physical pixels instead.
+    /// This is the space the painter draws in. The rect comes from the previous frame, and `Input::mouse_position`
+    /// returns {0, 0} if `id` has no recorded bounds from then.
     #[inline]
     pub fn mouse_position(id: impl Into<crate::LayoutId>) -> crate::sys::Vec2 {
         let id: crate::LayoutId = id.into();

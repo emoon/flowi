@@ -229,6 +229,101 @@ UTEST(render, placed_child_element_state) {
     ASSERT_NEAR(local.y, 20.0f, 0.5f);
 }
 
+// LayoutClip.scroll_pos and Signal.mouse_pos use logical px at HiDPI and non-square pixel_aspect.
+typedef struct ScaledClipProbe {
+    FlSignal sig;
+    FlElementState state;
+} ScaledClipProbe;
+
+static ScaledClipProbe scaled_clip_frame(FlUiCtx* ctx, FlVec2 scroll_pos, FlVec2 mouse_phys, FlColor bg_col,
+                                         FlColor child_col) {
+    ctx->input_state.mouse.x = mouse_phys.x;
+    ctx->input_state.mouse.y = mouse_phys.y;
+
+    ScaledClipProbe out = { 0 };
+    ui_update_begin(ctx);
+    ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() },
+                   .padding = { .left = 40, .top = 30 }) {
+        ui_layout_area_id(ID("sc_clip"), .sizing = { sizing_fixed(200), sizing_fixed(200) }, .color = bg_col,
+                          .clip
+                          = { .horizontal = true, .vertical = true, .manual_scroll = true, .scroll_pos = scroll_pos }) {
+            ui_layout_area_id(ID("sc_child"), .sizing = { sizing_fixed(40), sizing_fixed(40) }, .color = child_col,
+                              .placed = { .enabled = true, .offset = { 20.0f, 20.0f } }) {
+                out.sig = ui_item_behavior(ID("sc_child"), FlItemFlags_clickable, (FlWidgetConfig) { 0 });
+            }
+        }
+    }
+    ui_update_end(ctx, 1.0f / 60.0f);
+    out.state = ui_get_element_state(ID("sc_child"));
+    return out;
+}
+
+UTEST(render, scaled_scroll_pos_and_signal_mouse_pos) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    canvas_fixture_reset(ctx);
+
+    const FlColor bg_col = ui_color(50, 50, 60, 255);
+    const FlColor child_col = ui_color(40, 200, 120, 255);
+    const struct {
+        f32 ui_scale;
+        f32 pixel_aspect;
+        FlVec2 scroll_logical;
+        FlVec2 cursor_offset_logical;
+    } cases[] = {
+        { 2.0f, 1.0f, { -15.0f, -10.0f }, { 10.0f, 15.0f } },
+        { 2.0f, 1.5f, { -10.0f, -5.0f }, { 10.0f, 12.0f } },
+    };
+
+    for_count(c, sizeof_array(cases)) {
+        const f32 sy = cases[c].ui_scale;
+        const f32 sx = sy * cases[c].pixel_aspect;
+        ui_set_scale_ex(sy, sy, cases[c].pixel_aspect);
+
+        const f32 origin_x = (40.0f + 20.0f + cases[c].scroll_logical.x) * sx;
+        const f32 origin_y = (30.0f + 20.0f + cases[c].scroll_logical.y) * sy;
+        const FlVec2 mouse_phys = {
+            origin_x + cases[c].cursor_offset_logical.x * sx,
+            origin_y + cases[c].cursor_offset_logical.y * sy,
+        };
+
+        if (c == 0) {
+            ScaledClipProbe first = scaled_clip_frame(ctx, cases[c].scroll_logical, mouse_phys, bg_col, child_col);
+            // First frame before the child has resolved bounds: mouse_pos is {0, 0}, not raw window pixels.
+            ASSERT_NEAR(first.sig.mouse_pos.x, 0.0, 0.5);
+            ASSERT_NEAR(first.sig.mouse_pos.y, 0.0, 0.5);
+        }
+
+        ScaledClipProbe r = { 0 };
+        for_count(f, 3) {
+            r = scaled_clip_frame(ctx, cases[c].scroll_logical, mouse_phys, bg_col, child_col);
+        }
+        ASSERT_TRUE_MSG(r.state.found, "placed child is found");
+        ASSERT_NEAR(r.state.pos.x, origin_x, 0.5);
+        ASSERT_NEAR(r.state.pos.y, origin_y, 0.5);
+        ASSERT_NEAR(r.state.size.x, 40.0f * sx, 0.5);
+        ASSERT_NEAR(r.state.size.y, 40.0f * sy, 0.5);
+
+        FlVec2 expected_mouse = cases[c].cursor_offset_logical;
+        FlVec2 query_mouse = ui_mouse_position(ID("sc_child"));
+        ASSERT_NEAR(r.sig.mouse_pos.x, expected_mouse.x, 0.5);
+        ASSERT_NEAR(r.sig.mouse_pos.y, expected_mouse.y, 0.5);
+        ASSERT_NEAR(query_mouse.x, expected_mouse.x, 0.5);
+        ASSERT_NEAR(query_mouse.y, expected_mouse.y, 0.5);
+        ASSERT_TRUE_MSG(r.sig.hovered, "child reports hovered at scaled scrolled rect");
+
+        FlPixelReadback buf;
+        ASSERT_TRUE_MSG(render_seam_read_pixels(&ctx->shared->renderer, ctx->surface, &buf), "read_pixels failed");
+        ASSERT_TRUE_MSG(px_near(&buf, (int)(origin_x + 5.0f * sx), (int)(origin_y + 5.0f * sy), child_col, 2),
+                        "rendered child shifted by logical scroll_pos scaled by (scale_x, scale_y)");
+        // Un-scrolled corner (40 + 20 + 38, 30 + 20 + 38) logical is now bare clip background.
+        ASSERT_TRUE_MSG(px_near(&buf, (int)(98.0f * sx), (int)(88.0f * sy), bg_col, 2),
+                        "old un-scrolled child corner shows clip background");
+    }
+
+    ui_set_scale(1.0f, 1.0f);
+}
+
 // An offscreen placed child is culled by the engine like any flowed child: it is not drawn, emits no render
 // command and never becomes interactive. That gives the app's own visible-range virtualization a fallback. The
 // scene holds one placed child on screen as the control and one placed far past the screen bounds, both
