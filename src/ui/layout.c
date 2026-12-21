@@ -165,11 +165,11 @@ static void ui_apply_border(Clay_BorderElementConfig* out, const FlLayoutBorder*
     }
     const float between_scale = (direction == LayoutDirection_LeftToRight) ? scale_x : scale_y;
     out->color = (Clay_Color) { border->color.r, border->color.g, border->color.b, border->color.a };
-    out->width.left = (u16)ui_scale_and_snap(border->width.left, scale_x);
-    out->width.right = (u16)ui_scale_and_snap(border->width.right, scale_x);
-    out->width.top = (u16)ui_scale_and_snap(border->width.top, scale_y);
-    out->width.bottom = (u16)ui_scale_and_snap(border->width.bottom, scale_y);
-    out->width.betweenChildren = (u16)ui_scale_and_snap(border->width.between_children, between_scale);
+    out->width.left = ui_scale_and_snap_u16(border->width.left, scale_x);
+    out->width.right = ui_scale_and_snap_u16(border->width.right, scale_x);
+    out->width.top = ui_scale_and_snap_u16(border->width.top, scale_y);
+    out->width.bottom = ui_scale_and_snap_u16(border->width.bottom, scale_y);
+    out->width.betweenChildren = ui_scale_and_snap_u16(border->width.between_children, between_scale);
     // Dash lengths scale but do not snap.
     out->dashLen = border->stroke.dash_len * scale_y;
     out->gapLen = border->stroke.gap_len * scale_y;
@@ -204,12 +204,12 @@ void fl_layout_configure(FlLayoutConfig config) {
 
     ui_apply_sizing(&temp.layout.sizing, config.sizing, scale_x, scale_y);
 
-    temp.layout.padding.left = (u16)ui_scale_and_snap(config.padding.left, scale_x);
-    temp.layout.padding.right = (u16)ui_scale_and_snap(config.padding.right, scale_x);
-    temp.layout.padding.top = (u16)ui_scale_and_snap(config.padding.top, scale_y);
-    temp.layout.padding.bottom = (u16)ui_scale_and_snap(config.padding.bottom, scale_y);
+    temp.layout.padding.left = ui_scale_and_snap_u16(config.padding.left, scale_x);
+    temp.layout.padding.right = ui_scale_and_snap_u16(config.padding.right, scale_x);
+    temp.layout.padding.top = ui_scale_and_snap_u16(config.padding.top, scale_y);
+    temp.layout.padding.bottom = ui_scale_and_snap_u16(config.padding.bottom, scale_y);
 
-    temp.layout.childGap = (u16)ui_scale_and_snap(config.child_gap, gap_scale);
+    temp.layout.childGap = ui_scale_and_snap_u16(config.child_gap, gap_scale);
 
     temp.cornerRadius.topLeft = config.radius.tl * scale_y;
     temp.cornerRadius.topRight = config.radius.tr * scale_y;

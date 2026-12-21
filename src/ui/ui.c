@@ -1114,8 +1114,8 @@ void ui_text_styled_impl(FlString string, FlTextConfig config) {
     Clay_TextElementConfig clay_config
         = { .fontId = font_id,
             .fontSize = font_size,
-            .letterSpacing = (u16)((float)config.letter_spacing * text_scale + 0.5f),
-            .lineHeight = (u16)((float)config.line_height * text_scale + 0.5f),
+            .letterSpacing = ui_scale_and_snap_u16((float)config.letter_spacing, text_scale),
+            .lineHeight = ui_scale_and_snap_u16((float)config.line_height, text_scale),
             .wrapMode = config.no_wrap ? CLAY_TEXT_WRAP_NONE : CLAY_TEXT_WRAP_WORDS,
             .textColor = { config.color.r, config.color.g, config.color.b, config.color.a },
             .textAlignment = CLAY_TEXT_ALIGN_LEFT,

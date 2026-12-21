@@ -658,7 +658,8 @@ static inline FlVec2 ui_to_logical(const FlUiCtx* ctx, float dx, float dy) {
 static inline u16 ui_scale_font_px(u16 authored_size, float text_scale) {
     const float min_px = text_scale < 1.0f ? ((float)authored_size < 8.0f ? (float)authored_size : 8.0f) : 1.0f;
     const float scaled = (float)authored_size * text_scale + 0.5f;
-    return (u16)(scaled > min_px ? scaled : min_px);
+    const float clamped = scaled > min_px ? scaled : min_px;
+    return clamped >= (float)UINT16_MAX ? UINT16_MAX : (u16)clamped;
 }
 
 // The item's persisted state for id, created on first use and re-scoped into the current popup. Never nullptr.
