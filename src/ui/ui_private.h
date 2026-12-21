@@ -704,8 +704,8 @@ void ui_virtual_keyboard_finish_if_inactive(FlUiCtx* ctx);
 
 // Format a slider's display value into arena. Int sliders apply the format to the rounded integer value (so
 // arbitrary int formats like "%3d" or "%d ms" are well-defined and a nullptr format falls back to "%d"); float
-// sliders apply it to the float value (nullptr falls back to "%.2f").
-FlString ui_slider_format_value(FlArena* arena, const char* format, float value, bool is_int);
+// sliders apply it to the value (nullptr falls back to "%.2f").
+FlString ui_slider_format_value(FlArena* arena, const char* format, double value, bool is_int);
 
 #ifdef FLOWI_UI_INSPECTOR
 // Look up a Clay element's string name by ID (wraps Clay's internal hashmap).

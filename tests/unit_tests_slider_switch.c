@@ -1,6 +1,8 @@
 // UI switch, slider and scrollbar tests
 
 #include "widgets/common.h"
+#include <float.h>
+#include <limits.h>
 #include <math.h>
 
 // The switch shares the checkbox's click and activate behavior (it toggles a bool*) and has a 0..1 knob animation
@@ -510,6 +512,347 @@ static FlUiCtx* scrollbar_test_ctx(void) {
     ctx->layout_height = 400.0f;
     Clay_SetLayoutDimensions((Clay_Dimensions) { .width = 400.0f, .height = 400.0f });
     return ctx;
+}
+
+static bool slider_float_bits_equal(float a, float b) {
+    u32 ab = 0;
+    u32 bb = 0;
+    memcpy(&ab, &a, sizeof(ab));
+    memcpy(&bb, &b, sizeof(bb));
+    return ab == bb;
+}
+
+static void slider_set_key(FlUiCtx* ctx, FlKey key, bool down) {
+    ctx->input_state.keyboard.keys[key] = down;
+    ctx->keys_pressed_this_frame[key] = down;
+}
+
+static void slider_clear_keys(FlUiCtx* ctx) {
+    slider_set_key(ctx, FlKey_Home, false);
+    slider_set_key(ctx, FlKey_End, false);
+}
+
+typedef struct FloatSliderTest {
+    FlString label;
+    float value;
+    float min;
+    float max;
+    FlSliderConfig cfg;
+} FloatSliderTest;
+
+typedef struct IntSliderTest {
+    FlString label;
+    int value;
+    int min;
+    int max;
+    FlSliderConfig cfg;
+} IntSliderTest;
+
+static void slider_run_float_frame(FlUiCtx* ctx, FloatSliderTest* t) {
+    ui_update_begin(ctx);
+    ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {
+        ui_slider_float_impl(t->label, &t->value, t->min, t->max, t->cfg);
+    }
+    ui_update_end(ctx, 1.0f / 60.0f);
+}
+
+static void slider_run_int_frame(FlUiCtx* ctx, IntSliderTest* t) {
+    ui_update_begin(ctx);
+    ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {
+        ui_slider_int_impl(t->label, &t->value, t->min, t->max, t->cfg);
+    }
+    ui_update_end(ctx, 1.0f / 60.0f);
+}
+
+static void slider_focus_label(FlUiCtx* ctx, FlString label) {
+    const u32 id = ui_layout_id_to_clay_id((FlLayoutId) { .name = label, .id = 0 });
+    ctx->focused_id = id;
+    ItemState* item = hashmap_get(&ctx->shared->item_state, id);
+    if (item != nullptr) {
+        item->state.focused = 1;
+    }
+}
+
+static void slider_drag_float_to_x(FlUiCtx* ctx, FloatSliderTest* t, float x_offset) {
+    const ItemState* row
+        = hashmap_get(&ctx->shared->item_state, ui_layout_id_to_clay_id((FlLayoutId) { .name = t->label, .id = 0 }));
+    if (row == nullptr) {
+        return;
+    }
+    const float cx = row->state.pos.x + row->state.size.x * 0.5f;
+    const float mx = row->state.pos.x + x_offset;
+    const float my = row->state.pos.y + row->state.size.y * 0.5f;
+    pointer_frame_apply(ctx, (PointerFrame) { .x = cx, .y = my });
+    slider_run_float_frame(ctx, t);
+    pointer_frame_apply(ctx, (PointerFrame) { .x = cx, .y = my });
+    slider_run_float_frame(ctx, t);
+    pointer_frame_apply(ctx, (PointerFrame) { .x = cx, .y = my, .held = true, .pressed = true });
+    slider_run_float_frame(ctx, t);
+    pointer_frame_apply(ctx, (PointerFrame) { .x = mx, .y = my, .held = true });
+    slider_run_float_frame(ctx, t);
+    pointer_frame_apply(ctx, (PointerFrame) { .x = mx, .y = my, .released = true });
+    slider_run_float_frame(ctx, t);
+}
+
+static void slider_assert_home_end_float(int* utest_result, FlUiCtx* ctx, FloatSliderTest* t) {
+    t->value = (float)((double)t->min + ((double)t->max - (double)t->min) * 0.5);
+    slider_clear_keys(ctx);
+    slider_run_float_frame(ctx, t);
+    slider_focus_label(ctx, t->label);
+
+    slider_set_key(ctx, FlKey_End, true);
+    slider_run_float_frame(ctx, t);
+    slider_set_key(ctx, FlKey_End, false);
+    ASSERT_TRUE_MSG(slider_float_bits_equal(t->value, t->max), "End snaps float slider to exact max");
+
+    slider_set_key(ctx, FlKey_Home, true);
+    slider_run_float_frame(ctx, t);
+    slider_set_key(ctx, FlKey_Home, false);
+    ASSERT_TRUE_MSG(slider_float_bits_equal(t->value, t->min), "Home snaps float slider to exact min");
+
+    slider_drag_float_to_x(ctx, t, 5000.0f);
+    ASSERT_TRUE_MSG(slider_float_bits_equal(t->value, t->max), "dragging past right edge snaps to exact max");
+    slider_drag_float_to_x(ctx, t, -500.0f);
+    ASSERT_TRUE_MSG(slider_float_bits_equal(t->value, t->min), "dragging past left edge snaps to exact min");
+}
+
+UTEST(ui_slider, int_full_range_precision_and_end_key) {
+    FlAppSettings settings = { .window_title = FL_S("slider_int_full"), .width = 400, .height = 200, .headless = true };
+    FlApp* app = fl_app_create(&settings);
+    ASSERT_TRUE_MSG(app != nullptr, "fl_app_create(headless) failed");
+    FlUiCtx* ctx = scrollbar_test_ctx();
+    slider_clear_keys(ctx);
+
+    IntSliderTest t = {
+        .label = FL_S("slider_int_full_range"),
+        .value = 2000000001,
+        .min = INT_MIN,
+        .max = INT_MAX,
+        .cfg = { .format = "%d", .step = 1.0f },
+    };
+    for_count(i, 2) {
+        slider_run_int_frame(ctx, &t);
+    }
+    EXPECT_EQ_MSG(t.value, 2000000001, "untouched int > 2^24 keeps exact precision");
+
+    slider_focus_label(ctx, t.label);
+    slider_set_key(ctx, FlKey_End, true);
+    slider_run_int_frame(ctx, &t);
+    slider_set_key(ctx, FlKey_End, false);
+    EXPECT_EQ_MSG(t.value, INT_MAX, "End reaches INT_MAX without overflow or jumping to min");
+
+    slider_set_key(ctx, FlKey_Home, true);
+    slider_run_int_frame(ctx, &t);
+    slider_set_key(ctx, FlKey_Home, false);
+    EXPECT_EQ_MSG(t.value, INT_MIN, "Home reaches INT_MIN exactly");
+
+    t.value = INT_MAX - 1;
+    ctx->nav_frame.nav_right = true;
+    slider_run_int_frame(ctx, &t);
+    EXPECT_EQ_MSG(t.value, INT_MAX, "Right step of 1 reaches INT_MAX from INT_MAX - 1");
+
+    fl_app_destroy(app);
+}
+
+UTEST(ui_slider, home_end_and_drag_snap_exact_endpoints) {
+    FlAppSettings settings
+        = { .window_title = FL_S("slider_endpoints"), .width = 400, .height = 200, .headless = true };
+    FlApp* app = fl_app_create(&settings);
+    ASSERT_TRUE_MSG(app != nullptr, "fl_app_create(headless) failed");
+    FlUiCtx* ctx = scrollbar_test_ctx();
+
+    FloatSliderTest float_cases[] = {
+        { .label = FL_S("lin_asym"), .min = -0.3f, .max = 1.7f, .cfg = { .format = "%.2f" } },
+        { .label = FL_S("lin_wide"), .min = -FLT_MAX, .max = FLT_MAX, .cfg = { .format = "%.2f" } },
+        { .label = FL_S("log_pos"), .min = 20.0f, .max = 20000.0f, .cfg = { .format = "%.2f", .logarithmic = true } },
+        { .label = FL_S("log_asym"), .min = -10.0f, .max = 100.0f, .cfg = { .format = "%.2f", .logarithmic = true } },
+        { .label = FL_S("log_neg"), .min = -10.0f, .max = 0.0f, .cfg = { .format = "%.2f", .logarithmic = true } },
+    };
+    for_count(i, sizeof_array(float_cases)) {
+        slider_assert_home_end_float(utest_result, ctx, &float_cases[i]);
+    }
+
+    IntSliderTest int_cases[] = {
+        { .label = FL_S("int_asym"), .value = 0, .min = -100, .max = INT_MAX, .cfg = { .format = "%d", .step = 1.0f } },
+        { .label = FL_S("int_log_asym"),
+          .value = 1000,
+          .min = -100,
+          .max = INT_MAX,
+          .cfg = { .format = "%d", .step = 1.0f, .logarithmic = true } },
+    };
+    for_count(i, sizeof_array(int_cases)) {
+        IntSliderTest* it = &int_cases[i];
+        slider_run_int_frame(ctx, it);
+        slider_focus_label(ctx, it->label);
+        slider_set_key(ctx, FlKey_End, true);
+        slider_run_int_frame(ctx, it);
+        slider_set_key(ctx, FlKey_End, false);
+        EXPECT_EQ_MSG(it->value, INT_MAX, "asymmetric int End snaps to INT_MAX");
+
+        slider_set_key(ctx, FlKey_Home, true);
+        slider_run_int_frame(ctx, it);
+        slider_set_key(ctx, FlKey_Home, false);
+        EXPECT_EQ_MSG(it->value, -100, "asymmetric int Home snaps to min");
+    }
+
+    // Exact right-hand thumb position with fractional geometry must still hit INT_MAX.
+    IntSliderTest frac = {
+        .label = FL_S("int_frac_right"),
+        .value = 0,
+        .min = -100,
+        .max = INT_MAX,
+        .cfg = { .format = "%d", .step = 1.0f, .thumb_size = 24.3f },
+    };
+    slider_run_int_frame(ctx, &frac);
+    const u32 frac_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = frac.label, .id = 0 });
+    ItemState* frac_item = hashmap_get(&ctx->shared->item_state, frac_id);
+    ASSERT_TRUE_MSG(frac_item != nullptr, "fractional int slider item registered");
+    frac_item->state.pos.x = 0.1499996185f;
+    frac_item->state.size.x = 400.0f;
+    frac_item->state.hot = 1;
+    pointer_frame_apply(ctx, (PointerFrame) { .x = 388.0f, .y = frac_item->state.pos.y + 12.0f, .released = true });
+    ctx->active_id = frac_id;
+    slider_run_int_frame(ctx, &frac);
+    EXPECT_EQ_MSG(frac.value, INT_MAX, "exact right thumb center with fractional geometry hits INT_MAX");
+
+    fl_app_destroy(app);
+}
+
+static void slider_check_non_finite_float_values(int* utest_result, FlUiCtx* ctx) {
+    FlSliderConfig cfg = { .format = "%.2f" };
+    FloatSliderTest t_nan = { .label = FL_S("nf_val_nan"), .value = NAN, .min = 1.0f, .max = 5.0f, .cfg = cfg };
+    slider_run_float_frame(ctx, &t_nan);
+    EXPECT_TRUE_MSG(slider_float_bits_equal(t_nan.value, 1.0f), "NaN value sanitizes to min");
+
+    FloatSliderTest t_inf = { .label = FL_S("nf_val_inf"), .value = INFINITY, .min = 1.0f, .max = 5.0f, .cfg = cfg };
+    slider_run_float_frame(ctx, &t_inf);
+    EXPECT_TRUE_MSG(slider_float_bits_equal(t_inf.value, 1.0f), "Inf value sanitizes to min");
+
+    FloatSliderTest t_min_nan = { .label = FL_S("nf_min_nan"), .value = 2.5f, .min = NAN, .max = 5.0f, .cfg = cfg };
+    slider_run_float_frame(ctx, &t_min_nan);
+    EXPECT_TRUE_MSG(slider_float_bits_equal(t_min_nan.value, 2.5f), "NaN min leaves finite value untouched");
+
+    FloatSliderTest t_max_nan = { .label = FL_S("nf_max_nan"), .value = 2.5f, .min = 1.0f, .max = NAN, .cfg = cfg };
+    slider_run_float_frame(ctx, &t_max_nan);
+    EXPECT_TRUE_MSG(slider_float_bits_equal(t_max_nan.value, 2.5f), "NaN max leaves finite value untouched");
+
+    FloatSliderTest t_max_inf
+        = { .label = FL_S("nf_max_inf"), .value = 2.5f, .min = 1.0f, .max = INFINITY, .cfg = cfg };
+    slider_run_float_frame(ctx, &t_max_inf);
+    EXPECT_TRUE_MSG(slider_float_bits_equal(t_max_inf.value, 2.5f), "Inf max leaves finite value untouched");
+
+    FloatSliderTest t_eq = { .label = FL_S("nf_eq"), .value = 7.0f, .min = 3.0f, .max = 3.0f, .cfg = cfg };
+    slider_run_float_frame(ctx, &t_eq);
+    EXPECT_TRUE_MSG(slider_float_bits_equal(t_eq.value, 3.0f), "equal range clamps out-of-range value to min");
+
+    FloatSliderTest t_inv = { .label = FL_S("nf_inv"), .value = 5.0f, .min = 10.0f, .max = 0.0f, .cfg = cfg };
+    slider_run_float_frame(ctx, &t_inv);
+    slider_focus_label(ctx, t_inv.label);
+    slider_set_key(ctx, FlKey_End, true);
+    slider_run_float_frame(ctx, &t_inv);
+    slider_set_key(ctx, FlKey_End, false);
+    EXPECT_TRUE_MSG(slider_float_bits_equal(t_inv.value, 5.0f), "inverted range leaves value untouched");
+
+    IntSliderTest it_inv = { .label = FL_S("nf_int_inv"), .value = 5, .min = 10, .max = 0, .cfg = { .format = "%d" } };
+    slider_run_int_frame(ctx, &it_inv);
+    EXPECT_EQ_MSG(it_inv.value, 5, "inverted int range leaves value untouched");
+
+    IntSliderTest it_eq = { .label = FL_S("nf_int_eq"), .value = 7, .min = 3, .max = 3, .cfg = { .format = "%d" } };
+    slider_run_int_frame(ctx, &it_eq);
+    EXPECT_EQ_MSG(it_eq.value, 3, "equal int range clamps out-of-range value to min");
+}
+
+static void slider_check_invalid_step_wheel(int* utest_result, FlUiCtx* ctx, FlString label, float bad_step) {
+    FloatSliderTest step_test = {
+        .label = label,
+        .value = 5.0f,
+        .min = 0.0f,
+        .max = 10.0f,
+        .cfg = { .format = "%.2f", .step = bad_step },
+    };
+    for_count(i, 3) {
+        const ItemState* row = hashmap_get(&ctx->shared->item_state,
+                                           ui_layout_id_to_clay_id((FlLayoutId) { .name = step_test.label, .id = 0 }));
+        if (row != nullptr) {
+            ui_input_set_mouse_position(ctx, row->state.pos.x + 50.0f, row->state.pos.y + row->state.size.y * 0.5f);
+        }
+        ui_input_update(ctx, 1.0f / 60.0f);
+        ctx->input_state.mouse.wheel_x_cached = 0.0f;
+        ctx->input_state.mouse.wheel_y_cached = (i == 2) ? 1.0f : 0.0f;
+        slider_run_float_frame(ctx, &step_test);
+    }
+    EXPECT_TRUE_MSG(isfinite(step_test.value), "invalid step keeps value finite on wheel");
+    EXPECT_NEAR_MSG((double)step_test.value, 5.1, 1e-4, "invalid step falls back to 1% default step");
+}
+
+UTEST(ui_slider, non_finite_and_wide_span_inputs_stay_finite) {
+    FlAppSettings settings
+        = { .window_title = FL_S("slider_non_finite"), .width = 400, .height = 200, .headless = true };
+    FlApp* app = fl_app_create(&settings);
+    ASSERT_TRUE_MSG(app != nullptr, "fl_app_create(headless) failed");
+    FlUiCtx* ctx = scrollbar_test_ctx();
+    fill_rects_install(ctx);
+    slider_clear_keys(ctx);
+
+    slider_check_non_finite_float_values(utest_result, ctx);
+
+    FloatSliderTest wide = {
+        .label = FL_S("wide_span"),
+        .value = 0.0f,
+        .min = -FLT_MAX,
+        .max = FLT_MAX,
+        .cfg = { .format = "%.2f" },
+    };
+    for_count(pass, 2) {
+        slider_run_float_frame(ctx, &wide);
+    }
+    ASSERT_EQ_MSG(s_fill_rects.count, 4, "wide span slider emits row, filled, thumb, and unfilled rects");
+    EXPECT_TRUE_MSG(isfinite(wide.value), "wide finite span keeps value finite");
+    EXPECT_TRUE_MSG(isfinite(s_fill_rects.rect[1].w) && isfinite(s_fill_rects.rect[3].w),
+                    "wide finite span emits finite track widths");
+
+    FloatSliderTest wide_step = {
+        .label = FL_S("wide_span_step"),
+        .value = 1.0f,
+        .min = -FLT_MAX,
+        .max = FLT_MAX,
+        .cfg = { .format = "%.2f", .step = 1.0f },
+    };
+    slider_run_float_frame(ctx, &wide_step);
+    slider_focus_label(ctx, wide_step.label);
+    ctx->nav_frame.nav_right = true;
+    slider_run_float_frame(ctx, &wide_step);
+    EXPECT_TRUE_MSG(slider_float_bits_equal(wide_step.value, 2.0f),
+                    "Right step on [-FLT_MAX, FLT_MAX] advances 1.0 to 2.0 instead of collapsing to 0.0");
+
+    slider_check_invalid_step_wheel(utest_result, ctx, FL_S("nf_step_nan"), NAN);
+    slider_check_invalid_step_wheel(utest_result, ctx, FL_S("nf_step_inf"), INFINITY);
+    slider_check_invalid_step_wheel(utest_result, ctx, FL_S("nf_step_neg"), -1.0f);
+
+    // Same-frame pointer drag to center + wheel up must compose (20 -> 50 + 5 = 55).
+    FloatSliderTest combo = {
+        .label = FL_S("combo_drag_wheel"),
+        .value = 20.0f,
+        .min = 0.0f,
+        .max = 100.0f,
+        .cfg = { .format = "%.2f", .step = 5.0f },
+    };
+    slider_run_float_frame(ctx, &combo);
+    const u32 combo_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = combo.label, .id = 0 });
+    ItemState* combo_item = hashmap_get(&ctx->shared->item_state, combo_id);
+    ASSERT_TRUE_MSG(combo_item != nullptr, "combo slider item registered");
+    combo_item->state.pos.x = 0.0f;
+    combo_item->state.size.x = 400.0f;
+    combo_item->state.hot = 1;
+    pointer_frame_apply(ctx, (PointerFrame) { .x = 200.0f, .y = combo_item->state.pos.y + 12.0f, .released = true });
+    ctx->active_id = combo_id;
+    ctx->hot_scroll_target_id = combo_id;
+    ctx->input_state.mouse.wheel_y_cached = 1.0f;
+    slider_run_float_frame(ctx, &combo);
+    ctx->input_state.mouse.wheel_y_cached = 0.0f;
+    EXPECT_NEAR_MSG((double)combo.value, 55.0, 1e-4, "same-frame pointer edit and wheel step compose");
+
+    fl_app_destroy(app);
 }
 
 static void scrollbar_click_frame(FlUiCtx* ctx, float* value, PointerFrame pointer) {

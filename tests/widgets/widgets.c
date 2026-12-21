@@ -1,6 +1,7 @@
 // UI selection, scroll math, inspector snapshot and text formatting tests
 
 #include "unit_tests_common.h"
+#include <limits.h>
 #include <math.h>
 
 // FlSelectionSet membership and applying Selection Requests.
@@ -477,10 +478,21 @@ UTEST(slider_format, int_arbitrary_formats) {
 }
 
 UTEST(slider_format, int_null_and_empty_format) {
-    FlString n = ui_slider_format_value(s_arena, nullptr, 5.0f, true);
+    FlString n = ui_slider_format_value(s_arena, nullptr, 5.0, true);
     ASSERT_TRUE(fl_string_equals(n, FL_S("5")));
 
     // An empty format gives an empty string.
-    FlString e = ui_slider_format_value(s_arena, "", 5.0f, true);
+    FlString e = ui_slider_format_value(s_arena, "", 5.0, true);
     ASSERT_TRUE(e.length == 0);
+}
+
+UTEST(slider_format, int_extreme_and_non_finite_values) {
+    FlString hi = ui_slider_format_value(s_arena, "%d", (double)INT_MAX, true);
+    ASSERT_TRUE(fl_string_equals(hi, FL_S("2147483647")));
+
+    FlString lo = ui_slider_format_value(s_arena, "%d", (double)INT_MIN, true);
+    ASSERT_TRUE(fl_string_equals(lo, FL_S("-2147483648")));
+
+    FlString nf = ui_slider_format_value(s_arena, "%d", (double)NAN, true);
+    ASSERT_TRUE(fl_string_equals(nf, FL_S("-2147483648")));
 }

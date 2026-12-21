@@ -12,33 +12,75 @@
 #include <core/log.h>
 #include <core/sprintf.h>
 #include <external/clay/clay.h>
+#include <limits.h>
 #include <math.h>
 
-static inline float slider_value_to_log_normalized(float value, float min, float max) {
-    float log_min = log10f(fmaxf(min, UI_SLIDER_LOG_EPSILON));
-    float log_max = log10f(fmaxf(max, UI_SLIDER_LOG_EPSILON));
-    float log_value = log10f(fmaxf(value, UI_SLIDER_LOG_EPSILON));
-    return inv_lerp(log_min, log_max, log_value);
+static inline double lerp_d(double a, double b, double t) {
+    return a + (b - a) * t;
 }
 
-static inline float slider_log_normalized_to_value(float normalized, float min, float max) {
-    float log_min = log10f(fmaxf(min, UI_SLIDER_LOG_EPSILON));
-    float log_max = log10f(fmaxf(max, UI_SLIDER_LOG_EPSILON));
-    float log_result = lerp(log_min, log_max, normalized);
-    return powf(10.0f, log_result);
+static inline double inv_lerp_d(double a, double b, double v) {
+    return (v - a) / (b - a);
 }
 
-// A slider's value as it moves through one frame: pointer, wheel, keys and gamepad each nudge `normalized`, and
-// the value is only recomputed from it when some input touched it (which keeps an untouched value free of
-// round-trip precision drift).
+typedef enum SliderRangeKind {
+    SliderRange_Invalid,
+    SliderRange_Equal,
+    SliderRange_Valid,
+} SliderRangeKind;
+
+typedef enum SliderEditKind {
+    SliderEdit_None,
+    SliderEdit_Normalized,
+    SliderEdit_Value,
+} SliderEditKind;
+
+static SliderRangeKind slider_classify_range(double min, double max) {
+    if (!isfinite(min) || !isfinite(max)) {
+        return SliderRange_Invalid;
+    }
+    if (min > max) {
+        return SliderRange_Invalid;
+    }
+    return max > min ? SliderRange_Valid : SliderRange_Equal;
+}
+
+static int slider_round_to_int(double value, int min, int max) {
+    if (!isfinite(value)) {
+        return min;
+    }
+    double clamped = clamp(value, (double)min, (double)max);
+    return (int)llround(clamped);
+}
+
+static inline double slider_value_to_log_normalized(double value, double min, double max) {
+    double log_min = log10(fmax(min, (double)UI_SLIDER_LOG_EPSILON));
+    double log_max = log10(fmax(max, (double)UI_SLIDER_LOG_EPSILON));
+    double log_value = log10(fmax(value, (double)UI_SLIDER_LOG_EPSILON));
+    if (!(log_max > log_min)) {
+        return 0.0;
+    }
+    return clamp(inv_lerp_d(log_min, log_max, log_value), 0.0, 1.0);
+}
+
+static inline double slider_log_normalized_to_value(double normalized, double min, double max) {
+    double log_min = log10(fmax(min, (double)UI_SLIDER_LOG_EPSILON));
+    double log_max = log10(fmax(max, (double)UI_SLIDER_LOG_EPSILON));
+    double log_result = lerp_d(log_min, log_max, normalized);
+    return pow(10.0, log_result);
+}
+
+// Per-frame slider state; linear nudges step `value` directly, other edits stage `normalized`.
 typedef struct SliderModel {
-    float value;
-    float min;
-    float max;
+    double value;
+    double min;
+    double max;
+    double step;
     bool logarithmic;
-    float normalized;
-    float normalized_step;
-    bool modified;
+    SliderRangeKind range_kind;
+    double normalized;
+    double normalized_step;
+    SliderEditKind edit;
 } SliderModel;
 
 // Track / thumb geometry, each config-driven with 0 meaning "keep the default": an 8px bar with a 24px round
@@ -49,50 +91,102 @@ typedef struct SliderGeometry {
     float track_height;
     // The visual layout is [filled grow][thumb fixed][unfilled grow], so the thumb travels over
     // (track_width - thumb_size) pixels. Derived from the track size the item carried over from the previous frame.
-    float usable_width;
+    double usable_width;
 } SliderGeometry;
 
-static SliderModel slider_model_new(float value, float min, float max, FlSliderConfig cfg) {
-    SliderModel m = { .value = clamp(value, min, max), .min = min, .max = max, .logarithmic = cfg.logarithmic };
-    if (!(max > min)) {
+static double slider_step_or_default(double cfg_step, double span) {
+    if (!isfinite(cfg_step) || cfg_step <= 0.0) {
+        return span * 0.01; // Default: 1% of range
+    }
+    return cfg_step;
+}
+
+static SliderModel slider_model_new(double value, double min, double max, FlSliderConfig cfg) {
+    SliderModel m = { .value = value, .min = min, .max = max, .logarithmic = cfg.logarithmic };
+    m.range_kind = slider_classify_range(min, max);
+    if (m.range_kind == SliderRange_Invalid) {
+        if (!isfinite(value)) {
+            m.value = isfinite(min) ? min : 0.0;
+        }
+        return m;
+    }
+    if (m.range_kind == SliderRange_Equal) {
+        m.value = min;
         return m;
     }
 
-    if (m.logarithmic) {
-        m.normalized = slider_value_to_log_normalized(m.value, min, max);
-    } else {
-        m.normalized = inv_lerp(min, max, m.value);
-    }
+    m.value = isfinite(value) ? clamp(value, min, max) : min;
+    m.normalized = m.logarithmic ? slider_value_to_log_normalized(m.value, min, max)
+                                 : clamp(inv_lerp_d(min, max, m.value), 0.0, 1.0);
 
-    float step = cfg.step;
-    if (step <= 0.0f) {
-        step = (max - min) * 0.01f; // Default: 1% of range
-    }
-    m.normalized_step = step / (max - min);
+    double span = max - min;
+    m.step = slider_step_or_default(cfg.step, span);
+    m.normalized_step = m.step / span;
     return m;
 }
 
-static void slider_model_set_normalized(SliderModel* m, float normalized) {
-    m->normalized = normalized;
-    m->modified = true;
+static void slider_model_set_min_step(SliderModel* m, double min_step) {
+    if (m->range_kind != SliderRange_Valid) {
+        return;
+    }
+    if (m->step < min_step) {
+        m->step = min_step;
+        m->normalized_step = m->step / (m->max - m->min);
+    }
 }
 
-static void slider_model_nudge(SliderModel* m, float adjustment) {
-    slider_model_set_normalized(m, clamp(m->normalized + adjustment, 0.0f, 1.0f));
+static void slider_model_set_normalized(SliderModel* m, double normalized) {
+    if (m->range_kind != SliderRange_Valid || !isfinite(normalized)) {
+        return;
+    }
+    m->normalized = clamp(normalized, 0.0, 1.0);
+    m->edit = SliderEdit_Normalized;
 }
 
 static void slider_model_commit(SliderModel* m) {
-    if (!m->modified) {
+    if (m->edit != SliderEdit_Normalized || m->range_kind != SliderRange_Valid) {
+        return;
+    }
+    if (m->normalized <= 0.0) {
+        m->value = m->min;
+        return;
+    }
+    if (m->normalized >= 1.0) {
+        m->value = m->max;
         return;
     }
 
-    float new_value;
+    double new_value;
     if (m->logarithmic) {
         new_value = slider_log_normalized_to_value(m->normalized, m->min, m->max);
     } else {
-        new_value = lerp(m->min, m->max, m->normalized);
+        new_value = lerp_d(m->min, m->max, m->normalized);
     }
-    m->value = clamp(new_value, m->min, m->max);
+    m->value = isfinite(new_value) ? clamp(new_value, m->min, m->max) : m->min;
+}
+
+static void slider_model_nudge(SliderModel* m, double step_multiplier) {
+    if (m->range_kind != SliderRange_Valid || !isfinite(step_multiplier)) {
+        return;
+    }
+    if (step_multiplier == 0.0) {
+        return;
+    }
+    if (m->logarithmic) {
+        slider_model_set_normalized(m, m->normalized + m->normalized_step * step_multiplier);
+        return;
+    }
+    if (m->edit == SliderEdit_Normalized) {
+        slider_model_commit(m);
+    }
+
+    double next = m->value + m->step * step_multiplier;
+    if (!isfinite(next)) {
+        next = step_multiplier > 0.0 ? m->max : m->min;
+    }
+    m->value = clamp(next, m->min, m->max);
+    m->normalized = clamp(inv_lerp_d(m->min, m->max, m->value), 0.0, 1.0);
+    m->edit = SliderEdit_Value;
 }
 
 static SliderGeometry slider_geometry(FlSliderConfig cfg, const ItemState* item) {
@@ -100,7 +194,7 @@ static SliderGeometry slider_geometry(FlSliderConfig cfg, const ItemState* item)
         .thumb_size = cfg.thumb_size > 0.0f ? cfg.thumb_size : UI_SLIDER_THUMB_WIDTH,
         .track_height = cfg.track_height > 0.0f ? cfg.track_height : UI_SLIDER_TRACK_HEIGHT,
     };
-    g.usable_width = item->state.size.x - g.thumb_size;
+    g.usable_width = (double)item->state.size.x - (double)g.thumb_size;
     return g;
 }
 
@@ -110,66 +204,66 @@ static bool slider_jump_requested(FlSignal signal) {
 
 // Drag, or click-on-track to jump. A thumb as wide as its own row leaves no travel span to map over.
 static void slider_apply_pointer(SliderModel* m, FlSignal signal, const ItemState* item, SliderGeometry g) {
-    if (!slider_jump_requested(signal) || g.usable_width <= 0.0f) {
+    if (!slider_jump_requested(signal) || g.usable_width <= 0.0) {
         return;
     }
 
     // Mouse position relative to the track, offset by half a thumb, i.e. where the thumb center would be.
-    float mouse_x_relative = g_ui_ctx->input_state.mouse.x - ITEM_LEFT(item) - (g.thumb_size / 2.0f);
-    slider_model_set_normalized(m, clamp(mouse_x_relative / g.usable_width, 0.0f, 1.0f));
+    double mouse_x_relative
+        = (double)g_ui_ctx->input_state.mouse.x - (double)ITEM_LEFT(item) - ((double)g.thumb_size / 2.0);
+    slider_model_set_normalized(m, mouse_x_relative / g.usable_width);
 }
 
 static void slider_apply_wheel(SliderModel* m, FlSignal signal) {
     if (signal.wheel_delta.y != 0.0f) {
-        slider_model_nudge(m, (signal.wheel_delta.y > 0.0f) ? m->normalized_step : -m->normalized_step);
+        slider_model_nudge(m, (signal.wheel_delta.y > 0.0f) ? 1.0 : -1.0);
     }
 }
 
 // Each pair consumes the nav flags it acts on to prevent spatial navigation; the perpendicular pair passes
 // through for focus navigation.
-static float slider_nav_vertical(FlNavFrame* nav, float step) {
+static double slider_nav_vertical(FlNavFrame* nav) {
     if (nav->nav_up) {
         nav->nav_up = false;
-        return step;
+        return 1.0;
     }
     if (nav->nav_down) {
         nav->nav_down = false;
-        return -step;
+        return -1.0;
     }
-    return 0.0f;
+    return 0.0;
 }
 
-static float slider_nav_horizontal(FlNavFrame* nav, float step) {
+static double slider_nav_horizontal(FlNavFrame* nav) {
     if (nav->nav_left) {
         nav->nav_left = false;
-        return -step;
+        return -1.0;
     }
     if (nav->nav_right) {
         nav->nav_right = false;
-        return step;
+        return 1.0;
     }
-    return 0.0f;
+    return 0.0;
 }
 
 // vertical: up/down adjust the value and left/right navigate away; horizontal is the mirror image.
 static void slider_apply_keys(SliderModel* m, FlUiCtx* self, bool vertical) {
     if (self->input_state.keyboard.keys[FlKey_Home]) {
-        slider_model_set_normalized(m, 0.0f);
+        slider_model_set_normalized(m, 0.0);
         return;
     }
     if (self->input_state.keyboard.keys[FlKey_End]) {
-        slider_model_set_normalized(m, 1.0f);
+        slider_model_set_normalized(m, 1.0);
         return;
     }
 
-    float adjustment = vertical ? slider_nav_vertical(&self->nav_frame, m->normalized_step)
-                                : slider_nav_horizontal(&self->nav_frame, m->normalized_step);
+    double step_mult = vertical ? slider_nav_vertical(&self->nav_frame) : slider_nav_horizontal(&self->nav_frame);
     bool fast_mode = self->input_state.keyboard.modifiers & (1 << 0); // Shift
     if (fast_mode) {
-        adjustment *= 10.0f;
+        step_mult *= 10.0;
     }
-    if (adjustment != 0.0f) {
-        slider_model_nudge(m, adjustment);
+    if (step_mult != 0.0) {
+        slider_model_nudge(m, step_mult);
     }
 }
 
@@ -181,8 +275,8 @@ static void slider_apply_gamepad(SliderModel* m, FlUiCtx* self, bool vertical) {
     }
 
     // Stick up = positive = increase value, so the Y axis is inverted.
-    float axis = vertical ? -gamepad->axes[FlGamepadAxis_Left_Y] : gamepad->axes[FlGamepadAxis_Left_X];
-    if (!(fabsf(axis) > gamepad->dead_zone)) {
+    double axis = vertical ? -gamepad->axes[FlGamepadAxis_Left_Y] : gamepad->axes[FlGamepadAxis_Left_X];
+    if (!(fabs(axis) > gamepad->dead_zone)) {
         return;
     }
 
@@ -194,9 +288,9 @@ static void slider_apply_gamepad(SliderModel* m, FlUiCtx* self, bool vertical) {
         self->nav_frame.nav_right = false;
     }
 
-    float adjustment = axis * m->normalized_step * UI_SLIDER_ANALOG_SENSITIVITY;
-    if (adjustment != 0.0f) {
-        slider_model_nudge(m, adjustment);
+    double step_mult = axis * (double)UI_SLIDER_ANALOG_SENSITIVITY;
+    if (step_mult != 0.0) {
+        slider_model_nudge(m, step_mult);
     }
 }
 
@@ -219,18 +313,18 @@ static void slider_header(FlString label, FlString value_str, FlColor text_color
     }
 }
 
-static float slider_span(float usable_width, float fraction) {
-    float width = usable_width * fraction;
-    return width < 0.0f ? 0.0f : width;
+static float slider_span(double usable_width, double fraction) {
+    double width = usable_width * fraction;
+    return width < 0.0 ? 0.0f : (float)width;
 }
 
-static void slider_track(const UiWidgetState* w, SliderGeometry g, float normalized) {
+static void slider_track(const UiWidgetState* w, SliderGeometry g, double normalized) {
     FlColor track_unfilled = w->theme.surface.elevated;
     FlColor fill_color = ui_apply_state_color(w->theme.text.primary, w->item);
     FlColor thumb_color = ui_apply_state_color(w->theme.text.primary, w->item);
 
     float filled_width = slider_span(g.usable_width, normalized);
-    float unfilled_width = slider_span(g.usable_width, 1.0f - normalized);
+    float unfilled_width = slider_span(g.usable_width, 1.0 - normalized);
 
     ui_layout_area_id(w->id, .sizing = { sizing_grow(200, 1000), sizing_fixed(g.thumb_size) },
                       .direction = LayoutDirection_LeftToRight, .child_alignment = ui_align(Left, Center),
@@ -277,28 +371,29 @@ static FlSignal slider_impl(FlString label, SliderModel* m, FlSliderConfig cfg, 
     return w.signal;
 }
 
-FlString ui_slider_format_value(FlArena* arena, const char* format, float value, bool is_int) {
+FlString ui_slider_format_value(FlArena* arena, const char* format, double value, bool is_int) {
     if (is_int) {
         // Apply the format to the rounded integer; a nullptr format falls back to a bare integer.
-        return fl_sprintf_arena(arena, format ? format : "%d", (int)roundf(value));
+        return fl_sprintf_arena(arena, format ? format : "%d", slider_round_to_int(value, INT_MIN, INT_MAX));
     }
     return fl_sprintf_arena(arena, format ? format : "%.2f", value);
 }
 
 FlSignal ui_slider_float_impl(FlString label, float* value, float min, float max, FlSliderConfig cfg) {
-    SliderModel m = slider_model_new(*value, min, max, cfg);
+    SliderModel m = slider_model_new((double)(*value), (double)min, (double)max, cfg);
     FlSignal signal = slider_impl(label, &m, cfg, false);
-    *value = m.value;
+    if (m.range_kind != SliderRange_Invalid || !isfinite(*value)) {
+        *value = (float)m.value;
+    }
     return signal;
 }
 
 FlSignal ui_slider_int_impl(FlString label, int* value, int min, int max, FlSliderConfig cfg) {
-    // Drive the shared slider over a float mirror of the int, formatting the display against the integer value
-    // (is_int = true).
-    float step = cfg.step > 0.0f ? cfg.step : ((float)max - (float)min) * 0.01f;
-    cfg.step = fmaxf(step, 1.0f);
-    SliderModel m = slider_model_new((float)(*value), (float)min, (float)max, cfg);
+    SliderModel m = slider_model_new((double)(*value), (double)min, (double)max, cfg);
+    slider_model_set_min_step(&m, 1.0);
     FlSignal signal = slider_impl(label, &m, cfg, true);
-    *value = clamp((int)roundf(m.value), min, max);
+    if (m.range_kind != SliderRange_Invalid) {
+        *value = slider_round_to_int(m.value, min, max);
+    }
     return signal;
 }
