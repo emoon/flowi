@@ -58,8 +58,16 @@ impl SizingArgs {
     /// A Fit / Grow axis (`m!()`, `m!(min)` or `m!(min, max)`): each of min / max defaults to 0.
     pub(crate) fn expand_min_max(&self, axis: MinMaxAxis) -> syn::Result<TokenStream2> {
         let (macro_name, default, ty) = match axis {
-            MinMaxAxis::Fit => ("fit", default_fit(), quote! { ::flowi::LayoutSizingType::Fit }),
-            MinMaxAxis::Grow => ("grow", default_grow(), quote! { ::flowi::LayoutSizingType::Grow }),
+            MinMaxAxis::Fit => (
+                "fit",
+                default_fit(),
+                quote! { ::flowi::LayoutSizingType::Fit },
+            ),
+            MinMaxAxis::Grow => (
+                "grow",
+                default_grow(),
+                quote! { ::flowi::LayoutSizingType::Grow },
+            ),
         };
         if self.0.len() > 2 {
             return Err(call_site_error(format!(

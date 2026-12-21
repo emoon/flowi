@@ -39,17 +39,20 @@ pub use log_bridge::install_log_bridge;
 pub use log_bridge::set_target_level;
 pub use log_bridge::LogFile;
 
-/// Raw C ABI item; prefer the safe wrappers. Wrap the body of an extern "C" entry point so a Rust
-/// panic is caught instead of unwinding across the C ABI.
-pub use crate::sys::ffi_guard;
-/// Raw C ABI item; prefer the safe wrappers. Install the logger [`ffi_guard`] hands a caught panic's
-/// payload to.
-pub use crate::sys::set_panic_logger;
+/// Raw C ABI item; prefer the safe [`Arena`]. Allocate count uninitialised T out of a raw arena.
+pub use crate::sys::arena_alloc_array;
+/// Raw C ABI item; prefer the safe [`Arena`]. Move one T into a raw arena.
+pub use crate::sys::arena_box;
+/// Raw C ABI item; view a C (pointer, count) pair as a slice, empty for null or zero count.
+pub use crate::sys::borrow_slice;
+/// Raw C ABI item; the mutable form of [`borrow_slice`].
+pub use crate::sys::borrow_slice_mut;
 /// Raw C ABI item; prefer the safe wrappers. Clear the poison [`ffi_guard`] sets and the installed
 /// panic logger, for a host that reloads the plugin.
 pub use crate::sys::clear_poison;
-/// Raw C ABI item; prefer the safe [`Arena`]. The opaque C FlArena behind `*mut FlArena`.
-pub use crate::sys::Arena as FlArena;
+/// Raw C ABI item; prefer the safe wrappers. Wrap the body of an extern "C" entry point so a Rust
+/// panic is caught instead of unwinding across the C ABI.
+pub use crate::sys::ffi_guard;
 /// Raw C ABI item; prefer the safe [`Arena`]. Create a named arena.
 pub use crate::sys::fl_arena_create;
 /// Raw C ABI item; prefer the safe [`Arena`]. Destroy an arena from [`fl_arena_create`].
@@ -62,8 +65,6 @@ pub use crate::sys::fl_jobs_add_job_with_dependency;
 pub use crate::sys::fl_jobs_is_finished;
 /// Raw C ABI item; prefer the safe [`Jobs`]. Block until a queued job finishes.
 pub use crate::sys::fl_jobs_wait;
-/// Raw C ABI item; prefer the safe [`WorkerInfo`]. The worker identity a job body is handed.
-pub use crate::sys::JobsWorkerInfo;
 /// Raw C ABI item; prefer the safe profiler scope guards. Open a named profiling scope.
 pub use crate::sys::fl_perf_scope_begin;
 /// Raw C ABI item; prefer the safe profiler scope guards. Close the scope [`fl_perf_scope_begin`] opened.
@@ -72,14 +73,13 @@ pub use crate::sys::fl_perf_scope_end;
 pub use crate::sys::fl_perf_scope_frame_begin;
 /// Raw C ABI item; prefer the safe profiler scope guards. Close the per-frame profiling scope.
 pub use crate::sys::fl_perf_scope_frame_end;
-/// Raw C ABI item; prefer the safe [`Arena`]. Allocate count uninitialised T out of a raw arena.
-pub use crate::sys::arena_alloc_array;
-/// Raw C ABI item; prefer the safe [`Arena`]. Move one T into a raw arena.
-pub use crate::sys::arena_box;
-/// Raw C ABI item; view a C (pointer, count) pair as a slice, empty for null or zero count.
-pub use crate::sys::borrow_slice;
-/// Raw C ABI item; the mutable form of [`borrow_slice`].
-pub use crate::sys::borrow_slice_mut;
+/// Raw C ABI item; prefer the safe wrappers. Install the logger [`ffi_guard`] hands a caught panic's
+/// payload to.
+pub use crate::sys::set_panic_logger;
+/// Raw C ABI item; prefer the safe [`Arena`]. The opaque C FlArena behind `*mut FlArena`.
+pub use crate::sys::Arena as FlArena;
+/// Raw C ABI item; prefer the safe [`WorkerInfo`]. The worker identity a job body is handed.
+pub use crate::sys::JobsWorkerInfo;
 
 /// The one live main arena `fl_init` returned, or null when the foundation is down.
 /// Doubles as the "is it up?" flag; written only under [`BASE_LOCK`], and read lock-free

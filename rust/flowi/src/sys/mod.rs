@@ -127,7 +127,10 @@ extern "C" {
     /// order. The plugin must outlive the VFS; instance is passed to every driver
     /// call. False when the driver was refused: no VFS, a null plugin, or an
     /// api_version other than FL_VFS_PLUGIN_API_VERSION.
-    pub fn fl_vfs_register_driver(plugin: *const VfsPlugin, instance: *mut core::ffi::c_void) -> bool;
+    pub fn fl_vfs_register_driver(
+        plugin: *const VfsPlugin,
+        instance: *mut core::ffi::c_void,
+    ) -> bool;
 }
 
 mod ergonomics;
@@ -184,13 +187,13 @@ pub use toolkit::image_handle::ImageHandle;
 /// The `fl_input_*` event API: the event structs and their union payloads, the discriminant
 /// enums, and the functions a host calls to push OS events into the UI context.
 pub use toolkit::input::{
-    GamepadAxis, GamepadAxisData, GamepadButton, GamepadButtonData, GamepadEvent,
-    GamepadEventKind, GamepadEventPayload, GamepadEventType, InvalidGamepadEvent,
-    InvalidMouseEvent, InvalidWindowEvent, KeyEvent, KeyEventType, MouseButton, MouseButtonData,
-    MouseEvent, MouseEventKind, MouseEventPayload, MouseEventType, MouseMoveData,
-    MouseRelativeData, MouseWheelData, SafeGamepadEvent, SafeMouseEvent, SafeWindowEvent,
-    TextInputEvent, WindowDropData, WindowEvent, WindowEventKind, WindowEventPayload,
-    WindowEventType, WindowResizeData,
+    GamepadAxis, GamepadAxisData, GamepadButton, GamepadButtonData, GamepadEvent, GamepadEventKind,
+    GamepadEventPayload, GamepadEventType, InvalidGamepadEvent, InvalidMouseEvent,
+    InvalidWindowEvent, KeyEvent, KeyEventType, MouseButton, MouseButtonData, MouseEvent,
+    MouseEventKind, MouseEventPayload, MouseEventType, MouseMoveData, MouseRelativeData,
+    MouseWheelData, SafeGamepadEvent, SafeMouseEvent, SafeWindowEvent, TextInputEvent,
+    WindowDropData, WindowEvent, WindowEventKind, WindowEventPayload, WindowEventType,
+    WindowResizeData,
 };
 pub use toolkit::item_behavior::*;
 /// The per-element behavior opt-in mask taken by `fl_item_behavior`.
@@ -289,9 +292,7 @@ pub use toolkit::nav_edge::NavEdge;
 pub use toolkit::painter::*;
 pub use toolkit::popup::{fl_popup_begin, fl_popup_end, fl_popup_message_box, fl_popup_tooltip};
 /// The popup, dialog, tooltip and message-box config types.
-pub use toolkit::popup::{
-    DialogResult, MessageBoxConfig, PopupAnchor, PopupConfig, TooltipConfig,
-};
+pub use toolkit::popup::{DialogResult, MessageBoxConfig, PopupAnchor, PopupConfig, TooltipConfig};
 /// `ScrollAreaConfig` and the `ScrollbarDisplayMode` its `scrollbar_mode` takes.
 pub use toolkit::scroll::ScrollAreaConfig;
 pub use toolkit::scrollbar_display::ScrollbarDisplayMode;
@@ -303,6 +304,7 @@ pub use toolkit::slider::*;
 pub use toolkit::stroke_style::StrokeStyle;
 pub use toolkit::text::*;
 pub use toolkit::text_config::{Overflow, TextConfig, TextVAlign};
+
 pub use nav::{
     fl_action_pressed, fl_consume_nav_down, fl_consume_nav_left, fl_consume_nav_right,
     fl_consume_nav_up, fl_get_nav_frame, fl_nav_down_pressed, fl_nav_up_pressed, fl_set_focus,
@@ -379,15 +381,15 @@ pub use toolkit::dock::*;
 
 /// The embedded host tier: the opaque `Host` handle, its settings and the `fl_host_*` functions.
 pub use toolkit::host::{
-    fl_host_create, fl_host_destroy, fl_host_frame_begin, fl_host_frame_end, fl_host_read_pixels, fl_host_set_scale,
-    Host, HostSettings,
+    fl_host_create, fl_host_destroy, fl_host_frame_begin, fl_host_frame_end, fl_host_read_pixels,
+    fl_host_set_scale, Host, HostSettings,
 };
 
 /// The SDL event pump for an embedded host: the opaque `SdlPump` handle, its settings, the pad callback and the
 /// `fl_sdl_pump_*` functions.
 pub use toolkit::sdl_pump::{
-    fl_sdl_pump_create, fl_sdl_pump_destroy, fl_sdl_pump_pump, PadIdentity, PadType, SdlPadFn, SdlPump,
-    SdlPumpSettings,
+    fl_sdl_pump_create, fl_sdl_pump_destroy, fl_sdl_pump_pump, PadIdentity, PadType, SdlPadFn,
+    SdlPump, SdlPumpSettings,
 };
 
 /// "Let the backend place the window" value for [`WindowSettings::x`] and `y`.

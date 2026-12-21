@@ -30,9 +30,9 @@ use std::ffi::{CStr, CString};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 use crate::sys::{
-    fl_arena_alloc_raw, fl_arena_alloc_raw_zero, fl_arena_create, fl_arena_destroy, fl_arena_rewind,
-    fl_arena_scratch_begin, fl_arena_scratch_begin_conflict, fl_arena_scratch_end, fl_arena_temp_begin,
-    fl_arena_temp_end,
+    fl_arena_alloc_raw, fl_arena_alloc_raw_zero, fl_arena_create, fl_arena_destroy,
+    fl_arena_rewind, fl_arena_scratch_begin, fl_arena_scratch_begin_conflict, fl_arena_scratch_end,
+    fl_arena_temp_begin, fl_arena_temp_end,
 };
 use crate::sys::{Arena as FlArena, TempArena};
 
@@ -174,7 +174,8 @@ impl Arena {
             return mem::align_of::<T>() as *mut u8;
         }
         // SAFETY: as alloc_raw, but the C side clears the block to zero.
-        let p = unsafe { fl_arena_alloc_raw_zero(self.raw, size as u64, mem::align_of::<T>() as u64) };
+        let p =
+            unsafe { fl_arena_alloc_raw_zero(self.raw, size as u64, mem::align_of::<T>() as u64) };
         p as *mut u8
     }
 

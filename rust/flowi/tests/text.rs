@@ -32,7 +32,10 @@ fn painter_text_hello_world() {
     let mut app = Application::new(256, 64, true);
 
     let mut state = ();
-    assert!(app.tick(&mut state, frame), "first tick should keep running");
+    assert!(
+        app.tick(&mut state, frame),
+        "first tick should keep running"
+    );
 
     let shot = Readback::capture(&mut app);
     assert_eq!(shot.byte_len(), 256 * 64 * 3, "tightly-packed RGB24");

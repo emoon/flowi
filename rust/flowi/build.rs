@@ -47,7 +47,14 @@ fn link_native() {
         .build_target(if static_link { "flowi_static" } else { "flowi" })
         .build();
 
-    for input in ["src", "include", "api", "cmake", "external", "CMakeLists.txt"] {
+    for input in [
+        "src",
+        "include",
+        "api",
+        "cmake",
+        "external",
+        "CMakeLists.txt",
+    ] {
         let path = repo_root.join(input);
         assert!(
             path.exists(),
@@ -106,7 +113,10 @@ fn emit_archive_search_dirs(archives: &[PathBuf]) {
 
 fn emit_archive_libs(archives: &[PathBuf]) {
     for archive in archives {
-        let name = archive.file_stem().and_then(|n| n.to_str()).unwrap_or_default();
+        let name = archive
+            .file_stem()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default();
         let name = name.strip_prefix("lib").unwrap_or(name);
         if name != "flowi_static" {
             println!("cargo:rustc-link-lib=static={name}");
@@ -128,7 +138,13 @@ fn emit_system_libs(windowed: bool) {
 }
 
 fn emit_macos_system_libs(windowed: bool) {
-    for framework in ["CoreServices", "CoreFoundation", "Metal", "Foundation", "IOSurface"] {
+    for framework in [
+        "CoreServices",
+        "CoreFoundation",
+        "Metal",
+        "Foundation",
+        "IOSurface",
+    ] {
         println!("cargo:rustc-link-lib=framework={framework}");
     }
     if windowed {

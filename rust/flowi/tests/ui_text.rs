@@ -33,7 +33,10 @@ fn ui_text_layout_theme_primary() {
     let mut app = Application::new(256, 96, true);
 
     let mut state = ();
-    assert!(app.tick(&mut state, frame), "first tick should keep running");
+    assert!(
+        app.tick(&mut state, frame),
+        "first tick should keep running"
+    );
 
     let shot = Readback::capture(&mut app);
     assert_eq!(shot.byte_len(), 256 * 96 * 3, "tightly-packed RGB24");

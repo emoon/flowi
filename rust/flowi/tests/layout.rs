@@ -128,17 +128,42 @@ fn layout_padding_gap_color_render() {
     let ax = PAD as usize; // 8
     let bx = (PAD as f32 + CW + GAP as f32) as usize; // 8+12+6 = 26
     let cy = (PAD as f32 + CH / 2.0) as usize; // vertical middle of the children, 20
+
     // The gap band is x in [PAD+CW, PAD+CW+GAP).
     let gap_mid = (PAD as f32 + CW + GAP as f32 / 2.0) as usize; // 8+12+3 = 23
 
     let regions = [
-        ((ax + 6, cy), CHILD, "child A interior should be the child fill"),
-        ((bx + 6, cy), CHILD, "child B interior should be the child fill"),
-        ((0, 0), OUTER, "top-left corner should be the outer (padding) fill"),
+        (
+            (ax + 6, cy),
+            CHILD,
+            "child A interior should be the child fill",
+        ),
+        (
+            (bx + 6, cy),
+            CHILD,
+            "child B interior should be the child fill",
+        ),
+        (
+            (0, 0),
+            OUTER,
+            "top-left corner should be the outer (padding) fill",
+        ),
         ((2, cy), OUTER, "left padding band should be the outer fill"),
-        ((gap_mid, cy), OUTER, "gap between children should show the outer fill"),
-        ((OW as usize + 1, 0), CLEAR, "right of the container should be clear"),
-        ((0, OH as usize + 1), CLEAR, "below the container should be clear"),
+        (
+            (gap_mid, cy),
+            OUTER,
+            "gap between children should show the outer fill",
+        ),
+        (
+            (OW as usize + 1, 0),
+            CLEAR,
+            "right of the container should be clear",
+        ),
+        (
+            (0, OH as usize + 1),
+            CLEAR,
+            "below the container should be clear",
+        ),
     ];
     for ((x, y), expected, what) in regions {
         let p = shot.px(x, y);

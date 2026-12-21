@@ -11,8 +11,8 @@
 //! reset to the default.
 
 use flowi::{
-    col, element_state, fixed, grow, layout, Application, Color, Item, ItemFlags, KeyModifier, Painter,
-    Stroke, Text, UiInput,
+    col, element_state, fixed, grow, layout, Application, Color, Item, ItemFlags, KeyModifier,
+    Painter, Stroke, Text, UiInput,
 };
 use std::f32::consts::PI;
 
@@ -64,11 +64,33 @@ fn draw_knob(value: f32) {
     let cx = rect.pos.x + rect.size.x / 2.0;
     let cy = rect.pos.y + rect.size.y / 2.0;
     let r = rect.size.x.min(rect.size.y) / 2.0 - 6.0;
-    let body = Color { r: 50, g: 50, b: 62, a: 255 };
-    let ring = Color { r: 90, g: 90, b: 110, a: 255 };
-    let indicator = Color { r: 90, g: 170, b: 255, a: 255 };
+    let body = Color {
+        r: 50,
+        g: 50,
+        b: 62,
+        a: 255,
+    };
+    let ring = Color {
+        r: 90,
+        g: 90,
+        b: 110,
+        a: 255,
+    };
+    let indicator = Color {
+        r: 90,
+        g: 170,
+        b: 255,
+        a: 255,
+    };
     Painter::circle_bordered(cx, cy, r, body, Stroke::new(1.5, ring));
-    Painter::arc(cx, cy, r - 2.0, ARC_START, value * ARC_SWEEP, Stroke::new(4.0, indicator));
+    Painter::arc(
+        cx,
+        cy,
+        r - 2.0,
+        ARC_START,
+        value * ARC_SWEEP,
+        Stroke::new(4.0, indicator),
+    );
 }
 
 // Painter content draws under an element's own background, so the element has no fill.

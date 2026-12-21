@@ -49,9 +49,7 @@ impl ClipArgs {
         if key != "scroll_pos" {
             return Err(syn::Error::new(
                 key.span(),
-                format!(
-                    "unknown clip! field `{key}`; the only valued field is `scroll_pos`"
-                ),
+                format!("unknown clip! field `{key}`; the only valued field is `scroll_pos`"),
             ));
         }
         if self.scroll_pos.is_some() {

@@ -6,8 +6,8 @@
 //! the caller's own bytes. Nothing on this path allocates.
 
 use crate::generated;
-use core::marker::PhantomData;
 use crate::sys::{FmtArgKind, FmtArgValue};
+use core::marker::PhantomData;
 
 impl generated::localization::Localization {
     /// Point flowi at the language manifest `manifest_path` inside `mount`, and load the default
@@ -17,7 +17,11 @@ impl generated::localization::Localization {
     /// # Safety
     /// `mount` must outlive the application: the string tables are read through it until the
     /// application tears down.
-    pub unsafe fn init(mount: &crate::vfs::Mount, manifest_path: impl AsRef<str>, hot_reload: bool) {
+    pub unsafe fn init(
+        mount: &crate::vfs::Mount,
+        manifest_path: impl AsRef<str>,
+        hot_reload: bool,
+    ) {
         let manifest_path = manifest_path.as_ref();
         let _frame = crate::frame_thread::frame_thread_guard("Localization::init");
         // SAFETY: the caller keeps the mount alive for the application's lifetime; the manifest path

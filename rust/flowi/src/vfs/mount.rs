@@ -533,7 +533,10 @@ impl Vfs {
     /// outlive the VFS.
     #[inline]
     #[must_use]
-    pub unsafe fn register_driver(plugin: *const crate::sys::VfsPlugin, instance: *mut c_void) -> bool {
+    pub unsafe fn register_driver(
+        plugin: *const crate::sys::VfsPlugin,
+        instance: *mut c_void,
+    ) -> bool {
         // SAFETY: the caller upholds the lifetime contract above.
         unsafe { ffi::fl_vfs_register_driver(plugin, instance) }
     }

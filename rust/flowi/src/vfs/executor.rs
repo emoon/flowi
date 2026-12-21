@@ -229,10 +229,10 @@ mod tests {
     use core::pin::Pin;
     use core::task::{Context, Poll as TaskPoll};
 
-    use crate::vfs::fake;
-    use crate::{LocalExecutor, Mount, Task};
     use crate::sys;
     use crate::sys::FlError;
+    use crate::vfs::fake;
+    use crate::{LocalExecutor, Mount, Task};
 
     /// One fake async operation: pending for ready_after is_ready checks, then
     /// ready with bytes (or a failure). closed records the fl_vfs_close from the

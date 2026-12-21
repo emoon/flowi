@@ -92,12 +92,32 @@ const BAND_C_CHECKS: [Check; 6] = [
 // own content is x 7..15, y 31..37.
 const BAND_D_CHECKS: [Check; 8] = [
     (4, 34, OUTER, "D placed left inset (7px)"),
-    (8, 34, CHILD_D, "D placed content, just inside the left inset"),
-    (14, 34, CHILD_D, "D placed content, just inside the right inset"),
+    (
+        8,
+        34,
+        CHILD_D,
+        "D placed content, just inside the left inset",
+    ),
+    (
+        14,
+        34,
+        CHILD_D,
+        "D placed content, just inside the right inset",
+    ),
     (17, 34, OUTER, "D placed right inset (5px)"),
     (11, 30, OUTER, "D placed top inset (1px)"),
-    (11, 32, CHILD_D, "D placed content, just below the top inset"),
-    (11, 36, CHILD_D, "D placed content, just above the bottom inset"),
+    (
+        11,
+        32,
+        CHILD_D,
+        "D placed content, just below the top inset",
+    ),
+    (
+        11,
+        36,
+        CHILD_D,
+        "D placed content, just above the bottom inset",
+    ),
     (11, 38, OUTER, "D placed bottom inset (3px)"),
 ];
 
@@ -124,7 +144,10 @@ fn macros_padding_per_side_forms() {
     let mut app = Application::new(64, 64, true);
 
     let mut state = ();
-    assert!(app.tick(&mut state, frame), "first tick should keep running");
+    assert!(
+        app.tick(&mut state, frame),
+        "first tick should keep running"
+    );
 
     let shot = Readback::capture(&mut app);
 
@@ -132,5 +155,8 @@ fn macros_padding_per_side_forms() {
     check_all(&shot, &BAND_B_CHECKS);
     check_all(&shot, &BAND_C_CHECKS);
     check_all(&shot, &BAND_D_CHECKS);
-    check_all(&shot, &[(ROOT as usize + 1, 20, CLEAR, "right of the root")]);
+    check_all(
+        &shot,
+        &[(ROOT as usize + 1, 20, CLEAR, "right of the root")],
+    );
 }

@@ -258,7 +258,11 @@ fn scan_bounded_number(bytes: &[u8], start: usize) -> Option<usize> {
         return Some(end);
     }
     let digits = std::str::from_utf8(&bytes[start..end]).ok()?;
-    digits.parse::<u32>().ok().filter(|&n| n <= 512).map(|_| end)
+    digits
+        .parse::<u32>()
+        .ok()
+        .filter(|&n| n <= 512)
+        .map(|_| end)
 }
 
 fn skip_while(bytes: &[u8], start: usize, pred: impl Fn(u8) -> bool) -> usize {

@@ -42,15 +42,25 @@ fn register_driver_hands_the_plugin_and_instance_to_the_c() {
     let plugin_address = 0x1000_usize;
     let instance_address = 0x2000_usize;
     // SAFETY: the fake never calls through either pointer.
-    let registered =
-        unsafe { Vfs::register_driver(plugin_address as *const crate::sys::VfsPlugin, instance_address as *mut _) };
+    let registered = unsafe {
+        Vfs::register_driver(
+            plugin_address as *const crate::sys::VfsPlugin,
+            instance_address as *mut _,
+        )
+    };
     assert!(registered);
-    assert_eq!(with_fake(|f| f.registered_driver), Some((plugin_address, instance_address)));
+    assert_eq!(
+        with_fake(|f| f.registered_driver),
+        Some((plugin_address, instance_address))
+    );
 }
 
 #[test]
 fn register_driver_reports_a_refusal() {
-    install_fake(FakeState { fail: true, ..FakeState::default() });
+    install_fake(FakeState {
+        fail: true,
+        ..FakeState::default()
+    });
     // SAFETY: the fake never calls through either pointer.
     let registered = unsafe { Vfs::register_driver(core::ptr::null(), core::ptr::null_mut()) };
     assert!(!registered);
@@ -608,12 +618,7 @@ fn a_worker_view_moved_to_another_thread_reads_through_it() {
             .expect("blocking listing on the worker");
         // The mount queries reached through Deref work here too.
         let source = view.source_path().to_string();
-        (
-            data.into_bytes(),
-            list.len(),
-            source,
-            wait_count(),
-        )
+        (data.into_bytes(), list.len(), source, wait_count())
     });
 
     let (bytes, count, source, waits) = worker.join().expect("the worker thread panicked");
@@ -638,7 +643,11 @@ fn a_blocking_read_of_a_missing_file_is_an_error_not_a_hang() {
     ];
     assert_eq!(
         errors,
-        [FlError::GenericError, FlError::GenericError, FlError::GenericError]
+        [
+            FlError::GenericError,
+            FlError::GenericError,
+            FlError::GenericError
+        ]
     );
     // Nothing was launched, so nothing was waited on or closed.
     assert_eq!(wait_count(), 0);

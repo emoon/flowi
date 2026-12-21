@@ -105,7 +105,12 @@ impl EmbeddedSettings {
 
     /// Set the initial UI scale, text scale, and horizontal pixel aspect ratio (1.0 for square pixels,
     /// e.g. 2.0 for 640x240 on a 4:3 CRT).
-    pub fn with_scale(mut self, ui_scale: f32, text_scale: f32, pixel_aspect: f32) -> EmbeddedSettings {
+    pub fn with_scale(
+        mut self,
+        ui_scale: f32,
+        text_scale: f32,
+        pixel_aspect: f32,
+    ) -> EmbeddedSettings {
         self.scale = Some((ui_scale, text_scale, pixel_aspect));
         self
     }

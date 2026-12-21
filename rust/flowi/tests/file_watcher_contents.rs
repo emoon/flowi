@@ -34,7 +34,10 @@ fn scan_batch(
 
 /// Collects batches until a change named `file_name` shows up (the platform may split one write across
 /// several); the paths seen so far when the deadline passes.
-fn await_change(watcher: &FileWatcher, file_name: &str) -> Result<(FileChangeType, bool), Vec<String>> {
+fn await_change(
+    watcher: &FileWatcher,
+    file_name: &str,
+) -> Result<(FileChangeType, bool), Vec<String>> {
     let started = Instant::now();
     let mut seen = Vec::new();
     while started.elapsed() < DEADLINE {
