@@ -95,13 +95,21 @@ impl Fields {
     }
 
     /// The field's expression as is, or `default`.
-    pub(crate) fn bare_or(&self, name: &str, default: impl FnOnce() -> TokenStream2) -> TokenStream2 {
-        self.find(name).map(|e| quote! { #e }).unwrap_or_else(default)
+    pub(crate) fn bare_or(
+        &self,
+        name: &str,
+        default: impl FnOnce() -> TokenStream2,
+    ) -> TokenStream2 {
+        self.lower_or(name, |e| quote! { #e }, default)
     }
 
     /// The field's expression parenthesised, or `default`.
-    pub(crate) fn paren_or(&self, name: &str, default: impl FnOnce() -> TokenStream2) -> TokenStream2 {
-        self.find(name).map(|e| quote! { (#e) }).unwrap_or_else(default)
+    pub(crate) fn paren_or(
+        &self,
+        name: &str,
+        default: impl FnOnce() -> TokenStream2,
+    ) -> TokenStream2 {
+        self.lower_or(name, |e| quote! { (#e) }, default)
     }
 
     /// The field's expression cast to `ty`, or `default`.
@@ -111,16 +119,14 @@ impl Fields {
         ty: TokenStream2,
         default: impl FnOnce() -> TokenStream2,
     ) -> TokenStream2 {
-        self.find(name)
-            .map(|e| quote! { ((#e) as #ty) })
-            .unwrap_or_else(default)
+        self.lower_or(name, |e| quote! { ((#e) as #ty) }, default)
     }
 
     /// The field lowered by `lower`, or `default`.
     pub(crate) fn lower_or(
         &self,
         name: &str,
-        lower: fn(&Expr) -> TokenStream2,
+        lower: impl FnOnce(&Expr) -> TokenStream2,
         default: impl FnOnce() -> TokenStream2,
     ) -> TokenStream2 {
         self.find(name).map(lower).unwrap_or_else(default)

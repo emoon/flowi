@@ -93,13 +93,25 @@ impl Container {
     /// Shared expansion for the label-plus-min_width/disabled open-conditional menu macros:
     /// `if <begin>(label, <Config> { min_width, disabled }) { let _g = <guard>::new(); body }`. The body
     /// runs only while the nested level is open, and the guard closes it on every exit path.
-    pub(crate) fn expand_open_conditional(&self, level: OpenConditional) -> syn::Result<TokenStream2> {
+    pub(crate) fn expand_open_conditional(
+        &self,
+        level: OpenConditional,
+    ) -> syn::Result<TokenStream2> {
         self.fields.check_keys(&["min_width", "disabled"])?;
         let label = self.require_label(level.macro_name)?;
         let min_width = self.min_width_tokens();
         let disabled = self.fields.paren_or("disabled", || quote! { false });
-        let OpenConditional { begin, config_ty, guard, .. } = level;
-        let guarded = guarded_body(quote! { __fl_menu_level_end_guard }, guard, self.body_tokens());
+        let OpenConditional {
+            begin,
+            config_ty,
+            guard,
+            ..
+        } = level;
+        let guarded = guarded_body(
+            quote! { __fl_menu_level_end_guard },
+            guard,
+            self.body_tokens(),
+        );
         Ok(quote! {
             if #begin(#label, #config_ty { min_width: #min_width, disabled: #disabled }) {
                 #guarded
@@ -173,7 +185,11 @@ impl Parse for MenuRegion {
 impl MenuRegion {
     /// A right-click region: always runs its body, with a guard ending the region on every exit path.
     pub(crate) fn expand(self) -> syn::Result<TokenStream2> {
-        let MenuRegion { region_id, menu_id, body } = self;
+        let MenuRegion {
+            region_id,
+            menu_id,
+            body,
+        } = self;
         let guarded = guarded_body(
             quote! { __fl_menu_region_end_guard },
             quote! { ::flowi::MenuRegionEndGuard },
@@ -188,71 +204,106 @@ impl MenuRegion {
     }
 }
 
-/// A parsed `menu_check!` invocation: a positional label, a &mut bound value, and optional trailing fields.
-pub(crate) struct MenuCheck {
-    label: Expr,
-    bound: Expr,
+/// A parsed bound menu item macro (`menu_check!` with 2 positional args, `menu_radio!` with 3)
+/// followed by optional trailing [`ITEM_FIELDS`].
+pub(crate) struct BoundMenuItem<const N: usize> {
+    args: Vec<Expr>,
     fields: Fields,
 }
 
-impl Parse for MenuCheck {
+impl<const N: usize> Parse for BoundMenuItem<N> {
     fn parse(input: ParseStream) -> syn::Result<Self> {
-        let label: Expr = input.call(Expr::parse_without_eager_brace)?;
-        input.parse::<Token![,]>()?;
-        let bound: Expr = input.call(Expr::parse_without_eager_brace)?;
+        let mut args = Vec::with_capacity(N);
+        for i in 0..N {
+            if i > 0 {
+                input.parse::<Token![,]>()?;
+            }
+            args.push(input.call(Expr::parse_without_eager_brace)?);
+        }
         let fields = Fields::parse_trailing(input)?;
-        Ok(MenuCheck {
-            label,
-            bound,
-            fields,
+        Ok(BoundMenuItem { args, fields })
+    }
+}
+
+impl<const N: usize> BoundMenuItem<N> {
+    fn expand_call(self, callee: TokenStream2) -> syn::Result<TokenStream2> {
+        self.fields.check_keys(ITEM_FIELDS)?;
+        let args = &self.args;
+        let config = self.fields.menu_item_config_tokens();
+        Ok(quote! {
+            #callee(#(#args,)* #config)
         })
     }
 }
 
+/// A parsed `menu_check!` invocation: a positional label, a &mut bound value, and optional trailing fields.
+pub(crate) type MenuCheck = BoundMenuItem<2>;
+
 impl MenuCheck {
     pub(crate) fn expand(self) -> syn::Result<TokenStream2> {
-        self.fields.check_keys(ITEM_FIELDS)?;
-        let MenuCheck { label, bound, .. } = &self;
-        let config = self.fields.menu_item_config_tokens();
-        Ok(quote! {
-            ::flowi::menu_check_with(#label, #bound, #config)
-        })
+        self.expand_call(quote! { ::flowi::menu_check_with })
     }
 }
 
 /// A parsed `menu_radio!` invocation: a positional label, a &mut bound value, the option value, and optional
 /// trailing fields.
-pub(crate) struct MenuRadio {
-    label: Expr,
-    bound: Expr,
-    value: Expr,
-    fields: Fields,
-}
-
-impl Parse for MenuRadio {
-    fn parse(input: ParseStream) -> syn::Result<Self> {
-        let label: Expr = input.call(Expr::parse_without_eager_brace)?;
-        input.parse::<Token![,]>()?;
-        let bound: Expr = input.call(Expr::parse_without_eager_brace)?;
-        input.parse::<Token![,]>()?;
-        let value: Expr = input.call(Expr::parse_without_eager_brace)?;
-        let fields = Fields::parse_trailing(input)?;
-        Ok(MenuRadio {
-            label,
-            bound,
-            value,
-            fields,
-        })
-    }
-}
+pub(crate) type MenuRadio = BoundMenuItem<3>;
 
 impl MenuRadio {
     pub(crate) fn expand(self) -> syn::Result<TokenStream2> {
-        self.fields.check_keys(ITEM_FIELDS)?;
-        let MenuRadio { label, bound, value, .. } = &self;
-        let config = self.fields.menu_item_config_tokens();
-        Ok(quote! {
-            ::flowi::menu_radio_with(#label, #bound, #value, #config)
-        })
+        self.expand_call(quote! { ::flowi::menu_radio_with })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn menu_check_expands_trailing_fields() {
+        let item: MenuCheck =
+            syn::parse_str(r#""Bold", &mut bold, shortcut: "Ctrl+B", disabled: true"#).unwrap();
+        let expected = quote! {
+            ::flowi::menu_check_with(
+                "Bold",
+                &mut bold,
+                ::flowi::MenuItemConfig {
+                    close_policy: ::flowi::MenuClosePolicy::Default,
+                    shortcut: ("Ctrl+B"),
+                    disabled: (true),
+                }
+            )
+        };
+        assert_eq!(item.expand().unwrap().to_string(), expected.to_string());
+    }
+
+    #[test]
+    fn menu_radio_expands_trailing_fields() {
+        let item: MenuRadio = syn::parse_str(
+            r#""Sine", &mut wave, 0, close_policy: ::flowi::MenuClosePolicy::KeepOpen"#,
+        )
+        .unwrap();
+        let expected = quote! {
+            ::flowi::menu_radio_with(
+                "Sine",
+                &mut wave,
+                0,
+                ::flowi::MenuItemConfig {
+                    close_policy: (::flowi::MenuClosePolicy::KeepOpen),
+                    shortcut: "",
+                    disabled: false,
+                }
+            )
+        };
+        assert_eq!(item.expand().unwrap().to_string(), expected.to_string());
+    }
+
+    #[test]
+    fn menu_radio_rejects_missing_value_before_field() {
+        let err = syn::parse_str::<MenuRadio>(r#""Sine", &mut wave, disabled: true"#);
+        assert!(
+            err.is_err(),
+            "omitting the radio value before a trailing field must fail to parse"
+        );
     }
 }
