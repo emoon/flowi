@@ -178,6 +178,7 @@ static void clay_custom_to_ir(FlArena* arena, const Clay_RenderCommand* cmd) {
     }
     const float dx = cmd->boundingBox.x;
     const float dy = cmd->boundingBox.y;
+    ir_clip_push(arena, to_em_rect(cmd->boundingBox));
     for (const FlPaintSegment* seg = span->first; seg != nullptr; seg = seg->next) {
         const u8* p = (const u8*)seg->ir;
         const u8* end = p + seg->size;
@@ -187,6 +188,7 @@ static void clay_custom_to_ir(FlArena* arena, const Clay_RenderCommand* cmd) {
             p += rec->byte_size;
         }
     }
+    ir_clip_pop(arena);
 }
 
 static float text_baseline_y(Clay_BoundingBox bb, Clay_TextVerticalAlignment align, float ascender, float descender) {

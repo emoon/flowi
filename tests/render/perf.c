@@ -295,8 +295,8 @@ UTEST(perf_fence, scene_dyn_images) {
     ASSERT_EQ_MSG(stats.scaled_image_setups, 256u,
                   "scaled_image_setups baseline drift"); // one shuffle rebuild per image
     ASSERT_EQ_MSG(
-        stats.render_commands, 3u,
-        "render_commands baseline drift"); // painter draws become one CUSTOM span and not one Clay command per image
+        stats.render_commands, 1u,
+        "render_commands baseline drift"); // painter draws become one CUSTOM span (clipped in fl_clay_to_render_ir)
 }
 
 // scene_widget_gallery: a representative full frame adapted from examples/widget_gallery. No input is pumped, so

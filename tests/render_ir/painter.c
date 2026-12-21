@@ -377,19 +377,34 @@ UTEST(render_ir, snapped_line_splice_rounds_at_fractional_origin) {
     // A fractional element origin, as a fractional scroll offset produces.
     const Clay_BoundingBox bb = { 200.4f, 10.4f, 100.0f, 1.0f };
 
-    // Snapped line: the origin is added, then the rect is rounded to whole device pixels.
+    // Snapped line: bracketed by the element's own clip, then origin is added and the rect is rounded to whole
+    // device pixels.
     FlArena* out_snapped = arena_new();
-    const FlCmdHeader* hs = splice_custom_span(out_snapped, snapped_slot, bb);
+    const FlCmdHeader* hs_clip = splice_custom_span(out_snapped, snapped_slot, bb);
+    ASSERT_TRUE_MSG(hs_clip->kind == FlCmd_ClipPush, "custom span splice opens the element's own clip");
+    const FlCmdClipPush* clip_s = (const FlCmdClipPush*)(hs_clip + 1);
+    ASSERT_NEAR_MSG(clip_s->rect.x, bb.x, 1e-4f, "custom span clip x matches the element's bounding box");
+    ASSERT_NEAR_MSG(clip_s->rect.y, bb.y, 1e-4f, "custom span clip y matches the element's bounding box");
+    ASSERT_NEAR_MSG(clip_s->rect.w, bb.width, 1e-4f, "custom span clip width matches the element's bounding box");
+    ASSERT_NEAR_MSG(clip_s->rect.h, bb.height, 1e-4f, "custom span clip height matches the element's bounding box");
+    const FlCmdHeader* hs = ir_next(hs_clip);
     ASSERT_TRUE_MSG(hs->kind == FlCmd_FillRect, "snapped line splices to a fill rect");
     const FlCmdFillRect* fs = (const FlCmdFillRect*)(hs + 1);
-    ASSERT_TRUE_MSG(fs->rect.x == 200.0f && fs->rect.y == 10.0f, "snapped to the device grid (round 200.4, 10.4)");
-    ASSERT_TRUE_MSG(fs->rect.w == 100.0f && fs->rect.h == 1.0f, "snapped extent stays a 1px line");
+    ASSERT_NEAR_MSG(fs->rect.x, 200.0f, 1e-4f, "snapped x rounds to the device grid");
+    ASSERT_NEAR_MSG(fs->rect.y, 10.0f, 1e-4f, "snapped y rounds to the device grid");
+    ASSERT_NEAR_MSG(fs->rect.w, 100.0f, 1e-4f, "snapped width stays 100px");
+    ASSERT_NEAR_MSG(fs->rect.h, 1.0f, 1e-4f, "snapped height stays a 1px line");
+    ASSERT_TRUE_MSG(ir_next(hs)->kind == FlCmd_ClipPop, "custom span splice closes the element's own clip");
 
     // Plain rect: same fractional origin, left fractional.
     FlArena* out_plain = arena_new();
-    const FlCmdHeader* hp = splice_custom_span(out_plain, plain_slot, bb);
+    const FlCmdHeader* hp_clip = splice_custom_span(out_plain, plain_slot, bb);
+    ASSERT_TRUE_MSG(hp_clip->kind == FlCmd_ClipPush, "plain custom span splice opens the element's own clip");
+    const FlCmdHeader* hp = ir_next(hp_clip);
     const FlCmdFillRect* fp = (const FlCmdFillRect*)(hp + 1);
-    ASSERT_TRUE_MSG(fp->rect.x == 200.4f && fp->rect.y == 10.4f, "an untagged rect keeps its fractional origin");
+    ASSERT_NEAR_MSG(fp->rect.x, 200.4f, 1e-4f, "an untagged rect keeps its fractional x origin");
+    ASSERT_NEAR_MSG(fp->rect.y, 10.4f, 1e-4f, "an untagged rect keeps its fractional y origin");
+    ASSERT_TRUE_MSG(ir_next(hp)->kind == FlCmd_ClipPop, "plain custom span splice closes the element's own clip");
 
     fl_arena_destroy(out_plain);
     fl_arena_destroy(out_snapped);

@@ -272,7 +272,7 @@ UTEST(render, placed_child_culling) {
 }
 
 // An element that sets both a background color and a paint span renders the paint over the fill. The order per
-// element is background -> own scissor -> paint span -> children -> border. The paint span is clipped to the
+// element is background -> own clip -> paint span -> children -> border. The paint span is clipped to the
 // element's own rect, so overshoot is cut even with no ancestor clip.
 UTEST(render, canvas_paint_over_fill_and_self_clip) {
     FlUiCtx* ctx = render_fixture_get();
@@ -289,7 +289,7 @@ UTEST(render, canvas_paint_over_fill_and_self_clip) {
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() },
                    .direction = FlLayoutDirection_TopToBottom) {
         // A 100x100 canvas at the origin with a solid color fill and a 4px border. Neither it nor any ancestor
-        // clips (the root grow area is unclipped), so only the canvas's own scissor can cut the paint.
+        // clips (the root grow area is unclipped), so only the canvas's own clip can cut the paint.
         ui_layout_area_id(ID("fillcanvas"), .sizing = { sizing_fixed(100), sizing_fixed(100) }, .color = fill_col,
                           .border = fl_border(border_col, 4)) {
             Painter* p = g_ui_ctx->painter;
@@ -308,7 +308,7 @@ UTEST(render, canvas_paint_over_fill_and_self_clip) {
     // below the paint band (y>50) and not under the child. (15,15) is under the child box (0..30). (60,2) is on the
     // canvas's own top border (y 0..4), over the paint band (y<50) and clear of the child (x>30), and the border
     // is drawn last for the element. (150,25) is within the paint band's x extent (0..200) but outside the
-    // canvas's own 100px rect, where the canvas's own scissor cuts the overshoot.
+    // canvas's own 100px rect, where the canvas's own clip cuts the overshoot.
     const PxProbe probes[] = {
         { 50, 25, paint_col, 2, true, "paint composes over the element's own color: background" },
         { 80, 80, fill_col, 2, true, "the color: fill is a valid backdrop where paint does not cover" },
@@ -432,10 +432,54 @@ UTEST(render, canvas_command_accounting) {
     }
     ui_update_end(ctx, 1.0f / 60.0f);
     ASSERT_EQ_MSG(canvas_custom_command_count(), 1, "many primitives in one scope emit exactly one CUSTOM command");
-    // Painting added exactly three commands, the CUSTOM span plus the SCISSOR_START and SCISSOR_END that clip it
-    // to the element's own rect, and no extra layout elements.
-    ASSERT_EQ_MSG(ui_get_render_command_count(), base_count + 3,
-                  "painting adds the CUSTOM span plus its own-rect scissor bracket, and zero extra layout elements");
+    // Painting added exactly one command (the CUSTOM span) and no extra layout elements.
+    ASSERT_EQ_MSG(ui_get_render_command_count(), base_count + 1,
+                  "painting adds only the CUSTOM span, and zero extra layout elements");
+}
+
+// A painted element emits only CUSTOM (no surrounding scissor commands), so its children are hit-tested under
+// the same enclosing clip as before.
+UTEST(render, canvas_child_hit_test_matches_enclosing_clip) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    canvas_fixture_reset(ctx);
+
+    const FlColor paint_col = ui_color(40, 200, 120, 255);
+    const FlColor child_col = ui_color(230, 90, 60, 255);
+    const FlLayoutId canvas_id = ID("ht_canvas");
+    const FlLayoutId inside_id = ID("ht_inside");
+    const FlLayoutId overflow_id = ID("ht_overflow");
+
+    FlSignal inside_sig = { 0 };
+    FlSignal overflow_sig = { 0 };
+    for_count(f, 4) {
+        ctx->input_state.mouse.x = 120.0f;
+        ctx->input_state.mouse.y = 20.0f;
+        ui_update_begin(ctx);
+        ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() },
+                       .direction = FlLayoutDirection_TopToBottom) {
+            ui_layout_area_id(canvas_id, .sizing = { sizing_fixed(80), sizing_fixed(80) }) {
+                painter_rect(g_ui_ctx->painter, (FlRect) { .x = 0.0f, .y = 0.0f, .w = 80.0f, .h = 80.0f }, paint_col);
+                ui_layout_area_id(inside_id, .sizing = { sizing_fixed(30), sizing_fixed(30) }, .color = child_col) {
+                    inside_sig = ui_item_behavior(inside_id, FlItemFlags_clickable, (FlWidgetConfig) { 0 });
+                }
+                ui_layout_area_id(overflow_id, .sizing = { sizing_fixed(30), sizing_fixed(30) }, .color = child_col,
+                                  .placed = { .enabled = true, .offset = { 105.0f, 5.0f } }) {
+                    overflow_sig = ui_item_behavior(overflow_id, FlItemFlags_clickable, (FlWidgetConfig) { 0 });
+                }
+            }
+        }
+        ui_update_end(ctx, 1.0f / 60.0f);
+    }
+
+    ASSERT_EQ_MSG(canvas_custom_command_count(), 1, "painted parent emits one CUSTOM command");
+    FlElementState inside_st = ui_get_element_state(inside_id);
+    FlElementState overflow_st = ui_get_element_state(overflow_id);
+    ASSERT_TRUE_MSG(inside_st.found && inside_st.visible, "child inside painted parent is hit-tested");
+    ASSERT_TRUE_MSG(overflow_st.found && overflow_st.visible,
+                    "child placed past painted parent bounds stays visible without parent clip");
+    ASSERT_FALSE_MSG(inside_sig.hovered, "non-hovered child inside painted parent is not hovered");
+    ASSERT_TRUE_MSG(overflow_sig.hovered, "child past painted parent bounds still receives hover");
 }
 
 // The splice translates element-local paint by the origin of the element's resolved rect. Root padding puts the

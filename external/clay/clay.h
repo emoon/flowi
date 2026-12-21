@@ -3206,11 +3206,11 @@ void Clay__CalculateFinalLayout(float deltaTime, bool useStoredBoundingBoxes, bo
                         };
                         Clay__AddRenderCommand(renderCommand);
                     }
-                    // flowi divergence: emit the element's own color: background BEFORE its paint span, and
-                    // bracket that span in a scissor of the element's own rect. The per-element z-stack is
-                    // therefore background -> own scissor -> paint span -> children -> border: a canvas's color:
-                    // fill draws under its painter decoration, the paint composes over that fill but under the
-                    // element's children and border, and paint cannot bleed past the element's own edge. Stock
+                    // flowi divergence: emit the element's own color: background BEFORE its paint span (CUSTOM).
+                    // fl_clay_to_render_ir clips the CUSTOM span to the element's own bounding box, so the
+                    // per-element z-stack is background -> own clip -> paint span -> children -> border: a canvas's
+                    // color: fill draws under its painter decoration, the paint composes over that fill but under
+                    // the element's children and border, and paint cannot bleed past the element's own edge. Stock
                     // Clay emitted CUSTOM before both the background and any scissor, so a non-transparent color:
                     // hid the paint and the paint was clipped only by ancestor clips.
                     //
@@ -3233,17 +3233,6 @@ void Clay__CalculateFinalLayout(float deltaTime, bool useStoredBoundingBoxes, bo
                         Clay__AddRenderCommand(renderCommand);
                     }
                     if (currentElement->config.custom.customData) {
-                        // Open a scissor of the element's own rect so the paint span (the CUSTOM below) is clipped
-                        // to its own bounds, not just its ancestors'. Scissor ids are derived from the element id
-                        // with seeds reserved for these brackets; the IR translator keys clip push/pop off the
-                        // bounding box only, so the ids never collide in a way that matters.
-                        Clay__AddRenderCommand(CLAY__INIT(Clay_RenderCommand) {
-                            .boundingBox = currentElementBoundingBox,
-                            .userData = currentElement->config.userData,
-                            .id = Clay__HashNumber(currentElement->id, 60000).id,
-                            .zIndex = root->zIndex,
-                            .commandType = CLAY_RENDER_COMMAND_TYPE_SCISSOR_START,
-                        });
                         Clay_RenderCommand renderCommand = {
                             .boundingBox = currentElementBoundingBox,
                             .renderData = {
@@ -3259,13 +3248,6 @@ void Clay__CalculateFinalLayout(float deltaTime, bool useStoredBoundingBoxes, bo
                             .commandType = CLAY_RENDER_COMMAND_TYPE_CUSTOM,
                         };
                         Clay__AddRenderCommand(renderCommand);
-                        Clay__AddRenderCommand(CLAY__INIT(Clay_RenderCommand) {
-                            .boundingBox = currentElementBoundingBox,
-                            .userData = currentElement->config.userData,
-                            .id = Clay__HashNumber(currentElement->id, 60001).id,
-                            .zIndex = root->zIndex,
-                            .commandType = CLAY_RENDER_COMMAND_TYPE_SCISSOR_END,
-                        });
                     }
                     if (currentElement->config.clip.horizontal || currentElement->config.clip.vertical) {
                         Clay_RenderCommand renderCommand = {

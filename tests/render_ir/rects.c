@@ -141,7 +141,7 @@ static void build_canvas_commands(Clay_RenderCommand cmds[4], void* canvas_a, vo
           .renderData = { .custom = { .customData = canvas_a } } },
         { .commandType = CLAY_RENDER_COMMAND_TYPE_SCISSOR_END },
         { .commandType = CLAY_RENDER_COMMAND_TYPE_CUSTOM,
-          .boundingBox = { 30.25f, 20.5f, 80.0f, 60.0f },
+          .boundingBox = { 30.25f, 20.5f, 160.0f, 80.0f },
           .renderData = { .custom = { .customData = canvas_b } } },
     };
     memcpy(cmds, canvas_cmds, sizeof(canvas_cmds));
