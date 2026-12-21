@@ -36,15 +36,18 @@ if [ ${#partial[@]} -gt 0 ]; then
     exit 1
 fi
 
-mapfile -t rs < <(printf '%s\n' "${staged[@]}" | grep '\.rs$' | grep -v '/generated/' || true)
+# Generated Rust output directories (must match tools/codegen/src/lib.rs).
+GEN_RS_RE='/(generated|sys/(foundation|toolkit|vfs_abi))/'
+
+mapfile -t rs < <(printf '%s\n' "${staged[@]}" | grep '\.rs$' | grep -Ev "$GEN_RS_RE" || true)
 
 if [ ${#rs[@]} -gt 0 ]; then
-    # rustfmt follows `mod` declarations, so formatting a crate root also
-    # formats the generated tree (rust/flowi/src/lib.rs reaches all of it), and
-    # stable rustfmt has no --skip-children. Record which generated files were
-    # already dirty, then restore only the ones rustfmt touched. Files that
-    # were dirty beforehand (an unstaged `cargo regen` run) are left alone.
-    gen_dirty() { git diff --name-only | grep '/generated/' | sort; }
+    # rustfmt follows `mod` declarations, so formatting a crate root or sys/mod.rs
+    # also formats the generated trees (rust/flowi/src/lib.rs reaches all of them),
+    # and stable rustfmt has no --skip-children. Record which generated files were
+    # already dirty, then restore only the ones rustfmt touched. Files that were
+    # dirty beforehand (an unstaged `cargo regen` run) are left alone.
+    gen_dirty() { git diff --name-only | grep -E "$GEN_RS_RE" | sort; }
 
     before="$(gen_dirty)"
     rustfmt --edition 2021 "${rs[@]}"
