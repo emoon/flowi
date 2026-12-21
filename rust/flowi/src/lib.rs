@@ -240,16 +240,8 @@ pub use crate::sys::ItemFlags;
 /// The generated façade: one `pub struct <Domain>` of forwarding methods per API block.
 mod generated;
 
-/// Generated safe consumer façades for versioned `#[vtable(...)]` plugin services.
-pub mod service_api;
-
-/// Generated host-side adapters and policy hooks for versioned `#[vtable(...)]` plugin services.
-pub mod service_host;
-
-/// Plugin-service vtable ABI types and value-return structs for `flowi.widgets.v1`.
-pub mod service {
-    pub use crate::sys::service::widgets_v1::*;
-}
+/// Pure-Rust plugin-service ABI (`service`), consumer façades (`service_api`), and host adapters (`service_host`).
+pub use flowi_service_api::{service, service_api, service_host};
 
 /// The typed arena API: &self alloc / &mut self rewind,
 /// closure-scoped temp/scratch, and the ArenaVec/ArenaString collections.
@@ -540,7 +532,7 @@ pub mod abi {
 ///
 /// Every safe signature in this crate takes &str; RawStr is for code writing `extern "C"` entry points.
 /// How long its bytes live depends on which constructor made it.
-pub use crate::sys::RawStr;
+pub use crate::sys::{raw_str_in_arena, raw_str_in_arena_nul, RawStr};
 
 /// Raw C ABI items for ABI-shim and plugin-SDK crates that hand-write extern "C" entry points: the panic
 /// guard, the opaque `FlArena`, the raw arena / jobs / perf-scope calls and the arena marshalling helpers.

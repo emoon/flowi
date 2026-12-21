@@ -102,8 +102,10 @@ impl FileWatcher {
                     unsafe { core::slice::from_raw_parts(batch.changes, batch.count as usize) };
                 raw.iter()
                     .map(|change| OwnedChange {
-                        path: change.path.into_string(),
-                        old_path: change.old_path.into_string(),
+                        // SAFETY: change records and their strings were allocated into `arena`, which is live for this closure.
+                        path: unsafe { change.path.into_string() },
+                        // SAFETY: same arena lifetime as `change.path`.
+                        old_path: unsafe { change.old_path.into_string() },
                         change_types: change.change_types,
                         is_directory: change.is_directory,
                         timestamp: change.timestamp,

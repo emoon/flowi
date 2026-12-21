@@ -55,7 +55,6 @@ pub mod scrollbar;
 pub mod scrollbar_display;
 pub mod sdl_pump;
 pub mod selection;
-pub mod signal;
 pub mod slider;
 pub mod spacer;
 pub mod stroke_style;

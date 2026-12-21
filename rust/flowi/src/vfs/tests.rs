@@ -173,7 +173,8 @@ fn mount_with_forwards_its_options() {
     };
     let lowered = options.to_sys();
     assert!(lowered.cache_validation);
-    assert_eq!(lowered.cache_dir.into_string(), "/tmp/cache");
+    // SAFETY: `options.cache_dir` is a static literal that outlives this check.
+    assert_eq!(unsafe { lowered.cache_dir.into_string() }, "/tmp/cache");
     assert!(Vfs::mount_with("/data", options).is_ok());
 }
 

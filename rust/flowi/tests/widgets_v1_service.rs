@@ -8,16 +8,12 @@ static APP_LOCK: Mutex<()> = Mutex::new(());
 
 use flowi::service::{CheckboxResult, SliderFloatResult, SliderIntResult, WIDGETS_V1_SERVICE_NAME};
 use flowi::service_api::widgets_v1::{
-    PluginCheckboxConfig as ApiCheckboxConfig, PluginSliderConfig as ApiSliderConfig,
-    PluginWidgetConfig as ApiWidgetConfig, WidgetsV1,
+    PluginCheckboxConfig, PluginSliderConfig, PluginWidgetConfig, WidgetsV1,
 };
-use flowi::service_host::widgets_v1::{
-    PluginCheckboxConfig as HostCheckboxConfig, PluginSliderConfig as HostSliderConfig,
-    PluginWidgetConfig as HostWidgetConfig, WidgetsV1Adapter, WidgetsV1Host, WidgetsV1Policy,
-};
+use flowi::service_host::widgets_v1::{WidgetsV1Adapter, WidgetsV1Host, WidgetsV1Policy};
 use flowi::{
-    Application, Checkbox, CheckboxConfig, Color, EmbeddedSettings, Focusable, Slider,
-    SliderConfig, WidgetConfig, WidgetSize, WidgetVariant,
+    Application, Checkbox, CheckboxConfig, EmbeddedSettings, Focusable, Slider, SliderConfig,
+    WidgetConfig, WidgetSize, WidgetVariant,
 };
 
 struct PanelHost {
@@ -64,7 +60,7 @@ impl PanelHost {
         }
     }
 
-    fn lower_widget<'a>(cfg: HostWidgetConfig<'_>, scoped_id: &'a str) -> WidgetConfig<'a> {
+    fn lower_widget<'a>(cfg: PluginWidgetConfig<'_>, scoped_id: &'a str) -> WidgetConfig<'a> {
         WidgetConfig {
             id_override: scoped_id,
             color: cfg.color,
@@ -78,7 +74,7 @@ impl PanelHost {
             theme_override: None,
         }
     }
-    fn lower_slider<'a>(cfg: HostSliderConfig<'a>, scoped_id: &'a str) -> SliderConfig<'a> {
+    fn lower_slider<'a>(cfg: PluginSliderConfig<'a>, scoped_id: &'a str) -> SliderConfig<'a> {
         SliderConfig {
             format: cfg.format,
             step: cfg.step,
@@ -89,6 +85,18 @@ impl PanelHost {
             widget: Self::lower_widget(cfg.widget, scoped_id),
         }
     }
+
+    fn emit_slider<T>(
+        &mut self,
+        label: &str,
+        mut value: T,
+        config: PluginSliderConfig<'_>,
+        draw: impl FnOnce(&str, &mut T, SliderConfig<'_>) -> flowi::Signal,
+    ) -> (flowi::Signal, T) {
+        let scoped_id = self.scoped_id(label, config.widget.id_override);
+        let signal = draw(label, &mut value, Self::lower_slider(config, &scoped_id));
+        (signal, value)
+    }
 }
 
 impl WidgetsV1Host for PanelHost {
@@ -96,7 +104,7 @@ impl WidgetsV1Host for PanelHost {
         &mut self,
         label: &str,
         mut checked: bool,
-        config: HostCheckboxConfig<'_>,
+        config: PluginCheckboxConfig<'_>,
     ) -> CheckboxResult {
         if self.panic_next {
             panic!("plugin host boom");
@@ -116,38 +124,28 @@ impl WidgetsV1Host for PanelHost {
     fn slider_float(
         &mut self,
         label: &str,
-        mut value: f32,
+        value: f32,
         min: f32,
         max: f32,
-        config: HostSliderConfig<'_>,
+        config: PluginSliderConfig<'_>,
     ) -> SliderFloatResult {
-        let scoped_id = self.scoped_id(label, config.widget.id_override);
-        let signal = Slider::float(
-            label,
-            &mut value,
-            min,
-            max,
-            Self::lower_slider(config, &scoped_id),
-        );
+        let (signal, value) = self.emit_slider(label, value, config, |l, v, c| {
+            Slider::float(l, v, min, max, c)
+        });
         SliderFloatResult { signal, value }
     }
 
     fn slider_int(
         &mut self,
         label: &str,
-        mut value: i32,
+        value: i32,
         min: i32,
         max: i32,
-        config: HostSliderConfig<'_>,
+        config: PluginSliderConfig<'_>,
     ) -> SliderIntResult {
-        let scoped_id = self.scoped_id(label, config.widget.id_override);
-        let signal = Slider::int(
-            label,
-            &mut value,
-            min,
-            max,
-            Self::lower_slider(config, &scoped_id),
-        );
+        let (signal, value) = self.emit_slider(label, value, config, |l, v, c| {
+            Slider::int(l, v, min, max, c)
+        });
         SliderIntResult { signal, value }
     }
 }
@@ -174,30 +172,6 @@ impl WidgetsV1Policy for PanelPolicy {
     }
 }
 
-fn empty_widget_cfg(id_override: &str) -> ApiWidgetConfig<'_> {
-    ApiWidgetConfig {
-        id_override,
-        color: Color {
-            r: 0,
-            g: 0,
-            b: 0,
-            a: 0,
-        },
-        text_color: Color {
-            r: 0,
-            g: 0,
-            b: 0,
-            a: 0,
-        },
-        variant: WidgetVariant::Solid as u32,
-        size: WidgetSize::Default as u32,
-        child_padding: 0,
-        focusable: Focusable::Default as u32,
-        auto_focus: false,
-        tab_index: 0,
-    }
-}
-
 fn new_adapter(
     panel_id: u32,
     in_frame: bool,
@@ -218,18 +192,6 @@ fn new_adapter(
     )
 }
 
-fn default_slider_cfg<'a>(format: &'a str, id_override: &'a str) -> ApiSliderConfig<'a> {
-    ApiSliderConfig {
-        format,
-        step: 0.0,
-        logarithmic: false,
-        vertical: false,
-        track_height: 0.0,
-        thumb_size: 0.0,
-        widget: empty_widget_cfg(id_override),
-    }
-}
-
 #[test]
 fn widgets_v1_rust_plugin_and_host_policy_work_in_real_frame() {
     let _guard = APP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -238,11 +200,15 @@ fn widgets_v1_rust_plugin_and_host_policy_work_in_real_frame() {
 
     let mut app = Application::embedded(EmbeddedSettings::new(320, 240)).expect("embedded app");
     let mut adapter = new_adapter(7, false, 3);
-    let cb_cfg = ApiCheckboxConfig {
-        label_on_left: false,
-        widget: empty_widget_cfg(""),
+    let cb_cfg = PluginCheckboxConfig::default();
+    let sl_cfg = PluginSliderConfig {
+        format: "%s%n",
+        widget: PluginWidgetConfig {
+            id_override: "gain",
+            ..Default::default()
+        },
+        ..Default::default()
     };
-    let sl_cfg = default_slider_cfg("%s%n", "gain");
 
     // SAFETY: vtable does not outlive the closure and is called serialized on the owning thread.
     unsafe {
@@ -262,7 +228,14 @@ fn widgets_v1_rust_plugin_and_host_policy_work_in_real_frame() {
             let plugin = WidgetsV1::from_raw(raw);
             assert!(plugin.checkbox("Mute", true, cb_cfg).checked);
             assert!((plugin.slider_float("Gain", 0.5, 0.0, 1.0, sl_cfg).value - 0.5).abs() < 1e-6);
-            let int_cfg = default_slider_cfg("%s%n", "voices");
+            let int_cfg = PluginSliderConfig {
+                format: "%s%n",
+                widget: PluginWidgetConfig {
+                    id_override: "voices",
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
             assert_eq!(plugin.slider_int("Voices", 4, 1, 16, int_cfg).value, 4);
             let over = plugin.checkbox("OverBudget", true, cb_cfg);
             assert!(over.checked && !over.signal.clicked);

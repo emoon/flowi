@@ -1,8 +1,10 @@
 //! flowi's api_gen configuration, shared by the regenerate binary and the drift test.
 //!
-//! flowi has four independent codegen targets: the foundation (`api/core`), the VFS (`api/vfs`),
-//! the toolkit API, and the versioned plugin service API (`api/plugin`). All are listed here so
-//! `cargo regen` produces all of flowi's committed codegen and `cargo regen-check` guards all of it.
+//! flowi has six independent codegen targets: the foundation (`api/core`), the VFS (`api/vfs`),
+//! the toolkit API, the two pure-Rust value-type slices (`math_data`, `signal`) shared with
+//! `flowi-service-api`, and the versioned plugin service API (`api/plugin`). All are listed here
+//! so `cargo regen` produces all of flowi's committed codegen and `cargo regen-check` guards all
+//! of it.
 //!
 //! The foundation and the VFS emit their headers and bindings but no export list: one libflowi
 //! exports all three layers, so the toolkit target writes the single list that covers them.
@@ -24,6 +26,9 @@ pub struct Target {
     pub config: Config,
 }
 
+const SERVICE_MATH_DATA: &str = "math_data";
+const SERVICE_SIGNAL: &str = "signal";
+
 fn core_target(repo: &Path, out_root: &Path) -> Target {
     Target {
         name: "core API",
@@ -44,6 +49,7 @@ fn core_target(repo: &Path, out_root: &Path) -> Target {
             rust_dir: Some(out_root.join("rust/flowi/src/sys/foundation")),
             rust_root: Some("crate::sys".to_owned()),
             rust_allow_dead_code: true,
+            rust_exclude: vec![SERVICE_MATH_DATA.to_owned()],
             gen_script: Some("cargo regen".to_owned()),
             ..Default::default()
         },
@@ -102,6 +108,33 @@ fn toolkit_target(repo: &Path, out_root: &Path) -> Target {
             ],
             rust_root: Some("crate::sys".to_owned()),
             rust_allow_dead_code: true,
+            rust_exclude: vec![SERVICE_SIGNAL.to_owned()],
+            gen_script: Some("cargo regen".to_owned()),
+            ..Default::default()
+        },
+    }
+}
+
+struct ServiceSliceSpec {
+    name: &'static str,
+    outputs: &'static [&'static str],
+    api_dir: PathBuf,
+    reference_dirs: Vec<PathBuf>,
+    module: &'static str,
+}
+
+fn service_slice_target(spec: ServiceSliceSpec, out_root: &Path) -> Target {
+    Target {
+        name: spec.name,
+        outputs: spec.outputs,
+        config: Config {
+            naming: Naming::new("Fl", "fl"),
+            api_dir: spec.api_dir,
+            reference_dirs: spec.reference_dirs,
+            rust_dir: Some(out_root.join(spec.outputs[0])),
+            rust_root: Some("crate::abi".to_owned()),
+            rust_allow_dead_code: true,
+            rust_only: vec![spec.module.to_owned()],
             gen_script: Some("cargo regen".to_owned()),
             ..Default::default()
         },
@@ -113,9 +146,9 @@ fn plugin_service_target(repo: &Path, out_root: &Path) -> Target {
         name: "plugin service API",
         outputs: &[
             "include/flowi/service",
-            "rust/flowi/src/sys/service",
-            "rust/flowi/src/service_api",
-            "rust/flowi/src/service_host",
+            "rust/flowi-service-api/src/abi/service",
+            "rust/flowi-service-api/src/service_api",
+            "rust/flowi-service-api/src/service_host",
         ],
         config: Config {
             naming: Naming::new("Fl", "fl"),
@@ -129,12 +162,13 @@ fn plugin_service_target(repo: &Path, out_root: &Path) -> Target {
             c_include_prefix: Some("flowi".to_owned()),
             c_extern_c: true,
             c_layout_asserts: true,
-            rust_dir: Some(out_root.join("rust/flowi/src/sys/service")),
-            rust_root: Some("crate::sys".to_owned()),
-            facade_dir: Some(out_root.join("rust/flowi/src/service_api")),
-            facade_raw_path: Some("crate::sys".to_owned()),
-            vtable_host_dir: Some(out_root.join("rust/flowi/src/service_host")),
-            vtable_host_raw_path: Some("crate::sys".to_owned()),
+            rust_dir: Some(out_root.join("rust/flowi-service-api/src/abi/service")),
+            rust_root: Some("crate::abi".to_owned()),
+            facade_dir: Some(out_root.join("rust/flowi-service-api/src/service_api")),
+            facade_raw_path: Some("crate::abi".to_owned()),
+            vtable_host_dir: Some(out_root.join("rust/flowi-service-api/src/service_host")),
+            vtable_host_raw_path: Some("crate::abi".to_owned()),
+            vtable_host_shared_path: Some("crate::service_api".to_owned()),
             rust_allow_dead_code: true,
             gen_script: Some("cargo regen".to_owned()),
             ..Default::default()
@@ -150,6 +184,26 @@ pub fn targets(repo: &Path, out_root: &Path) -> Vec<Target> {
         core_target(repo, out_root),
         vfs_target(repo, out_root),
         toolkit_target(repo, out_root),
+        service_slice_target(
+            ServiceSliceSpec {
+                name: "service math_data types",
+                outputs: &["rust/flowi-service-api/src/abi/foundation"],
+                api_dir: repo.join("api/core"),
+                reference_dirs: Vec::new(),
+                module: SERVICE_MATH_DATA,
+            },
+            out_root,
+        ),
+        service_slice_target(
+            ServiceSliceSpec {
+                name: "service signal type",
+                outputs: &["rust/flowi-service-api/src/abi/toolkit"],
+                api_dir: repo.join("api"),
+                reference_dirs: vec![repo.join("api/core"), repo.join("api/vfs")],
+                module: SERVICE_SIGNAL,
+            },
+            out_root,
+        ),
         plugin_service_target(repo, out_root),
     ]
 }

@@ -1,7 +1,7 @@
 //! Slider widgets ([`Slider`]) and their per-call [`SliderConfig`].
 //!
-//! SliderConfig::format is a printf template validated against the slider's value type before
-//! it reaches the native formatter; an invalid one is replaced by the per-type default.
+//! SliderConfig::format is a printf template validated by the native formatter; an empty or
+//! invalid one (including any containing an interior NUL byte) falls back to the per-type default.
 
 use std::os::raw::c_char;
 
@@ -56,9 +56,10 @@ impl Default for SliderConfig<'_> {
 }
 
 impl SliderConfig<'_> {
-    /// Lower to the FFI [`sys::SliderConfig`]. fmt is the sanitized NUL-terminated copy of
-    /// [`format`](Self::format) from [`slider_format_cstring`], and must outlive the slider call. The
-    /// widget half copies its strings into the per-frame arena, so this must run inside a frame callback.
+    /// Lower to the FFI [`sys::SliderConfig`]. fmt is the NUL-terminated copy of
+    /// [`format`](Self::format) (empty when it contains an interior NUL), and must outlive the slider
+    /// call. The widget half copies its strings into the per-frame arena, so this must run inside a
+    /// frame callback.
     fn to_sys(self, fmt: &std::ffi::CStr) -> sys::SliderConfig {
         sys::SliderConfig {
             format: slider_format_ptr(fmt),
@@ -72,14 +73,18 @@ impl SliderConfig<'_> {
     }
 }
 
-/// The format pointer for a sanitized template: the string itself, or null when empty. Only null
-/// selects the per-type default; a pointer to "" renders a blank readout.
+/// The format pointer for a NUL-terminated template: the string itself, or null when empty.
+/// C validates the template and selects the per-type default for null or empty strings.
 fn slider_format_ptr(fmt: &std::ffi::CStr) -> *const c_char {
     if fmt.is_empty() {
         core::ptr::null()
     } else {
         fmt.as_ptr()
     }
+}
+
+fn lower_slider_format(fmt: &str) -> std::ffi::CString {
+    std::ffi::CString::new(fmt).unwrap_or_default()
 }
 
 /// Slider widgets. Each method emits one slider for the current frame and returns its interaction
@@ -125,7 +130,6 @@ impl Slider {
 
 /// The value types a slider binds, each lowering to its own native entry point.
 trait SliderValue: Copy {
-    const IS_INT: bool;
     const SITE: &'static str;
 
     /// # Safety
@@ -140,7 +144,6 @@ trait SliderValue: Copy {
 }
 
 impl SliderValue for f32 {
-    const IS_INT: bool = false;
     const SITE: &'static str = "Slider::float";
 
     unsafe fn emit(
@@ -155,7 +158,6 @@ impl SliderValue for f32 {
 }
 
 impl SliderValue for i32 {
-    const IS_INT: bool = true;
     const SITE: &'static str = "Slider::int";
 
     unsafe fn emit(
@@ -169,8 +171,8 @@ impl SliderValue for i32 {
     }
 }
 
-/// Emits one slider, with the label copied into the frame arena and the format sanitized for the
-/// slider's value type.
+/// Emits one slider, with the label copied into the frame arena; an interior NUL in the format
+/// yields an empty template (selecting the per-type default in C).
 fn emit_slider<V: SliderValue>(
     label: &str,
     value: &mut V,
@@ -178,7 +180,7 @@ fn emit_slider<V: SliderValue>(
     max: V,
     config: SliderConfig,
 ) -> Signal {
-    let fmt = slider_format_cstring(config.format, V::IS_INT);
+    let fmt = lower_slider_format(config.format);
     let _frame = frame_thread_guard(V::SITE);
     // SAFETY: fl_frame_str copies the bytes into the frame arena before returning, so the borrow of
     // label only has to outlive the call; the copy stays valid for the rest of the frame. It asserts an
@@ -198,88 +200,6 @@ fn emit_slider<V: SliderValue>(
 /// vertical and logarithmic.
 pub fn slider_float(label: impl AsRef<str>, value: &mut f32, min: f32, max: f32) -> Signal {
     slider_float_with(label, value, min, max, SliderConfig::default())
-}
-
-/// Accept only literal text plus exactly one conversion matching the slider's value type: % + optional
-/// flags (`- + 0 #` / space) + optional decimal width + optional . decimal precision (each at most 512) +
-/// a conversion char from eEfFgG (float) or di (int); %% is literal and does not count. Empty is valid.
-/// Everything else is rejected, including an interior NUL byte.
-fn valid_slider_format(fmt: &str, is_int: bool) -> bool {
-    let bytes = fmt.as_bytes();
-    !bytes.contains(&0)
-        && count_conversions(bytes, is_int).is_some_and(|n| n == 1 || fmt.is_empty())
-}
-
-/// The number of conversions in the template; [`None`] when any `%` item is malformed.
-fn count_conversions(bytes: &[u8], is_int: bool) -> Option<usize> {
-    let mut i = 0;
-    let mut conversions = 0;
-    while i < bytes.len() {
-        let (next, is_conversion) = scan_item(bytes, i, is_int)?;
-        i = next;
-        conversions += usize::from(is_conversion);
-    }
-    Some(conversions)
-}
-
-/// Scans the item at `i`: a literal byte, a `%%`, or a conversion. Returns the index after it and
-/// whether it was a conversion; [`None`] for a malformed one (including a trailing lone `%`).
-fn scan_item(bytes: &[u8], i: usize, is_int: bool) -> Option<(usize, bool)> {
-    if bytes[i] != b'%' {
-        return Some((i + 1, false));
-    }
-    match bytes.get(i + 1)? {
-        b'%' => Some((i + 2, false)),
-        _ => scan_conversion(bytes, i + 1, is_int).map(|next| (next, true)),
-    }
-}
-
-/// Scans flags, width, precision and the conversion char after a `%`; returns the index after it.
-fn scan_conversion(bytes: &[u8], i: usize, is_int: bool) -> Option<usize> {
-    let mut i = skip_while(bytes, i, |b| matches!(b, b'-' | b'+' | b'0' | b'#' | b' '));
-    i = scan_bounded_number(bytes, i)?;
-    if bytes.get(i) == Some(&b'.') {
-        i = scan_bounded_number(bytes, i + 1)?;
-    }
-    let conversion = *bytes.get(i)?;
-    let matches_type = if is_int {
-        matches!(conversion, b'd' | b'i')
-    } else {
-        matches!(conversion, b'e' | b'E' | b'f' | b'F' | b'g' | b'G')
-    };
-    matches_type.then_some(i + 1)
-}
-
-/// Skips optional decimal digits (a '*' is left in place and rejected as a bad conversion char);
-/// [`None`] when the value exceeds 512.
-fn scan_bounded_number(bytes: &[u8], start: usize) -> Option<usize> {
-    let end = skip_while(bytes, start, |b| b.is_ascii_digit());
-    if end == start {
-        return Some(end);
-    }
-    let digits = std::str::from_utf8(&bytes[start..end]).ok()?;
-    digits
-        .parse::<u32>()
-        .ok()
-        .filter(|&n| n <= 512)
-        .map(|_| end)
-}
-
-fn skip_while(bytes: &[u8], start: usize, pred: impl Fn(u8) -> bool) -> usize {
-    bytes[start..]
-        .iter()
-        .position(|&b| !pred(b))
-        .map_or(bytes.len(), |n| start + n)
-}
-
-/// A valid template as its NUL-terminated copy. Anything [`valid_slider_format`] rejects silently comes
-/// back empty, which selects the per-type default ("%.2f" float, "%d" int).
-fn slider_format_cstring(fmt: &str, is_int: bool) -> std::ffi::CString {
-    if !valid_slider_format(fmt, is_int) {
-        return std::ffi::CString::default();
-    }
-    // valid_slider_format rejects interior NULs, so the conversion cannot fail.
-    std::ffi::CString::new(fmt).unwrap_or_default()
 }
 
 /// Emit a float slider with an explicit [`SliderConfig`], which is how to get a vertical logarithmic fader. See
@@ -316,106 +236,36 @@ pub fn slider_int_with(
 
 #[cfg(test)]
 mod tests {
-    use super::{slider_format_cstring, slider_format_ptr, valid_slider_format, SliderConfig};
-
-    #[test]
-    fn accepts_valid_float_formats() {
-        for fmt in [
-            "", "%.2f", "%5.1f", "%g", "%.0f dB", "%e", "%E", "%F", "%G", "%+08.3f",
-        ] {
-            assert!(
-                valid_slider_format(fmt, false),
-                "float should accept {fmt:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn accepts_valid_int_formats() {
-        for fmt in ["", "%d", "%i", "%d%%", "%03d ms", "%-5d"] {
-            assert!(valid_slider_format(fmt, true), "int should accept {fmt:?}");
-        }
-    }
-
-    #[test]
-    fn rejects_hazardous_float_formats() {
-        // Type mismatches, extra/zero conversions, and the classic UB specifiers.
-        for fmt in [
-            "%s", "%d", "%d %d", "%n", "%*f", "%.*f", "%1$f", "%lf", "100%", "%", "%x", "no conv",
-        ] {
-            assert!(
-                !valid_slider_format(fmt, false),
-                "float should reject {fmt:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn rejects_hazardous_int_formats() {
-        for fmt in ["%s", "%f", "%d %d", "%n", "%*d", "%1$d", "%ld", "100%", "%"] {
-            assert!(!valid_slider_format(fmt, true), "int should reject {fmt:?}");
-        }
-    }
-
-    #[test]
-    fn rejects_oversized_width_and_precision() {
-        assert!(!valid_slider_format("%513f", false));
-        assert!(!valid_slider_format("%.513f", false));
-        assert!(!valid_slider_format("%99999999999f", false));
-        assert!(valid_slider_format("%512.512f", false));
-    }
-
-    #[test]
-    fn rejects_interior_nul_formats() {
-        for fmt in ["%.2f\0", "\0%.2f", "%.2\0f"] {
-            assert!(
-                !valid_slider_format(fmt, false),
-                "float should reject {fmt:?}"
-            );
-        }
-        for fmt in ["%d\0", "\0%d", "%\0d"] {
-            assert!(!valid_slider_format(fmt, true), "int should reject {fmt:?}");
-        }
-    }
+    use super::{lower_slider_format, slider_format_ptr, SliderConfig};
 
     #[test]
     fn interior_nul_format_lowers_to_default_null_pointer() {
-        // An interior-NUL format lowers exactly like an unset one: to a null pointer.
         let nul_config = SliderConfig {
             format: "%.2f\0",
             ..Default::default()
         };
         let unset_config = SliderConfig::default();
 
-        let nul_fmt = slider_format_cstring(nul_config.format, false);
-        let unset_fmt = slider_format_cstring(unset_config.format, false);
+        let nul_fmt = lower_slider_format(nul_config.format);
+        let unset_fmt = lower_slider_format(unset_config.format);
         assert!(nul_fmt.is_empty());
         assert_eq!(nul_fmt, unset_fmt);
         assert!(slider_format_ptr(&nul_fmt).is_null());
         assert!(slider_format_ptr(&unset_fmt).is_null());
 
-        let int_fmt = slider_format_cstring("%d\0", true);
+        let int_fmt = lower_slider_format("%d\0");
         assert!(int_fmt.is_empty());
         assert!(slider_format_ptr(&int_fmt).is_null());
     }
 
     #[test]
     fn valid_format_passes_through_unchanged() {
-        // A valid template crosses byte-for-byte as a non-null pointer.
         let config = SliderConfig {
             format: "%.1f dB",
             ..Default::default()
         };
-        let fmt = slider_format_cstring(config.format, false);
+        let fmt = lower_slider_format(config.format);
         assert_eq!(fmt.to_bytes(), b"%.1f dB");
         assert_eq!(slider_format_ptr(&fmt), fmt.as_ptr());
-    }
-
-    #[test]
-    fn literal_percent_is_not_a_conversion() {
-        // "%%" is a literal percent, so this string has exactly one real conversion.
-        assert!(valid_slider_format("%d%% done", true));
-        // ...and one made only of literals (no conversion) falls back.
-        assert!(!valid_slider_format("100%% done", true));
     }
 }

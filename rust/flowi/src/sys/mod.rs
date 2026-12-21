@@ -19,7 +19,7 @@
 use std::os::raw::{c_char, c_int, c_void};
 
 mod foundation;
-pub mod service;
+pub use flowi_service_api::abi::service;
 mod toolkit;
 mod vfs_abi;
 
@@ -41,7 +41,8 @@ mod marshal;
 pub use marshal::{arena_alloc_array, arena_box, borrow_slice, borrow_slice_mut};
 
 mod raw_str;
-pub use raw_str::RawStr;
+pub use flowi_service_api::abi::{Color, RawStr, Signal, Vec2};
+pub use raw_str::{raw_str_in_arena, raw_str_in_arena_nul};
 
 /// The `fl_arena_*` call API: the opaque [`Arena`] (an uninhabited enum, crossed only behind
 /// `*mut Arena`), the [`TempArena`] savepoint a temp/scratch scope restores from, the
@@ -65,8 +66,6 @@ pub use foundation::json::*;
 /// register/level/enable, file-logging and set-level/flush functions. The variadic C
 /// emitters have no binding; fl_log_c_message_formatted takes pre-formatted text.
 pub use foundation::log::*;
-/// The shared value types [`Color`] and [`Vec2`].
-pub use foundation::math_data::*;
 /// The `fl_memory_tracker_*` call API: the POD MemoryStats snapshot (arena usage and the
 /// heap alloc/free balance) plus the init/destroy/dump_*/export_json_*/get_stats functions.
 pub use foundation::memory_tracker::*;
@@ -299,8 +298,6 @@ pub use toolkit::popup::{DialogResult, MessageBoxConfig, PopupAnchor, PopupConfi
 pub use toolkit::scroll::ScrollAreaConfig;
 pub use toolkit::scrollbar_display::ScrollbarDisplayMode;
 pub use toolkit::selection::{SelectionRequest, SelectionRequestKind};
-/// The by-value widget interaction result.
-pub use toolkit::signal::Signal;
 pub use toolkit::slider::*;
 /// The dash pattern of a border or stroked shape.
 pub use toolkit::stroke_style::StrokeStyle;

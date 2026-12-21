@@ -171,7 +171,7 @@ impl LogFile {
     pub fn path(&self) -> String {
         // SAFETY: the returned string points into the log arena, which outlives this call; the
         // conversion copies out of it.
-        unsafe { sys::fl_log_file_get_path() }.into_string()
+        unsafe { sys::fl_log_file_get_path().into_string() }
     }
 
     /// Flush buffered output to disk without closing the sink.

@@ -1,9 +1,8 @@
 /// Sliders for a float or an integer value.
 ///
 /// Call these inside a frame callback. Each call draws one slider and returns its `Signal`.
-// Both functions are `[manual]`: SliderConfig.format is a printf template forwarded
-// to a C sprintf, and whether it is valid depends on the value type (%.2f for float,
-// %d for int), so the hand-written Rust binding validates it per function.
+// Both functions are `[manual]`: SliderConfig.format is a printf template lowered to a
+// NUL-terminated C string (interior NULs become null) and validated in C (`ui_slider_format_value`).
 api Slider {
     /// Draws a slider for a float and returns its `Signal`.
     ///

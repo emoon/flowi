@@ -23,6 +23,7 @@ allocation-probe = ["global-allocator"]
 
 [dependencies]
 flowi_macros = { path = "../flowi_macros" }
+flowi-service-api = { path = "../flowi-service-api" }
 # The `Zeroable` bound on `Arena::alloc_zeroed<T>`.
 bytemuck = { version = "1", default-features = false }
 # Public logging facade; flowi bridges `log` records into its own log channels.

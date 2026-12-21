@@ -53,10 +53,15 @@ dependencies = [
  "bytemuck",
  "cc",
  "cmake",
+ "flowi-service-api",
  "flowi_macros",
  "log",
  "trybuild",
 ]
+
+[[package]]
+name = "flowi-service-api"
+version = "0.0.0"
 
 [[package]]
 name = "flowi_macros"

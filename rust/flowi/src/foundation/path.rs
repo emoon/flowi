@@ -37,8 +37,8 @@ pub fn join(base: &str, relative: &str) -> String {
                 sys::RawStr::borrow(base),
                 sys::RawStr::borrow(relative),
             )
+            .into_string()
         }
-        .into_string()
     })
 }
 
@@ -50,7 +50,7 @@ pub fn parent(path: &str) -> String {
     Arena::scratch(|arena| {
         // SAFETY: the borrow outlives the call, and the result is copied out of
         // the scratch arena before it is released.
-        unsafe { sys::fl_path_get_parent(arena.as_raw(), sys::RawStr::borrow(path)) }.into_string()
+        unsafe { sys::fl_path_get_parent(arena.as_raw(), sys::RawStr::borrow(path)).into_string() }
     })
 }
 

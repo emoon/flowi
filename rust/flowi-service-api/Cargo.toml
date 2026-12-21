@@ -1,0 +1,15 @@
+[package]
+name = "flowi-service-api"
+version = "0.0.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/emoon/flowi"
+description = "Pure-Rust ABI, consumer facades, and host adapters for Flowi plugin services"
+publish = false
+
+[lib]
+doctest = false
+
+# Inherit the workspace lint policy (see rust/Cargo.toml).
+[lints]
+workspace = true

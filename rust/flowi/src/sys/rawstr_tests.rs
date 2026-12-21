@@ -1,6 +1,8 @@
-//! `RawStr` construction and the arena packers.
+//! Arena packers for `RawStr` (pure `RawStr` tests live in `flowi-service-api`).
 
-use super::{fl_arena_create, fl_arena_destroy, Arena, RawStr};
+use super::{
+    fl_arena_create, fl_arena_destroy, raw_str_in_arena, raw_str_in_arena_nul, Arena, RawStr,
+};
 
 const RESERVE: u64 = 1 << 16;
 
@@ -28,55 +30,20 @@ fn packed_bytes(s: RawStr) -> Vec<u8> {
 }
 
 #[test]
-fn static_literal_packs_in_const_context() {
-    const NAME: RawStr = RawStr::from_static("my.plugin");
-    assert!(NAME.is_static());
-    assert!(NAME.is_ascii());
-    assert_eq!(NAME.into_string(), "my.plugin");
-
-    const UNICODE: RawStr = RawStr::from_static("hej så");
-    assert!(!UNICODE.is_ascii());
-    assert_eq!(UNICODE.len(), "hej så".len());
-}
-
-#[test]
-fn borrow_round_trips_through_owned() {
-    assert_eq!(
-        (RawStr::borrow("host said this")).into_string(),
-        "host said this"
-    );
-}
-
-#[test]
-fn empty_sentinel_is_null_and_zero_length() {
-    assert!(RawStr::EMPTY.data.is_null());
-    assert!(RawStr::EMPTY.is_empty());
-    assert_eq!(RawStr::EMPTY.len(), 0);
-    assert_eq!(RawStr::EMPTY.into_string(), "");
-    assert_eq!(RawStr::borrow("").into_string(), "");
-}
-
-/// The flag bits sit above the length, so a string is never mistaken for a longer one.
-#[test]
-fn length_ignores_the_flag_bits() {
-    let all_flags = RawStr::from_parts(core::ptr::null(), 5, true, true);
-    assert_eq!(all_flags.len(), 5);
-}
-
-#[test]
 fn arena_str_copies_the_bytes_and_reports_their_length() {
     let arena = TestArena::new();
     // SAFETY: arena is live for the call.
-    let packed = unsafe { RawStr::in_arena(arena.0, "content/disk2.adf") };
+    let packed = unsafe { raw_str_in_arena(arena.0, "content/disk2.adf") };
     assert_eq!(packed.len(), 17);
-    assert_eq!(packed.into_string(), "content/disk2.adf");
+    // SAFETY: packed points into the live arena above.
+    assert_eq!(unsafe { packed.into_string() }, "content/disk2.adf");
 }
 
 #[test]
 fn arena_str_maps_the_empty_string_to_the_sentinel() {
     let arena = TestArena::new();
     // SAFETY: arena is live for the call.
-    let packed = unsafe { RawStr::in_arena(arena.0, "") };
+    let packed = unsafe { raw_str_in_arena(arena.0, "") };
     assert!(packed.data.is_null());
     assert!(packed.is_empty());
     assert!(!packed.is_static());
@@ -89,8 +56,8 @@ fn arena_str_sets_the_ascii_bit_from_the_content() {
     // SAFETY: arena is live for both calls.
     let (ascii, wide) = unsafe {
         (
-            RawStr::in_arena(arena.0, "plain"),
-            RawStr::in_arena(arena.0, "Bjørn"),
+            raw_str_in_arena(arena.0, "plain"),
+            raw_str_in_arena(arena.0, "Bjørn"),
         )
     };
     assert!(ascii.is_ascii());
@@ -105,7 +72,7 @@ fn arena_str_sets_the_ascii_bit_from_the_content() {
 fn arena_str_nul_terminates_without_counting_the_terminator() {
     let arena = TestArena::new();
     // SAFETY: arena is live for the call, and the packer wrote len + 1 bytes.
-    let packed = unsafe { RawStr::in_arena_nul(arena.0, "hvsc") };
+    let packed = unsafe { raw_str_in_arena_nul(arena.0, "hvsc") };
     assert_eq!(packed.len(), 4);
     assert_eq!(packed_bytes(packed), b"hvsc");
     // SAFETY: as above: the byte one past the reported length is the terminator.
@@ -116,7 +83,7 @@ fn arena_str_nul_terminates_without_counting_the_terminator() {
 fn arena_str_nul_maps_the_empty_string_to_the_sentinel() {
     let arena = TestArena::new();
     // SAFETY: arena is live for the call.
-    let packed = unsafe { RawStr::in_arena_nul(arena.0, "") };
+    let packed = unsafe { raw_str_in_arena_nul(arena.0, "") };
     assert!(packed.data.is_null());
     assert!(packed.is_empty());
     assert!(!packed.is_static());

@@ -10,7 +10,6 @@ pub mod heap;
 pub mod jobs;
 pub mod json;
 pub mod log;
-pub mod math_data;
 pub mod memory_tracker;
 pub mod path;
 pub mod perf_scope;

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["flowi", "flowi_macros"]
+members = ["flowi", "flowi_macros", "flowi-service-api"]
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

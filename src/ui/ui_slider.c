@@ -15,6 +15,7 @@
 #include <external/clay/clay.h>
 #include <limits.h>
 #include <math.h>
+#include <string.h>
 
 static inline double lerp_d(double a, double b, double t) {
     return a + (b - a) * t;
@@ -377,12 +378,109 @@ static FlSignal slider_impl(FlString label, SliderModel* m, FlSliderConfig cfg, 
     return w.signal;
 }
 
-FlString ui_slider_format_value(FlArena* arena, const char* format, double value, bool is_int) {
-    if (is_int) {
-        // Apply the format to the rounded integer; a nullptr format falls back to a bare integer.
-        return fl_sprintf_arena(arena, format ? format : "%d", slider_round_to_int(value, INT_MIN, INT_MAX));
+#define UI_SLIDER_FORMAT_MAX_LEN 128u
+
+static bool slider_scan_bounded_number(const char** cursor) {
+    const char* p = *cursor;
+    u32 value = 0;
+    while (*p >= '0' && *p <= '9') {
+        value = value * 10u + (u32)(*p - '0');
+        if (value > 512u) {
+            return false;
+        }
+        p++;
     }
-    return fl_sprintf_arena(arena, format ? format : "%.2f", value);
+    *cursor = p;
+    return true;
+}
+
+static bool slider_scan_precision(const char** cursor) {
+    const char* p = *cursor;
+    if (*p != '.') {
+        return true;
+    }
+    p++;
+    if (!slider_scan_bounded_number(&p)) {
+        return false;
+    }
+    *cursor = p;
+    return true;
+}
+
+static bool slider_scan_conversion(const char** cursor, bool is_int) {
+    const char* p = *cursor;
+    // Match stb_sprintf's flag grammar: '0' terminates flag parsing, '#' is float-only, and 'F' is unsupported.
+    p += strspn(p, is_int ? "-+ " : "-+# ");
+    p += (*p == '0');
+    if (!slider_scan_bounded_number(&p)) {
+        return false;
+    }
+    if (!slider_scan_precision(&p)) {
+        return false;
+    }
+    const char* allowed = is_int ? "di" : "eEfgG";
+    if (*p == '\0') {
+        return false;
+    }
+    if (strchr(allowed, *p) == nullptr) {
+        return false;
+    }
+    *cursor = p + 1;
+    return true;
+}
+
+static bool slider_format_has_valid_bounds(const char* format) {
+    if (format == nullptr) {
+        return false;
+    }
+    if (format[0] == '\0') {
+        return false;
+    }
+    return strnlen(format, UI_SLIDER_FORMAT_MAX_LEN + 1) <= UI_SLIDER_FORMAT_MAX_LEN;
+}
+
+static bool slider_consume_percent(const char** cursor, bool is_int, bool* found) {
+    const char* p = *cursor + 1;
+    if (*p == '%') {
+        *cursor = p + 1;
+        return true;
+    }
+    if (*found) {
+        return false;
+    }
+    if (!slider_scan_conversion(&p, is_int)) {
+        return false;
+    }
+    *found = true;
+    *cursor = p;
+    return true;
+}
+
+static bool slider_format_is_valid(const char* format, bool is_int) {
+    if (!slider_format_has_valid_bounds(format)) {
+        return false;
+    }
+    const char* p = format;
+    bool found = false;
+    while (*p != '\0') {
+        if (*p != '%') {
+            p++;
+            continue;
+        }
+        if (!slider_consume_percent(&p, is_int, &found)) {
+            return false;
+        }
+    }
+    return found;
+}
+
+FlString ui_slider_format_value(FlArena* arena, const char* format, double value, bool is_int) {
+    const char* fallback = is_int ? "%d" : "%.2f";
+    const char* safe_fmt = slider_format_is_valid(format, is_int) ? format : fallback;
+    if (is_int) {
+        return fl_sprintf_arena(arena, safe_fmt, slider_round_to_int(value, INT_MIN, INT_MAX));
+    }
+    return fl_sprintf_arena(arena, safe_fmt, value);
 }
 
 FlSignal ui_slider_float_impl(FlString label, float* value, float min, float max, FlSliderConfig cfg) {

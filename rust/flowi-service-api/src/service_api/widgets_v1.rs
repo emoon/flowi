@@ -13,9 +13,9 @@ pub struct PluginWidgetConfig<'a> {
     /// The widget's color. When set, it is used instead of the theme color.
     ///
     /// Not every widget reads it. A link and a tab bar, for example, take only `WidgetConfig.text_color`.
-    pub color: crate::sys::Color,
+    pub color: crate::abi::Color,
     /// The widget's text color.
-    pub text_color: crate::sys::Color,
+    pub text_color: crate::abi::Color,
     /// The look of the widget's background and border (`WidgetVariant` discriminant; unknown values use Solid).
     pub variant: u32,
     /// The size of the widget (`WidgetSize` discriminant; unknown values use Default).
@@ -30,11 +30,29 @@ pub struct PluginWidgetConfig<'a> {
     pub tab_index: i32,
 }
 
+impl Default for PluginWidgetConfig<'_> {
+    fn default() -> Self {
+        Self {
+            id_override: "",
+            // SAFETY: api_gen verified `crate::abi::Color` is zero-inhabited (no void, opaque, or zero-less enums).
+            color: unsafe { core::mem::zeroed() },
+            // SAFETY: api_gen verified `crate::abi::Color` is zero-inhabited (no void, opaque, or zero-less enums).
+            text_color: unsafe { core::mem::zeroed() },
+            variant: Default::default(),
+            size: Default::default(),
+            child_padding: Default::default(),
+            focusable: Default::default(),
+            auto_focus: Default::default(),
+            tab_index: Default::default(),
+        }
+    }
+}
+
 impl PluginWidgetConfig<'_> {
     #[inline]
-    pub(crate) fn to_raw(self) -> crate::sys::PluginWidgetConfig {
-        crate::sys::PluginWidgetConfig {
-            id_override: crate::sys::RawStr::borrow(self.id_override),
+    pub(crate) fn to_raw(self) -> crate::abi::PluginWidgetConfig {
+        crate::abi::PluginWidgetConfig {
+            id_override: crate::abi::RawStr::borrow(self.id_override),
             color: self.color,
             text_color: self.text_color,
             variant: self.variant,
@@ -47,8 +65,28 @@ impl PluginWidgetConfig<'_> {
     }
 }
 
+impl<'a> PluginWidgetConfig<'a> {
+    /// # Safety
+    /// Every `RawStr` view inside `raw` must remain readable, immutable, and valid for `'a`.
+    #[inline]
+    pub(crate) unsafe fn from_raw(raw: crate::abi::PluginWidgetConfig) -> Self {
+        Self {
+            // SAFETY: caller guarantees `raw.id_override` is readable, immutable, and valid for `'a`.
+            id_override: unsafe { raw.id_override.as_str() },
+            color: raw.color,
+            text_color: raw.text_color,
+            variant: raw.variant,
+            size: raw.size,
+            child_padding: raw.child_padding,
+            focusable: raw.focusable,
+            auto_focus: raw.auto_focus,
+            tab_index: raw.tab_index,
+        }
+    }
+}
+
 /// Settings for a checkbox.
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Default)]
 pub struct PluginCheckboxConfig<'a> {
     /// Whether the label is on the left of the box instead of the right.
     pub label_on_left: bool,
@@ -58,16 +96,29 @@ pub struct PluginCheckboxConfig<'a> {
 
 impl PluginCheckboxConfig<'_> {
     #[inline]
-    pub(crate) fn to_raw(self) -> crate::sys::PluginCheckboxConfig {
-        crate::sys::PluginCheckboxConfig {
+    pub(crate) fn to_raw(self) -> crate::abi::PluginCheckboxConfig {
+        crate::abi::PluginCheckboxConfig {
             label_on_left: self.label_on_left,
             widget: self.widget.to_raw(),
         }
     }
 }
 
+impl<'a> PluginCheckboxConfig<'a> {
+    /// # Safety
+    /// Every `RawStr` view inside `raw` must remain readable, immutable, and valid for `'a`.
+    #[inline]
+    pub(crate) unsafe fn from_raw(raw: crate::abi::PluginCheckboxConfig) -> Self {
+        Self {
+            label_on_left: raw.label_on_left,
+            // SAFETY: caller guarantees nested `RawStr` views in `raw.widget` remain valid for `'a`.
+            widget: unsafe { PluginWidgetConfig::from_raw(raw.widget) },
+        }
+    }
+}
+
 /// Settings for a slider.
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Default)]
 pub struct PluginSliderConfig<'a> {
     /// The `printf` format for the displayed value, such as "%.2f", "%.0f dB" or "%d%%".
     ///
@@ -95,9 +146,9 @@ pub struct PluginSliderConfig<'a> {
 
 impl PluginSliderConfig<'_> {
     #[inline]
-    pub(crate) fn to_raw(self) -> crate::sys::PluginSliderConfig {
-        crate::sys::PluginSliderConfig {
-            format: crate::sys::RawStr::borrow(self.format),
+    pub(crate) fn to_raw(self) -> crate::abi::PluginSliderConfig {
+        crate::abi::PluginSliderConfig {
+            format: crate::abi::RawStr::borrow(self.format),
             step: self.step,
             logarithmic: self.logarithmic,
             vertical: self.vertical,
@@ -108,9 +159,28 @@ impl PluginSliderConfig<'_> {
     }
 }
 
+impl<'a> PluginSliderConfig<'a> {
+    /// # Safety
+    /// Every `RawStr` view inside `raw` must remain readable, immutable, and valid for `'a`.
+    #[inline]
+    pub(crate) unsafe fn from_raw(raw: crate::abi::PluginSliderConfig) -> Self {
+        Self {
+            // SAFETY: caller guarantees `raw.format` is readable, immutable, and valid for `'a`.
+            format: unsafe { raw.format.as_str() },
+            step: raw.step,
+            logarithmic: raw.logarithmic,
+            vertical: raw.vertical,
+            track_height: raw.track_height,
+            thumb_size: raw.thumb_size,
+            // SAFETY: caller guarantees nested `RawStr` views in `raw.widget` remain valid for `'a`.
+            widget: unsafe { PluginWidgetConfig::from_raw(raw.widget) },
+        }
+    }
+}
+
 /// Versioned plugin widget service (`flowi.widgets.v1`).
 #[derive(Copy, Clone)]
-pub struct WidgetsV1<'a>(&'a crate::sys::WidgetsV1);
+pub struct WidgetsV1<'a>(&'a crate::abi::WidgetsV1);
 
 impl<'a> WidgetsV1<'a> {
     pub const SERVICE_NAME: &'static str = "flowi.widgets.v1";
@@ -126,80 +196,37 @@ impl<'a> WidgetsV1<'a> {
     /// - Every host slot must return ABI-valid values (valid `bool`s, in-range enum
     ///   discriminants, and well-formed return payloads).
     #[inline]
-    pub unsafe fn from_raw(raw: &'a crate::sys::WidgetsV1) -> Self {
+    pub unsafe fn from_raw(raw: &'a crate::abi::WidgetsV1) -> Self {
         Self(raw)
     }
 
     #[inline]
-    pub fn as_raw(&self) -> &'a crate::sys::WidgetsV1 {
+    pub fn as_raw(&self) -> &'a crate::abi::WidgetsV1 {
         self.0
     }
 
     /// Draws a checkbox with a label and returns its `Signal` and updated checked state.
     #[inline]
-    pub fn checkbox(
-        &self,
-        label: impl AsRef<str>,
-        checked: bool,
-        config: PluginCheckboxConfig<'_>,
-    ) -> crate::sys::CheckboxResult {
+    pub fn checkbox(&self, label: impl AsRef<str>, checked: bool, config: PluginCheckboxConfig<'_>) -> crate::abi::CheckboxResult {
         let label = label.as_ref();
         // SAFETY: `WidgetsV1::from_raw` guarantees non-null function pointers, a valid `ctx` for `'a`, and that the host copies borrowed arguments before returning.
-        unsafe {
-            (self.0.checkbox)(
-                self.0.ctx,
-                crate::sys::RawStr::borrow(label),
-                checked,
-                config.to_raw(),
-            )
-        }
+        unsafe { (self.0.checkbox)(self.0.ctx, crate::abi::RawStr::borrow(label), checked, config.to_raw()) }
     }
 
     /// Draws a float slider bounded to `[min, max]` and returns its `Signal` and updated value.
     #[inline]
-    pub fn slider_float(
-        &self,
-        label: impl AsRef<str>,
-        value: f32,
-        min: f32,
-        max: f32,
-        config: PluginSliderConfig<'_>,
-    ) -> crate::sys::SliderFloatResult {
+    pub fn slider_float(&self, label: impl AsRef<str>, value: f32, min: f32, max: f32, config: PluginSliderConfig<'_>) -> crate::abi::SliderFloatResult {
         let label = label.as_ref();
         // SAFETY: `WidgetsV1::from_raw` guarantees non-null function pointers, a valid `ctx` for `'a`, and that the host copies borrowed arguments before returning.
-        unsafe {
-            (self.0.slider_float)(
-                self.0.ctx,
-                crate::sys::RawStr::borrow(label),
-                value,
-                min,
-                max,
-                config.to_raw(),
-            )
-        }
+        unsafe { (self.0.slider_float)(self.0.ctx, crate::abi::RawStr::borrow(label), value, min, max, config.to_raw()) }
     }
 
     /// Draws an integer slider bounded to `[min, max]` and returns its `Signal` and updated value.
     #[inline]
-    pub fn slider_int(
-        &self,
-        label: impl AsRef<str>,
-        value: i32,
-        min: i32,
-        max: i32,
-        config: PluginSliderConfig<'_>,
-    ) -> crate::sys::SliderIntResult {
+    pub fn slider_int(&self, label: impl AsRef<str>, value: i32, min: i32, max: i32, config: PluginSliderConfig<'_>) -> crate::abi::SliderIntResult {
         let label = label.as_ref();
         // SAFETY: `WidgetsV1::from_raw` guarantees non-null function pointers, a valid `ctx` for `'a`, and that the host copies borrowed arguments before returning.
-        unsafe {
-            (self.0.slider_int)(
-                self.0.ctx,
-                crate::sys::RawStr::borrow(label),
-                value,
-                min,
-                max,
-                config.to_raw(),
-            )
-        }
+        unsafe { (self.0.slider_int)(self.0.ctx, crate::abi::RawStr::borrow(label), value, min, max, config.to_raw()) }
     }
 }
+

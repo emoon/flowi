@@ -481,9 +481,76 @@ UTEST(slider_format, int_null_and_empty_format) {
     FlString n = ui_slider_format_value(s_arena, nullptr, 5.0, true);
     ASSERT_TRUE(fl_string_equals(n, FL_S("5")));
 
-    // An empty format gives an empty string.
+    // Empty formats fall back to the per-type default.
     FlString e = ui_slider_format_value(s_arena, "", 5.0, true);
-    ASSERT_TRUE(e.length == 0);
+    ASSERT_TRUE(fl_string_equals(e, FL_S("5")));
+
+    FlString f = ui_slider_format_value(s_arena, "", 5.0, false);
+    ASSERT_TRUE(fl_string_equals(f, FL_S("5.00")));
+}
+
+UTEST(slider_format, rejects_unsafe_and_malformed_formats) {
+    const char* bad_float[] = {
+        "%s%n", "%s",   "%d",   "%d %d", "%n", "%*f",     "%.*f",       "%1$f",  "%lf",    "%F",
+        "%.2F", "%0+f", "100%", "%",     "%x", "no conv", "100%% done", "%513f", "%.513f", "%99999999999f",
+    };
+    for_count(i, sizeof_array(bad_float)) {
+        FlString s = ui_slider_format_value(s_arena, bad_float[i], 2.5, false);
+        ASSERT_TRUE(fl_string_equals(s, FL_S("2.50")));
+    }
+
+    const char* bad_int[] = {
+        "%s%n", "%s",     "%f",     "%d %d", "%n", "%*d",        "%1$d",  "%ld",
+        "%0+d", "%#d ms", "%#i ms", "100%",  "%",  "100%% done", "%513d",
+    };
+    for_count(i, sizeof_array(bad_int)) {
+        FlString s = ui_slider_format_value(s_arena, bad_int[i], 7.0, true);
+        ASSERT_TRUE(fl_string_equals(s, FL_S("7")));
+    }
+}
+
+UTEST(slider_format, accepts_valid_float_and_int_formats) {
+    FlString db = ui_slider_format_value(s_arena, "%.1f dB", 3.5, false);
+    ASSERT_TRUE(fl_string_equals(db, FL_S("3.5 dB")));
+
+    FlString fflag = ui_slider_format_value(s_arena, "%+08.3f", 3.5, false);
+    ASSERT_TRUE(fl_string_equals(fflag, FL_S("+003.500")));
+
+    FlString gf = ui_slider_format_value(s_arena, "%g", 2.5, false);
+    ASSERT_TRUE(fl_string_equals(gf, FL_S("2.5")));
+
+    FlString pct = ui_slider_format_value(s_arena, "%d%% done", 42.0, true);
+    ASSERT_TRUE(fl_string_equals(pct, FL_S("42% done")));
+
+    FlString iv = ui_slider_format_value(s_arena, "%i", 9.0, true);
+    ASSERT_TRUE(fl_string_equals(iv, FL_S("9")));
+
+    FlString pad = ui_slider_format_value(s_arena, "%03d ms", 7.0, true);
+    ASSERT_TRUE(fl_string_equals(pad, FL_S("007 ms")));
+
+    FlString left = ui_slider_format_value(s_arena, "%-5d", 7.0, true);
+    ASSERT_TRUE(fl_string_equals(left, FL_S("7    ")));
+
+    FlString w = ui_slider_format_value(s_arena, "%512.512f", 1.0, false);
+    ASSERT_TRUE(w.length >= 512u);
+}
+
+UTEST(slider_format, enforces_total_format_length_limit) {
+    char ok_fmt[129];
+    memset(ok_fmt, 'x', 126);
+    ok_fmt[126] = '%';
+    ok_fmt[127] = 'd';
+    ok_fmt[128] = '\0';
+    FlString ok = ui_slider_format_value(s_arena, ok_fmt, 5.0, true);
+    ASSERT_EQ((u64)ok.length, 127u);
+
+    char long_fmt[130];
+    memset(long_fmt, 'x', 127);
+    long_fmt[127] = '%';
+    long_fmt[128] = 'd';
+    long_fmt[129] = '\0';
+    FlString fallback = ui_slider_format_value(s_arena, long_fmt, 5.0, true);
+    ASSERT_TRUE(fl_string_equals(fallback, FL_S("5")));
 }
 
 UTEST(slider_format, int_extreme_and_non_finite_values) {

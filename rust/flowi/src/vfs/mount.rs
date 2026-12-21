@@ -163,7 +163,8 @@ impl Mount {
         // SAFETY: a live mount (the from_raw / Vfs::mount contract).
         let info = unsafe { ffi::fl_vfs_mount_get_info(self.raw) };
         MountInfo {
-            path: info.path.into_string(),
+            // SAFETY: info.path is borrowed from the live mount and copied before returning.
+            path: unsafe { info.path.into_string() },
             is_ready: info.is_ready,
         }
     }

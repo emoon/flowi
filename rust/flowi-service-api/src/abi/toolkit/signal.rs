@@ -32,17 +32,17 @@ pub struct Signal {
     /// The mouse position relative to the widget, in logical pixels.
     ///
     /// It is {0, 0} if the widget was not laid out in the previous frame.
-    pub mouse_pos: crate::sys::Vec2,
+    pub mouse_pos: crate::abi::Vec2,
     /// The id of the column under the mouse (0 for none).
     ///
     /// `fl_list_item_begin` and `fl_tree_item_begin` set it for a row of a list with columns, whenever the mouse is
     /// inside the row. That includes when a widget in the row has the mouse, so `hovered` can be false.
     pub cell: u32,
     /// How far the mouse has moved since the drag started, in physical pixels.
-    pub drag_delta: crate::sys::Vec2,
+    pub drag_delta: crate::abi::Vec2,
     /// The mouse wheel movement over the widget. It needs `ItemFlags::scroll_target`, and `ItemFlags::clickable` or
     /// `ItemFlags::draggable` to make the widget hovered.
-    pub wheel_delta: crate::sys::Vec2,
+    pub wheel_delta: crate::abi::Vec2,
     /// Whether a text input was edited this frame. Only text inputs set it.
     pub text_changed: bool,
     /// Whether Enter was pressed in a text input this frame. Only text inputs set it.

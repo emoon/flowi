@@ -37,7 +37,7 @@ if [ ${#partial[@]} -gt 0 ]; then
 fi
 
 # Generated Rust output directories (must match tools/codegen/src/lib.rs).
-GEN_RS_RE='/(generated|sys/(foundation|toolkit|vfs_abi))/'
+GEN_RS_RE='/(generated|sys/(foundation|toolkit|vfs_abi)|abi/(foundation|toolkit|service)|service_api|service_host)/'
 
 mapfile -t rs < <(printf '%s\n' "${staged[@]}" | grep '\.rs$' | grep -Ev "$GEN_RS_RE" || true)
 

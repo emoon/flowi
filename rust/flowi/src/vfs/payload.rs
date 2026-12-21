@@ -157,7 +157,8 @@ impl Payload for FileList {
             let raw = unsafe { std::slice::from_raw_parts(list.entries, list.count as usize) };
             raw.iter()
                 .map(|entry| OwnedEntry {
-                    name: entry.name.into_string(),
+                    // SAFETY: entry.name lives until fl_vfs_close runs after this loop copies it.
+                    name: unsafe { entry.name.into_string() },
                     size: entry.size,
                     attributes: entry.attributes,
                     is_directory: entry.is_directory,
