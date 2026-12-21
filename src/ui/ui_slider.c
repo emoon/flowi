@@ -7,6 +7,7 @@
 #include "ui_variant_helpers.h"
 #include "ui_tokens.h"
 #include "layout.h"
+#include "pixel_snap.h"
 #include <core/core.h>
 #include <core/math.h>
 #include <core/log.h>
@@ -89,9 +90,11 @@ typedef struct SliderModel {
 typedef struct SliderGeometry {
     float thumb_size;
     float track_height;
-    // The visual layout is [filled grow][thumb fixed][unfilled grow], so the thumb travels over
-    // (track_width - thumb_size) pixels. Derived from the track size the item carried over from the previous frame.
+    // The visual layout is [filled][thumb][unfilled], all in logical pixels, so the thumb travels over
+    // (logical_track_width - thumb_size) logical pixels. Derived from the track size the item carried over from
+    // the previous frame.
     double usable_width;
+    double scale_x;
 } SliderGeometry;
 
 static double slider_step_or_default(double cfg_step, double span) {
@@ -189,12 +192,14 @@ static void slider_model_nudge(SliderModel* m, double step_multiplier) {
     m->edit = SliderEdit_Value;
 }
 
-static SliderGeometry slider_geometry(FlSliderConfig cfg, const ItemState* item) {
+static SliderGeometry slider_geometry(const FlUiCtx* ctx, FlSliderConfig cfg, const ItemState* item) {
+    double scale_x = (double)ui_scale_or_one(ui_scale_x(ctx));
     SliderGeometry g = {
         .thumb_size = cfg.thumb_size > 0.0f ? cfg.thumb_size : UI_SLIDER_THUMB_WIDTH,
         .track_height = cfg.track_height > 0.0f ? cfg.track_height : UI_SLIDER_TRACK_HEIGHT,
+        .scale_x = scale_x,
     };
-    g.usable_width = (double)item->state.size.x - (double)g.thumb_size;
+    g.usable_width = (double)item->state.size.x / scale_x - (double)g.thumb_size;
     return g;
 }
 
@@ -208,9 +213,10 @@ static void slider_apply_pointer(SliderModel* m, FlSignal signal, const ItemStat
         return;
     }
 
-    // Mouse position relative to the track, offset by half a thumb, i.e. where the thumb center would be.
-    double mouse_x_relative
-        = (double)g_ui_ctx->input_state.mouse.x - (double)ITEM_LEFT(item) - ((double)g.thumb_size / 2.0);
+    // Mouse position relative to the track in logical px, offset by half a thumb, i.e. where the thumb center
+    // would be.
+    double mouse_x_logical = ((double)g_ui_ctx->input_state.mouse.x - (double)ITEM_LEFT(item)) / g.scale_x;
+    double mouse_x_relative = mouse_x_logical - ((double)g.thumb_size / 2.0);
     slider_model_set_normalized(m, mouse_x_relative / g.usable_width);
 }
 
@@ -350,7 +356,7 @@ static FlSignal slider_impl(FlString label, SliderModel* m, FlSliderConfig cfg, 
                         | FlItemFlags_scroll_target | FlItemFlags_hot_animation | FlItemFlags_active_animation
                         | FlItemFlags_focus_animation;
     UiWidgetState w = ui_widget_begin(label, cfg.widget, flags);
-    SliderGeometry geometry = slider_geometry(cfg, w.item);
+    SliderGeometry geometry = slider_geometry(self, cfg, w.item);
 
     slider_apply_pointer(m, w.signal, w.item, geometry);
     slider_apply_wheel(m, w.signal);

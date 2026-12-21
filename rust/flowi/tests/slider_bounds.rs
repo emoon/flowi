@@ -1,8 +1,9 @@
 //! Regression tests for slider precision, endpoint snapping, and non-finite/wide-span guards.
 
 use flowi::{
-    col, element_state, grow, slider_float_with, slider_int_with, Application, Key, MouseButton,
-    SliderConfig, WidgetConfig,
+    col, element_state, grow, slider_float_with, slider_int_with, Application, EmbeddedSettings,
+    InputEvent, Key, MouseButton, MouseButtonData, MouseEventKind, MouseMoveData, SafeMouseEvent,
+    SliderConfig, Vec2, WidgetConfig,
 };
 
 mod common;
@@ -320,4 +321,143 @@ fn headless_slider_precision_endpoints_and_guards() {
     check_float_endpoints(&mut app, "ep_log_asym", -10.0, 100.0, true);
     check_wide_span_steps(&mut app);
     check_non_finite_inputs(&mut app);
+}
+
+struct HiDpiSliderCase {
+    id: &'static str,
+    ui_scale: f32,
+    pixel_aspect: f32,
+}
+
+fn embedded_frame(app: &mut Application, state: &mut SliderState<f32>) {
+    app.begin_frame(1.0 / 60.0);
+    slider_frame(state);
+    app.end_frame();
+}
+
+fn push_mouse_event(app: &mut Application, kind: MouseEventKind, ts: u64) {
+    app.push_input(InputEvent::Mouse(SafeMouseEvent {
+        kind,
+        timestamp: ts,
+    }));
+}
+
+fn drag_to_pos(app: &mut Application, state: &mut SliderState<f32>, pos: Vec2, ts: u64) {
+    push_mouse_event(
+        app,
+        MouseEventKind::Move(MouseMoveData {
+            x: pos.x,
+            y: pos.y,
+            delta_x: 0.0,
+            delta_y: 0.0,
+        }),
+        ts,
+    );
+    embedded_frame(app, state);
+}
+
+fn button_at_pos(
+    app: &mut Application,
+    state: &mut SliderState<f32>,
+    pos: Vec2,
+    down: bool,
+    ts: u64,
+) {
+    let data = MouseButtonData {
+        button: MouseButton::Left,
+        x: pos.x,
+        y: pos.y,
+        click_count: 1,
+    };
+    let kind = if down {
+        MouseEventKind::ButtonDown(data)
+    } else {
+        MouseEventKind::ButtonUp(data)
+    };
+    push_mouse_event(app, kind, ts);
+    embedded_frame(app, state);
+}
+
+fn check_embedded_hidpi_slider(case: HiDpiSliderCase) {
+    let scale_x = case.ui_scale * case.pixel_aspect;
+    let scale_y = case.ui_scale;
+    let settings =
+        EmbeddedSettings::new(900, 300).with_scale(case.ui_scale, case.ui_scale, case.pixel_aspect);
+    let mut app = Application::embedded(settings).expect("embedded flowi");
+
+    let mut state = SliderState {
+        id: case.id,
+        value: 50.0_f32,
+        min: 0.0,
+        max: 100.0,
+        step: 0.0,
+        logarithmic: false,
+        auto_focus: false,
+        row_x: 0.0,
+        row_y: 0.0,
+        row_w: 0.0,
+        row_h: 0.0,
+    };
+    for _ in 0..3 {
+        embedded_frame(&mut app, &mut state);
+    }
+    assert!(
+        state.row_w > 100.0,
+        "expected laid-out slider row, got w={}",
+        state.row_w
+    );
+
+    let half_thumb = 12.0;
+    let usable = state.row_w - 24.0;
+    let cy = (state.row_y + state.row_h * 0.5) * scale_y;
+    let center = Vec2 {
+        x: (state.row_x + state.row_w * 0.5) * scale_x,
+        y: cy,
+    };
+    let target_25 = Vec2 {
+        x: (state.row_x + half_thumb + usable * 0.25) * scale_x,
+        y: cy,
+    };
+    let target_75 = Vec2 {
+        x: (state.row_x + half_thumb + usable * 0.75) * scale_x,
+        y: cy,
+    };
+
+    drag_to_pos(&mut app, &mut state, center, 1);
+    drag_to_pos(&mut app, &mut state, center, 2);
+    button_at_pos(&mut app, &mut state, center, true, 3);
+
+    drag_to_pos(&mut app, &mut state, target_25, 4);
+    assert!(
+        (state.value - 25.0).abs() < 0.5,
+        "ui_scale={} pixel_aspect={} drag to 25% got {}",
+        case.ui_scale,
+        case.pixel_aspect,
+        state.value
+    );
+
+    drag_to_pos(&mut app, &mut state, target_75, 5);
+    assert!(
+        (state.value - 75.0).abs() < 0.5,
+        "ui_scale={} pixel_aspect={} drag to 75% got {}",
+        case.ui_scale,
+        case.pixel_aspect,
+        state.value
+    );
+
+    button_at_pos(&mut app, &mut state, target_75, false, 6);
+}
+
+#[test]
+fn embedded_slider_hidpi_and_pixel_aspect_pointer_mapping() {
+    check_embedded_hidpi_slider(HiDpiSliderCase {
+        id: "hidpi_slider_2x",
+        ui_scale: 2.0,
+        pixel_aspect: 1.0,
+    });
+    check_embedded_hidpi_slider(HiDpiSliderCase {
+        id: "hidpi_slider_2x_aspect",
+        ui_scale: 2.0,
+        pixel_aspect: 1.5,
+    });
 }

@@ -855,6 +855,68 @@ UTEST(ui_slider, non_finite_and_wide_span_inputs_stay_finite) {
     fl_app_destroy(app);
 }
 
+static void slider_check_hidpi_scale(int* utest_result, FlUiCtx* ctx, float ui_scale, float pixel_aspect,
+                                     FlString label) {
+    const float scale_x = ui_scale * pixel_aspect;
+    const float phys_w = 800.0f;
+    const float phys_h = 400.0f;
+    ctx->layout_width = phys_w;
+    ctx->layout_height = phys_h;
+    Clay_SetLayoutDimensions((Clay_Dimensions) { .width = phys_w, .height = phys_h });
+    ui_set_scale_ex(ui_scale, ui_scale, pixel_aspect);
+
+    FloatSliderTest t = {
+        .label = label,
+        .value = 50.0f,
+        .min = 0.0f,
+        .max = 100.0f,
+        .cfg = { .format = "%.2f", .thumb_size = 24.0f },
+    };
+    for_count(i, 3) {
+        slider_run_float_frame(ctx, &t);
+    }
+
+    ASSERT_EQ_MSG(s_fill_rects.count, 4, "HiDPI slider emits row, filled, thumb, and unfilled rects");
+    const float row_w = s_fill_rects.rect[0].w;
+    const float filled_w = s_fill_rects.rect[1].w;
+    const float thumb_w = s_fill_rects.rect[2].w;
+    const float unfilled_w = s_fill_rects.rect[3].w;
+    EXPECT_NEAR_MSG((double)thumb_w, (double)(24.0f * scale_x), 1.0, "thumb width scales by scale_x");
+    EXPECT_NEAR_MSG((double)(filled_w + thumb_w + unfilled_w), (double)row_w, 1.5,
+                    "filled + thumb + unfilled matches physical track width");
+    EXPECT_NEAR_MSG((double)filled_w, (double)unfilled_w, 1.0, "50% value centers thumb on HiDPI track");
+
+    // Drag to 25%, 75%, and both thumb-center endpoints in physical screen coordinates.
+    const float half_thumb_phys = 12.0f * scale_x;
+    const float usable_phys = row_w - 24.0f * scale_x;
+    slider_drag_float_to_x(ctx, &t, half_thumb_phys + usable_phys * 0.25f);
+    EXPECT_NEAR_MSG((double)t.value, 25.0, 0.5, "HiDPI drag to 25% maps accurately");
+
+    slider_drag_float_to_x(ctx, &t, half_thumb_phys + usable_phys * 0.75f);
+    EXPECT_NEAR_MSG((double)t.value, 75.0, 0.5, "HiDPI drag to 75% maps accurately");
+
+    slider_drag_float_to_x(ctx, &t, half_thumb_phys);
+    EXPECT_NEAR_MSG((double)t.value, 0.0, 0.5, "HiDPI drag to left thumb center hits min");
+
+    slider_drag_float_to_x(ctx, &t, half_thumb_phys + usable_phys);
+    EXPECT_NEAR_MSG((double)t.value, 100.0, 0.5, "HiDPI drag to right thumb center hits max");
+}
+
+UTEST(ui_slider, hidpi_and_pixel_aspect_track_and_pointer_geometry) {
+    FlAppSettings settings = { .window_title = FL_S("slider_hidpi"), .width = 800, .height = 400, .headless = true };
+    FlApp* app = fl_app_create(&settings);
+    ASSERT_TRUE_MSG(app != nullptr, "fl_app_create(headless) failed");
+    FlUiCtx* ctx = scrollbar_test_ctx();
+    fill_rects_install(ctx);
+    slider_clear_keys(ctx);
+
+    slider_check_hidpi_scale(utest_result, ctx, 2.0f, 1.0f, FL_S("slider_hidpi_2x"));
+    slider_check_hidpi_scale(utest_result, ctx, 2.0f, 1.5f, FL_S("slider_hidpi_2x_aspect"));
+
+    ui_set_scale_ex(1.0f, 1.0f, 1.0f);
+    fl_app_destroy(app);
+}
+
 static void scrollbar_click_frame(FlUiCtx* ctx, float* value, PointerFrame pointer) {
     pointer_frame_apply(ctx, pointer);
 
