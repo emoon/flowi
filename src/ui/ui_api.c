@@ -418,6 +418,10 @@ float fl_input_get_scale(void) {
     return ui_get_scale();
 }
 
+float fl_input_get_text_scale(void) {
+    return ui_get_text_scale();
+}
+
 float fl_input_get_pixel_aspect(void) {
     return g_ui_ctx->pixel_aspect;
 }
@@ -589,6 +593,21 @@ void fl_font_set(uint32_t font) {
 
 bool fl_font_is_loaded(uint32_t font) {
     return ui_font_is_loaded(font);
+}
+
+uint16_t fl_font_get_size(FlFontId font) {
+    FlUiCtx* self = g_ui_ctx;
+    FlFontCache* cache = self->shared->font_cache;
+    FlFontId resolved = resolve_font_id(self, font);
+    if (!font_cache_metrics_ready(cache, resolved)) {
+        return 0;
+    }
+    return (uint16_t)font_cache_get_size(cache, resolved);
+}
+
+bool fl_font_is_fixed_pitch(FlFontId font) {
+    FlUiCtx* self = g_ui_ctx;
+    return font_cache_is_fixed_pitch(self->shared->font_cache, resolve_font_id(self, font));
 }
 
 bool fl_font_ensure_loaded(void) {

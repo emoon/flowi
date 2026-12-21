@@ -18,10 +18,17 @@ use std::thread::{self, ThreadId};
 use crate::sys;
 
 use crate::generated::widget_config::TextInputConfig;
-use crate::{TextInput, Theme};
+use crate::{Font, TextInput, Theme};
 
-/// The thread of the live application, or None when there is none.
-static FRAME_THREAD: Mutex<Option<ThreadId>> = Mutex::new(None);
+/// The thread of the live application and whether it owns a UI context.
+#[derive(Clone, Copy)]
+pub(crate) struct FrameOwner {
+    thread: ThreadId,
+    has_ui_ctx: bool,
+}
+
+/// The live application's owner, or None when there is none.
+static FRAME_THREAD: Mutex<Option<FrameOwner>> = Mutex::new(None);
 
 /// The palette storage C retains a pointer into after [`Theme::update`] returns.
 static PALETTE: Mutex<Option<Box<sys::ThemeColors>>> = Mutex::new(None);
@@ -38,11 +45,14 @@ impl FrameClaim {
     ///
     /// # Panics
     /// Panics if an application is already alive, on this thread or another.
-    pub(crate) fn acquire() -> FrameClaim {
+    pub(crate) fn acquire(has_ui_ctx: bool) -> FrameClaim {
         let mut owner = locked(&FRAME_THREAD);
         let taken = owner.is_some();
         if !taken {
-            *owner = Some(thread::current().id());
+            *owner = Some(FrameOwner {
+                thread: thread::current().id(),
+                has_ui_ctx,
+            });
         }
         drop(owner);
         assert!(
@@ -63,14 +73,57 @@ impl Drop for FrameClaim {
 /// Panic unless the calling thread may drive the frame context: always when no application
 /// is alive, otherwise only the application's own thread. While the returned guard is held,
 /// no application can be created or dropped.
-pub(crate) fn frame_thread_guard(entry_point: &str) -> MutexGuard<'static, Option<ThreadId>> {
+pub(crate) fn frame_thread_guard(entry_point: &str) -> MutexGuard<'static, Option<FrameOwner>> {
     let owner = locked(&FRAME_THREAD);
-    let wrong_thread = owner.is_some_and(|id| id != thread::current().id());
+    let wrong_thread = owner.is_some_and(|o| o.thread != thread::current().id());
     if wrong_thread {
         drop(owner);
         panic!("flowi: {entry_point} must run on the thread that owns the live Application");
     }
     owner
+}
+
+/// Panic unless a live [`Application`](crate::Application) with a UI context owns the frame
+/// context on the calling thread. While the returned guard is held, no application can be created
+/// or dropped.
+fn live_frame_guard(entry_point: &str) -> MutexGuard<'static, Option<FrameOwner>> {
+    let owner = locked(&FRAME_THREAD);
+    let ready = owner.is_some_and(|o| o.thread == thread::current().id() && o.has_ui_ctx);
+    if !ready {
+        drop(owner);
+        panic!(
+            "flowi: {entry_point} requires a live Application with a UI context on the calling thread"
+        );
+    }
+    owner
+}
+
+impl Font {
+    /// Returns the default size of `font`, in unscaled pixels.
+    ///
+    /// Font 0 is the active font. A font that is not loaded gives 0.
+    ///
+    /// # Panics
+    /// Panics unless a live [`Application`](crate::Application) with a UI context exists on the calling thread.
+    #[inline]
+    pub fn get_size(font: sys::FontId) -> u16 {
+        let _frame = live_frame_guard("Font::get_size");
+        // SAFETY: _frame guarantees a live Application with a UI context owns the global context on this thread.
+        unsafe { sys::fl_font_get_size(font) }
+    }
+
+    /// Returns true if every printable ASCII glyph (U+0020 to U+007E) of `font` is present and shares one advance.
+    ///
+    /// Font 0 is the active font. A font that is not loaded gives false.
+    ///
+    /// # Panics
+    /// Panics unless a live [`Application`](crate::Application) with a UI context exists on the calling thread.
+    #[inline]
+    pub fn is_fixed_pitch(font: sys::FontId) -> bool {
+        let _frame = live_frame_guard("Font::is_fixed_pitch");
+        // SAFETY: _frame guarantees a live Application with a UI context owns the global context on this thread.
+        unsafe { sys::fl_font_is_fixed_pitch(font) }
+    }
 }
 
 impl TextInput {

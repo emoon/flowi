@@ -135,6 +135,13 @@ impl Input {
         unsafe { crate::sys::fl_input_get_scale() }
     }
 
+    /// Returns the text scale, the factor from authored font size to physical pixels.
+    #[inline]
+    pub fn get_text_scale() -> f32 {
+        let _frame = crate::frame_thread::frame_thread_guard("Input::get_text_scale");
+        unsafe { crate::sys::fl_input_get_text_scale() }
+    }
+
     /// Returns the pixel aspect ratio (horizontal scale / vertical scale; 1.0 for square pixels).
     #[inline]
     pub fn get_pixel_aspect() -> f32 {

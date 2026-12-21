@@ -38,6 +38,7 @@ fn anisotropic_scale_layout_mouse_position_and_scroll_target_over_children() {
         let mut mouse_local = flowi::Vec2 { x: 0.0, y: 0.0 };
         app.begin_frame(1.0 / 60.0);
         assert!((UiInput::get_scale() - 0.25).abs() < 1e-4);
+        assert!((UiInput::get_text_scale() - 0.3375).abs() < 1e-4);
         assert!((UiInput::get_pixel_aspect() - 2.0).abs() < 1e-4);
         container(
             "root",

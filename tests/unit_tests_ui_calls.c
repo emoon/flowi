@@ -2,6 +2,7 @@
 
 #include "widgets/common.h"
 #include "app/host.h"
+#include "fixtures/fonts/fixed_pitch_test_fonts.h"
 #include <math.h>
 
 UTEST(direct_ui_calls, calls_reach_real_bodies_in_a_live_frame) {
@@ -39,6 +40,81 @@ UTEST(direct_ui_calls, text_measure_resolves_the_active_font) {
     FlFontMetrics fm = fl_font_metrics(0, 0.0f);
     ASSERT_NEAR_MSG(fm.line_height, 16.0f, 0.0001f, "font metrics resolve font id 0 to the active font");
     ui_update_end(ctx, 1.0f / 60.0f);
+}
+
+UTEST(direct_ui_calls, input_get_text_scale_returns_active_text_scale) {
+    FlAppSettings settings = { .window_title = FL_S("text_scale"), .width = 64, .height = 64, .headless = true };
+    FlApp* app = fl_app_create(&settings);
+    ASSERT_TRUE_MSG(app != nullptr, "fl_app_create(headless) failed");
+
+    const float initial = fl_input_get_text_scale();
+    ui_set_scale(2.0f, 1.5f);
+    ASSERT_NEAR_CHECKS(
+        NEAR_CHECK(initial, 1.0f, "default text scale is 1.0"),
+        NEAR_CHECK(fl_input_get_text_scale(), 1.5f, "returns active text_scale independently of ui_scale"),
+        NEAR_CHECK(fl_input_get_scale(), 2.0f, "ui_scale remains unchanged"));
+
+    fl_app_destroy(app);
+}
+
+typedef struct FontQueryCase {
+    FlFontId font;
+    int expected_size;
+    bool expected_fixed;
+    const char* label;
+} FontQueryCase;
+
+static void check_font_query_cases(int* utest_result, const FontQueryCase* cases, size_t count) {
+    for_count(i, count) {
+        ASSERT_EQ_MSG((int)fl_font_get_size(cases[i].font), cases[i].expected_size, cases[i].label);
+        ASSERT_EQ_MSG(fl_font_is_fixed_pitch(cases[i].font), cases[i].expected_fixed, cases[i].label);
+    }
+}
+
+UTEST(direct_ui_calls, font_queries_resolve_active_and_handle_invalid_fonts) {
+    FlAppSettings settings = { .window_title = FL_S("font_queries"), .width = 64, .height = 64, .headless = true };
+    FlApp* app = fl_app_create(&settings);
+    ASSERT_TRUE_MSG(app != nullptr, "fl_app_create(headless) failed");
+    FlUiCtx* ctx = g_ui_ctx;
+
+    FlFontId mono
+        = font_cache_load_font_memory(ctx->shared->font_cache, k_fixed_pitch_test_ttf, k_fixed_pitch_test_ttf_size, 18);
+    FlFontId prop = font_cache_load_font_memory(ctx->shared->font_cache, k_uneven_pitch_test_ttf,
+                                                k_uneven_pitch_test_ttf_size, 22);
+    FlFontId partial
+        = font_cache_load_font_memory(ctx->shared->font_cache, k_glyph_test_ttf, k_glyph_test_ttf_size, 16);
+    FlFontId builtin = fl_font_load_default(24);
+    ASSERT_TRUE_MSG(mono != FONT_ID_INVALID && prop != FONT_ID_INVALID && partial != FONT_ID_INVALID
+                        && builtin != FONT_ID_INVALID,
+                    "test fonts loaded");
+
+    const FontQueryCase explicit_cases[] = {
+        { mono, 18, true, "uniform printable ASCII is fixed pitch even with wider U+00E9" },
+        { prop, 22, false, "explicit proportional font" },
+        { partial, 16, false, "face missing printable ASCII keeps authored size and is not fixed pitch" },
+        { builtin, 24, true, "built-in default font" },
+        { 9999, 0, false, "unknown font" },
+    };
+    check_font_query_cases(utest_result, explicit_cases, sizeof_array(explicit_cases));
+    RETURN_IF_TEST_FAILED();
+
+    fl_font_set(mono);
+    const FontQueryCase active_mono[] = { { 0, 18, true, "font 0 resolves to active monospace font" } };
+    check_font_query_cases(utest_result, active_mono, sizeof_array(active_mono));
+    RETURN_IF_TEST_FAILED();
+
+    fl_font_set(prop);
+    const FontQueryCase active_prop[] = { { 0, 22, false, "font 0 resolves to active proportional font" } };
+    check_font_query_cases(utest_result, active_prop, sizeof_array(active_prop));
+    RETURN_IF_TEST_FAILED();
+
+    FlFontId missing = fl_font_load(FL_S("/nonexistent_flowi_test_font.ttf"), 20);
+    ASSERT_TRUE_CHECKS(TRUE_CHECK(missing != FONT_ID_INVALID, "missing font returns an async handle"),
+                       TRUE_CHECK(!fl_font_ensure_loaded(), "missing font load reports failure"));
+    const FontQueryCase failed_case[] = { { missing, 0, false, "failed font" } };
+    check_font_query_cases(utest_result, failed_case, sizeof_array(failed_case));
+
+    fl_app_destroy(app);
 }
 
 // A real frame passes the context's text_scale to the painter, and the public measure API does not apply it. An

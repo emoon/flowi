@@ -356,7 +356,7 @@ impl Application {
     /// Panics where [`with_renderer`](Self::with_renderer) does, or if `max_elements` /
     /// `max_text_cache_words` are out of range.
     pub fn with_settings(settings: AppSettings) -> Application {
-        let claim = FrameClaim::acquire();
+        let claim = FrameClaim::acquire(true);
         let arena = ensure_fl_init();
         let settings = settings.to_sys();
         // SAFETY: settings is a live, fully-initialised value for the call, and its window_title is a
@@ -401,12 +401,15 @@ impl Application {
     /// [`Application::new`]), so an embedded application and a bare
     /// [`TextInput`](crate::TextInput) can coexist.
     pub fn embedded(settings: EmbeddedSettings) -> Option<Application> {
-        let claim = FrameClaim::acquire();
+        let render_width = settings.render_width as i32;
+        let render_height = settings.render_height as i32;
+        let has_ui_ctx = render_width > 0 && render_height > 0;
+        let claim = FrameClaim::acquire(has_ui_ctx);
         let arena = crate::foundation::init(settings.job_threads);
 
         let sys_settings = sys::HostSettings {
-            render_width: settings.render_width as i32,
-            render_height: settings.render_height as i32,
+            render_width,
+            render_height,
             mount_working_directory: settings.mount_working_directory,
             max_elements: settings.max_elements,
             max_text_cache_words: settings.max_text_cache_words,

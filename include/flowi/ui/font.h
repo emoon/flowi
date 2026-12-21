@@ -68,6 +68,14 @@ FL_API void fl_font_style_register(FlFontId font, FlFontStyle style);
 FL_API void fl_font_style_set(FlFontStyle style);
 // Returns true if `font` has finished loading and is ready to draw.
 FL_API bool fl_font_is_loaded(FlFontId font);
+// Returns the default size of `font`, in unscaled pixels.
+//
+// Font 0 is the active font. A font that is not loaded gives 0.
+FL_API uint16_t fl_font_get_size(FlFontId font);
+// Returns true if every printable ASCII glyph (U+0020 to U+007E) of `font` is present and shares one advance.
+//
+// Font 0 is the active font. A font that is not loaded gives false.
+FL_API bool fl_font_is_fixed_pitch(FlFontId font);
 // Waits until every font that was started has finished loading.
 //
 // Returns false if any font failed to load. Call it once after starting your fonts in setup, before the first

@@ -56,6 +56,14 @@ api Font {
     style_set(style: FontStyle)
     /// Returns true if `font` has finished loading and is ready to draw.
     is_loaded(font: FontId) -> bool
+    /// Returns the default size of `font`, in unscaled pixels.
+    ///
+    /// Font 0 is the active font. A font that is not loaded gives 0.
+    [manual] get_size(font: FontId) -> u16
+    /// Returns true if every printable ASCII glyph (U+0020 to U+007E) of `font` is present and shares one advance.
+    ///
+    /// Font 0 is the active font. A font that is not loaded gives false.
+    [manual] is_fixed_pitch(font: FontId) -> bool
     /// Waits until every font that was started has finished loading.
     ///
     /// Returns false if any font failed to load. Call it once after starting your fonts in setup, before the first

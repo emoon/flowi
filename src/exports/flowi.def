@@ -98,6 +98,8 @@ EXPORTS
     fl_floating_start
     fl_focused_id
     fl_font_ensure_loaded
+    fl_font_get_size
+    fl_font_is_fixed_pitch
     fl_font_is_loaded
     fl_font_load
     fl_font_load_default
@@ -160,6 +162,7 @@ EXPORTS
     fl_input_get_element_state_by_id
     fl_input_get_pixel_aspect
     fl_input_get_scale
+    fl_input_get_text_scale
     fl_input_hashed_id
     fl_input_hot_id
     fl_input_key_down

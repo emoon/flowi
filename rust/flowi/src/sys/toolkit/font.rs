@@ -66,6 +66,14 @@ extern "C" {
     pub fn fl_font_style_set(style: crate::sys::FontStyle);
     /// Returns true if `font` has finished loading and is ready to draw.
     pub fn fl_font_is_loaded(font: crate::sys::FontId) -> bool;
+    /// Returns the default size of `font`, in unscaled pixels.
+    ///
+    /// Font 0 is the active font. A font that is not loaded gives 0.
+    pub fn fl_font_get_size(font: crate::sys::FontId) -> u16;
+    /// Returns true if every printable ASCII glyph (U+0020 to U+007E) of `font` is present and shares one advance.
+    ///
+    /// Font 0 is the active font. A font that is not loaded gives false.
+    pub fn fl_font_is_fixed_pitch(font: crate::sys::FontId) -> bool;
     /// Waits until every font that was started has finished loading.
     ///
     /// Returns false if any font failed to load. Call it once after starting your fonts in setup, before the first
