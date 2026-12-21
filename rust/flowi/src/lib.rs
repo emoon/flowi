@@ -63,7 +63,7 @@ pub use crate::sys::FontId;
 /// what [`Text::measure`] and the painter styled draw take; [`TextMetrics`] (width + line metrics) is what
 /// [`Text::measure`] returns; [`FontMetrics`] is the string-independent vertical subset [`Font::metrics`]
 /// returns, for stable vertical centering of dynamic readouts.
-pub use crate::sys::{FontMetrics, TextMetrics, TextStyle};
+pub use crate::sys::{FontMetrics, TextMetrics, TextSpan, TextStyle};
 
 /// The dash pattern for a stroked outline (dash length, gap length, both logical px; zeroed = solid):
 /// what [`LayoutBorder::stroke`] and [`Stroke::dash`] take.
