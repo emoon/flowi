@@ -240,6 +240,17 @@ pub use crate::sys::ItemFlags;
 /// The generated façade: one `pub struct <Domain>` of forwarding methods per API block.
 mod generated;
 
+/// Generated safe consumer façades for versioned `#[vtable(...)]` plugin services.
+pub mod service_api;
+
+/// Generated host-side adapters and policy hooks for versioned `#[vtable(...)]` plugin services.
+pub mod service_host;
+
+/// Plugin-service vtable ABI types and value-return structs for `flowi.widgets.v1`.
+pub mod service {
+    pub use crate::sys::service::widgets_v1::*;
+}
+
 /// The typed arena API: &self alloc / &mut self rewind,
 /// closure-scoped temp/scratch, and the ArenaVec/ArenaString collections.
 pub use crate::foundation::{Arena, ArenaString, ArenaVec, BaseArena};

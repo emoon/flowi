@@ -1,8 +1,8 @@
 //! flowi's api_gen configuration, shared by the regenerate binary and the drift test.
 //!
-//! flowi has three independent codegen targets: the foundation (`api/core`), the VFS (`api/vfs`) and
-//! the toolkit API. All are listed here so `cargo regen` produces all of flowi's committed codegen and `cargo regen-check`
-//! guards all of it.
+//! flowi has four independent codegen targets: the foundation (`api/core`), the VFS (`api/vfs`),
+//! the toolkit API, and the versioned plugin service API (`api/plugin`). All are listed here so
+//! `cargo regen` produces all of flowi's committed codegen and `cargo regen-check` guards all of it.
 //!
 //! The foundation and the VFS emit their headers and bindings but no export list: one libflowi
 //! exports all three layers, so the toolkit target writes the single list that covers them.
@@ -53,10 +53,7 @@ fn core_target(repo: &Path, out_root: &Path) -> Target {
 fn vfs_target(repo: &Path, out_root: &Path) -> Target {
     Target {
         name: "VFS API",
-        outputs: &[
-            "include/flowi/vfs",
-            "rust/flowi/src/sys/vfs_abi",
-        ],
+        outputs: &["include/flowi/vfs", "rust/flowi/src/sys/vfs_abi"],
         config: Config {
             naming: Naming::new("Fl", "fl"),
             api_dir: repo.join("api/vfs"),
@@ -111,6 +108,40 @@ fn toolkit_target(repo: &Path, out_root: &Path) -> Target {
     }
 }
 
+fn plugin_service_target(repo: &Path, out_root: &Path) -> Target {
+    Target {
+        name: "plugin service API",
+        outputs: &[
+            "include/flowi/service",
+            "rust/flowi/src/sys/service",
+            "rust/flowi/src/service_api",
+            "rust/flowi/src/service_host",
+        ],
+        config: Config {
+            naming: Naming::new("Fl", "fl"),
+            api_dir: repo.join("api/plugin"),
+            reference_dirs: vec![
+                repo.join("api/core"),
+                repo.join("api/vfs"),
+                repo.join("api"),
+            ],
+            c_include_root: Some(out_root.join("include/flowi")),
+            c_include_prefix: Some("flowi".to_owned()),
+            c_extern_c: true,
+            c_layout_asserts: true,
+            rust_dir: Some(out_root.join("rust/flowi/src/sys/service")),
+            rust_root: Some("crate::sys".to_owned()),
+            facade_dir: Some(out_root.join("rust/flowi/src/service_api")),
+            facade_raw_path: Some("crate::sys".to_owned()),
+            vtable_host_dir: Some(out_root.join("rust/flowi/src/service_host")),
+            vtable_host_raw_path: Some("crate::sys".to_owned()),
+            rust_allow_dead_code: true,
+            gen_script: Some("cargo regen".to_owned()),
+            ..Default::default()
+        },
+    }
+}
+
 /// Every codegen target, with outputs rooted at `out_root`. The IDL always comes from
 /// `repo`; the two roots are the same tree for a real regeneration, and differ only for the
 /// drift test, which writes to a temp dir and compares.
@@ -119,6 +150,7 @@ pub fn targets(repo: &Path, out_root: &Path) -> Vec<Target> {
         core_target(repo, out_root),
         vfs_target(repo, out_root),
         toolkit_target(repo, out_root),
+        plugin_service_target(repo, out_root),
     ]
 }
 

@@ -11,6 +11,6 @@ publish = false
 [dependencies]
 # Pinned to an exact commit: the generator that produced the committed output is the one
 # that runs. Bump `rev`, run `cargo regen`, and commit the regenerated output with it.
-api_gen = { git = "https://github.com/emoon/api-gen", rev = "6a0d9356b8645736dd706a1d02aa3a5a4ccc9bff" }
+api_gen = { git = "https://github.com/emoon/api-gen", rev = "e223838fda003c04acb16e748caff53c8ef1dbe9" }
 
 [workspace]

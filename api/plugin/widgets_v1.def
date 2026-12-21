@@ -1,0 +1,51 @@
+#[module(service)]
+
+/// Shared settings for a widget.
+#[attributes(Copy)]
+struct PluginWidgetConfig from WidgetConfig {
+    omit theme_override
+    /// The look of the widget's background and border (`WidgetVariant` discriminant; unknown values use Solid).
+    variant: u32
+    /// The size of the widget (`WidgetSize` discriminant; unknown values use Default).
+    size: u32
+    /// Whether the widget can be focused with the keyboard (`Focusable` discriminant; unknown values use Default).
+    focusable: u32
+}
+
+/// Settings for a checkbox.
+#[attributes(Copy)]
+struct PluginCheckboxConfig from CheckboxConfig {
+    widget: PluginWidgetConfig
+}
+
+/// Settings for a slider.
+#[attributes(Copy)]
+struct PluginSliderConfig from SliderConfig {
+    /// The `printf` format for the displayed value, such as "%.2f", "%.0f dB" or "%d%%".
+    ///
+    /// Empty uses "%.2f", or "%d" for an integer slider. An invalid format falls back to the default.
+    format: String
+    widget: PluginWidgetConfig
+}
+
+/// Versioned plugin widget service (`flowi.widgets.v1`).
+#[vtable("flowi.widgets.v1", prefix = "fl_w1")]
+api WidgetsV1 {
+    /// Draws a checkbox with a label and returns its `Signal` and updated checked state.
+    from Checkbox::new_impl as checkbox(
+        [out] checked,
+        config: PluginCheckboxConfig,
+    ) -> CheckboxResult
+
+    /// Draws a float slider bounded to `[min, max]` and returns its `Signal` and updated value.
+    from Slider::float_impl as slider_float(
+        [out] value,
+        config: PluginSliderConfig,
+    ) -> SliderFloatResult
+
+    /// Draws an integer slider bounded to `[min, max]` and returns its `Signal` and updated value.
+    from Slider::int_impl as slider_int(
+        [out] value,
+        config: PluginSliderConfig,
+    ) -> SliderIntResult
+}
