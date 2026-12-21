@@ -82,6 +82,8 @@ FlHost* host_create(FlArena* arena, const FlHostSettings* settings, const FlRend
 
     host->shared = ui_shared_create(arena, &host->backend);
     FL_HOST_FAIL(host, !host->shared, "fl_host: shared resource tier creation failed");
+    FL_HOST_FAIL(host, !ui_shared_set_clay_limits(host->shared, settings->max_elements, settings->max_text_cache_words),
+                 "fl_host: invalid Clay capacity settings");
 
     // ui_update_begin() pumps the VFS and the image system, so both must be initialized before the first frame.
     host->owns_vfs = fl_vfs_init(arena);

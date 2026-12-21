@@ -13,6 +13,16 @@ struct HostSettings {
     /// Paths given to `Font::load` and `Image::load` are then looked up against it. Leave it false if you mount your
     /// own data directory and load through `Font::load_mount`.
     mount_working_directory: bool,
+    /// Maximum layout elements per frame (2 to 524288; 0 uses 32768).
+    ///
+    /// Scroll-container and render-command capacities are twice this value. Out-of-range values make `Host::create`
+    /// fail and return null.
+    max_elements: u32,
+    /// Maximum measured words in the text-measurement cache (2 to 2097152; 0 uses twice the resolved
+    /// `HostSettings.max_elements`, 65536 by default).
+    ///
+    /// Out-of-range values make `Host::create` fail and return null.
+    max_text_cache_words: u32,
 }
 
 /// A flowi host that you drive yourself.

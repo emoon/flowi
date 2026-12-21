@@ -392,6 +392,10 @@ typedef struct UiShared {
     u64 hit_test_pass; // Incremented once per ui_hit_test_frame; ItemState.hit_pass tags the pass that updated it
     bool item_epoch_app_owned;
 
+    // Resolved Clay capacity limits applied to every per-window FlUiCtx created on this shared tier.
+    u32 clay_max_elements;
+    u32 clay_max_text_cache_words;
+
 #ifndef NDEBUG
     // Debug: per-frame duplicate-id tracker. App-global: with each window's subtree drawn into the one
     // shared id space, uniqueness is an app-wide invariant. Maps Clay element id -> dummy ItemState (presence check
@@ -417,6 +421,7 @@ typedef struct FlUiCtx {
     // captured from Clay_Initialize in ui_create. ui_make_current selects it via Clay_SetCurrentContext
     // alongside g_ui_ctx before this window emits its frame.
     struct Clay_Context* clay_ctx;
+    u32 clay_error_count;
 
     // Per-window render target: the backend-owned surface this context renders
     // into. The host creates one per window via the render backend and registers it with ui_set_surface; the
@@ -602,10 +607,17 @@ typedef struct FlUiCtx {
 #endif
 } FlUiCtx;
 
+#define UI_DEFAULT_CLAY_MAX_ELEMENTS 32768u
+#define UI_MIN_CLAY_ELEMENTS 2u
+#define UI_MAX_CLAY_ELEMENTS 524288u
+#define UI_MIN_CLAY_TEXT_CACHE_WORDS 2u
+#define UI_MAX_CLAY_TEXT_CACHE_WORDS 2097152u
+
 // Bring up the app-level shared resource tier once: the host constructs the render backend (with
 // its surface binding) and injects it here; the core never names a concrete backend. The backend's vtable is
 // copied into the shared tier, which then backs every per-window FlUiCtx.
 UiShared* ui_shared_create(struct FlArena* arena, FlRenderBackend* backend);
+bool ui_shared_set_clay_limits(UiShared* shared, u32 max_elements, u32 max_text_cache_words);
 void ui_shared_destroy(UiShared* shared);
 
 // Construct a per-window context attached to an already-created shared tier. The runner brings up the shared

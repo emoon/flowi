@@ -41,6 +41,16 @@ typedef struct FlAppSettings {
     bool fullscreen;
     // Whether the user is blocked from resizing the window.
     bool fixed_size;
+    // Maximum layout elements per frame (2 to 524288; 0 uses 32768).
+    //
+    // Scroll-container and render-command capacities are twice this value. Out-of-range values make `fl_app_create`
+    // fail and return null.
+    uint32_t max_elements;
+    // Maximum measured words in the text-measurement cache (2 to 2097152; 0 uses twice the resolved
+    // `FlAppSettings.max_elements`, 65536 by default).
+    //
+    // Out-of-range values make `fl_app_create` fail and return null.
+    uint32_t max_text_cache_words;
 } FlAppSettings;
 
 

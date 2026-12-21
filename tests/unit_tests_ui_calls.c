@@ -1,6 +1,7 @@
 // Public UI call, frame envelope, widget id and hit clip tests
 
 #include "widgets/common.h"
+#include "app/host.h"
 #include <math.h>
 
 UTEST(direct_ui_calls, calls_reach_real_bodies_in_a_live_frame) {
@@ -528,4 +529,208 @@ UTEST(hit_clip, a_push_past_the_stack_capacity_does_not_pop_a_live_clip) {
                   "the dropped over-capacity push must not take the restricting clip off the stack with it");
 
     fl_app_destroy(app);
+}
+
+// Emits element_pairs text-bearing containers (>8192 Clay elements when >=4500), clip_count clip containers
+// with prefix-namespaced IDs, and a trailing sentinel box.
+static void emit_capacity_stress_frame(FlUiCtx* ctx, u32 element_pairs, u32 clip_count, FlString clip_prefix,
+                                       FlString sentinel_name) {
+    const FlColor white = { 240, 240, 240, 255 };
+    const FlColor sentinel_color = { 220, 40, 200, 255 };
+    const FlString span = FL_S("tok");
+
+    ui_update_begin(ctx);
+    ui_layout_area_id(ID("cap_root"), .sizing = { .width = sizing_grow(), .height = sizing_grow() },
+                      .direction = FlLayoutDirection_TopToBottom) {
+        ui_layout_area_id(ID("cap_spans"), .sizing = { .width = sizing_fixed(64), .height = sizing_fixed(32) },
+                          .direction = FlLayoutDirection_TopToBottom, .clip = { .vertical = true }) {
+            for_count(i, element_pairs) {
+                ui_layout_area_id(ID_INT("cap_span_box", (u32)i), .sizing = { sizing_fixed(32), sizing_fixed(12) }) {
+                    ui_text_styled(span, .color = white, .no_wrap = true);
+                }
+            }
+        }
+
+        ui_layout_area_id(ID("cap_clips"), .sizing = { .width = sizing_fixed(64), .height = sizing_fixed(32) },
+                          .direction = FlLayoutDirection_TopToBottom, .clip = { .vertical = true }) {
+            for_count(i, clip_count) {
+                ui_layout_area_id(((FlLayoutId) { .name = clip_prefix, .id = (u32)i }),
+                                  .sizing = { sizing_fixed(16), sizing_fixed(4) },
+                                  .clip = { .horizontal = true, .vertical = true }) {}
+            }
+        }
+
+        ui_layout_area_id(((FlLayoutId) { .name = sentinel_name, .id = 0 }),
+                          .sizing = { sizing_fixed(16), sizing_fixed(16) }, .color = sentinel_color) {}
+    }
+    ui_update_end(ctx, 1.0f / 60.0f);
+}
+
+static bool element_is_laid_out(FlLayoutId id) {
+    Clay_ElementData data = Clay_GetElementData((Clay_ElementId) { .id = ui_layout_id_to_clay_id(id) });
+    return data.found && data.boundingBox.width > 0.0f && data.boundingBox.height > 0.0f;
+}
+
+UTEST(clay_capacity, default_handles_many_elements_text_and_churning_clips) {
+    FlAppSettings settings = { .window_title = FL_S("clay_cap"), .width = 128, .height = 128, .headless = true };
+    FlApp* app = fl_app_create(&settings);
+    ASSERT_TRUE_MSG(app != nullptr, "fl_app_create(headless) failed");
+    FlUiCtx* ctx = g_ui_ctx;
+
+    ASSERT_EQ_MSG(Clay_GetMaxElementCount(), (i32)UI_DEFAULT_CLAY_MAX_ELEMENTS, "default max elements");
+    ASSERT_EQ_MSG(Clay_GetMaxMeasureTextCacheWordCount(), (i32)(UI_DEFAULT_CLAY_MAX_ELEMENTS * 2u),
+                  "default text cache words");
+
+    // 4500 container+text pairs (~9000 elements) plus 1200 clip containers exceed 8192 elements and 1024 clips.
+    emit_capacity_stress_frame(ctx, 4500, 1200, FL_S("cap_clip_a"), FL_S("cap_sentinel_1"));
+    ASSERT_EQ_MSG(ctx->clay_error_count, 0u, "frame 1 must not trigger Clay capacity errors");
+    ASSERT_TRUE_MSG(element_is_laid_out(ID_INT("cap_span_box", 4499)), "final text container must not be truncated");
+    ASSERT_TRUE_MSG(element_is_laid_out(ID_INT("cap_clip_a", 1199)), "final clip container must not be truncated");
+    ASSERT_TRUE_MSG(element_is_laid_out(ID("cap_sentinel_1")), "trailing sentinel must lay out in frame 1");
+
+    // Frame 2 swaps in 1200 distinct clip IDs so 2400 scrollContainerDatas entries coexist under 2-frame retention.
+    emit_capacity_stress_frame(ctx, 16, 1200, FL_S("cap_clip_b"), FL_S("cap_sentinel_2"));
+    ASSERT_EQ_MSG(ctx->clay_error_count, 0u, "frame 2 clip churn must not trigger Clay capacity errors");
+    ASSERT_TRUE_MSG(element_is_laid_out(ID_INT("cap_clip_b", 1199)), "churned clip container must lay out");
+    ASSERT_TRUE_MSG(element_is_laid_out(ID("cap_sentinel_2")), "trailing sentinel must lay out in frame 2");
+
+    fl_app_destroy(app);
+}
+
+UTEST(clay_capacity, render_command_headroom_exceeds_element_count) {
+    const FlHostSettings settings = { .render_width = 256, .render_height = 256, .max_elements = 2048 };
+    FlHost* host = fl_host_create(s_arena, &settings);
+    ASSERT_TRUE_MSG(host != nullptr, "fl_host_create failed");
+    FlUiCtx* ctx = host_window_context(host);
+
+    const FlColor fill = ui_color(60, 120, 200, 255);
+    const FlColor border = ui_color(200, 220, 80, 255);
+
+    // Each clipped + filled + bordered box emits 4 Clay render commands (scissor start, rect, border, scissor end).
+    // 900 visible boxes in a 30x30 grid emit ~3600 render commands, exceeding max_elements (2048) within 2x headroom.
+    ui_update_begin(ctx);
+    ui_layout_area_id(ID("rc_root"), .sizing = { .width = sizing_grow(), .height = sizing_grow() },
+                      .direction = FlLayoutDirection_TopToBottom) {
+        for_count(row, 30) {
+            ui_layout_area_id(ID_INT("rc_row", (u32)row),
+                              .sizing = { .width = sizing_grow(), .height = sizing_fixed(8) },
+                              .direction = FlLayoutDirection_LeftToRight) {
+                for_count(col, 30) {
+                    u32 idx = (u32)(row * 30 + col);
+                    ui_layout_area_id(ID_INT("rc_box", idx), .sizing = { sizing_fixed(8), sizing_fixed(8) },
+                                      .color = fill, .clip = { .horizontal = true, .vertical = true },
+                                      .border = { .color = border, .width = { 1, 1, 1, 1 } }) {}
+                }
+            }
+        }
+    }
+    ui_update_end(ctx, 1.0f / 60.0f);
+
+    ASSERT_EQ_MSG(ctx->clay_error_count, 0u, "render command headroom must prevent capacity errors");
+    ASSERT_GT_MSG(ui_get_render_command_count(), 2048, "emitted render commands must exceed max_elements");
+    ASSERT_TRUE_MSG(element_is_laid_out(ID_INT("rc_box", 899)), "final grid box must lay out");
+
+    fl_host_destroy(host);
+}
+
+UTEST(clay_capacity, custom_overrides_multi_window_and_validation) {
+    const FlHostSettings custom = {
+        .render_width = 64,
+        .render_height = 64,
+        .max_elements = 4096,
+        .max_text_cache_words = 12288,
+    };
+    FlHost* host = fl_host_create(s_arena, &custom);
+    ASSERT_TRUE_MSG(host != nullptr, "fl_host_create with custom limits failed");
+    FlUiCtx* first = host_window_context(host);
+
+    ASSERT_EQ_MSG(Clay_GetMaxElementCount(), 4096, "custom max_elements applied");
+    ASSERT_EQ_MSG(Clay_GetMaxMeasureTextCacheWordCount(), 12288, "custom max_text_cache_words applied");
+
+    // Creating a second window while the first is current inherits the shared limits without mutating the first.
+    FlUiCtx* second = ui_create(s_arena, first->shared);
+    ASSERT_TRUE_MSG(second != nullptr, "second-window ui_create failed");
+    ASSERT_EQ_MSG(Clay_GetMaxElementCount(), 4096, "second window inherits max_elements");
+    ASSERT_EQ_MSG(Clay_GetMaxMeasureTextCacheWordCount(), 12288, "second window inherits max_text_cache_words");
+
+    ui_make_current(first);
+    ASSERT_EQ_MSG(Clay_GetMaxElementCount(), 4096, "first window max_elements preserved");
+    ui_destroy(second);
+    fl_host_destroy(host);
+
+    // Out-of-range limits fail creation cleanly.
+    const FlHostSettings too_small_el = { .render_width = 64, .render_height = 64, .max_elements = 1 };
+    ASSERT_TRUE_MSG(fl_host_create(s_arena, &too_small_el) == nullptr, "max_elements = 1 rejected");
+
+    const FlHostSettings too_large_el
+        = { .render_width = 64, .render_height = 64, .max_elements = UI_MAX_CLAY_ELEMENTS + 1u };
+    ASSERT_TRUE_MSG(fl_host_create(s_arena, &too_large_el) == nullptr, "oversized max_elements rejected");
+
+    const FlHostSettings too_small_words = { .render_width = 64, .render_height = 64, .max_text_cache_words = 1 };
+    ASSERT_TRUE_MSG(fl_host_create(s_arena, &too_small_words) == nullptr, "max_text_cache_words = 1 rejected");
+
+    FlAppSettings bad_app = {
+        .window_title = FL_S("bad_cap"),
+        .width = 64,
+        .height = 64,
+        .headless = true,
+        .max_text_cache_words = UI_MAX_CLAY_TEXT_CACHE_WORDS + 1u,
+    };
+    ASSERT_TRUE_MSG(fl_app_create(&bad_app) == nullptr, "oversized app max_text_cache_words rejected");
+}
+
+static void emit_small_text_frame(FlUiCtx* ctx) {
+    const FlColor white = { 240, 240, 240, 255 };
+    ui_update_begin(ctx);
+    ui_layout_area_id(ID("sm_root"), .sizing = { .width = sizing_grow(), .height = sizing_grow() },
+                      .direction = FlLayoutDirection_TopToBottom) {
+        ui_layout_area_id(ID("sm_box"), .sizing = { sizing_fixed(48), sizing_fixed(16) }) {
+            ui_text_styled(FL_S("ok"), .color = white, .no_wrap = true);
+        }
+    }
+    ui_update_end(ctx, 1.0f / 60.0f);
+}
+
+UTEST(clay_capacity, small_and_asymmetric_limits_measure_text_and_churn_clips) {
+    // Small and asymmetric text-cache limits exercise measureTextHashMap bucket indexing.
+    const FlHostSettings small = {
+        .render_width = 64,
+        .render_height = 64,
+        .max_elements = 8,
+        .max_text_cache_words = 8,
+    };
+    FlHost* h_small = fl_host_create(s_arena, &small);
+    ASSERT_TRUE_MSG(h_small != nullptr, "small capacity host failed");
+    FlUiCtx* c_small = host_window_context(h_small);
+    emit_small_text_frame(c_small);
+    ASSERT_EQ_MSG(c_small->clay_error_count, 0u, "small text cache must not error");
+    ASSERT_TRUE_MSG(element_is_laid_out(ID("sm_box")), "small text container must lay out");
+    fl_host_destroy(h_small);
+
+    const FlHostSettings asym = {
+        .render_width = 64,
+        .render_height = 64,
+        .max_elements = 64,
+        .max_text_cache_words = 4096,
+    };
+    FlHost* h_asym = fl_host_create(s_arena, &asym);
+    ASSERT_TRUE_MSG(h_asym != nullptr, "asymmetric capacity host failed");
+    FlUiCtx* c_asym = host_window_context(h_asym);
+    emit_small_text_frame(c_asym);
+    ASSERT_EQ_MSG(c_asym->clay_error_count, 0u, "asymmetric text cache must not error");
+    ASSERT_TRUE_MSG(element_is_laid_out(ID("sm_box")), "asymmetric text container must lay out");
+    fl_host_destroy(h_asym);
+
+    // Custom max_elements = 3072 churning 1200 + 1200 distinct clip IDs across 2 frames stays within the persistent
+    // element hash map (2400 < 3072) while exceeding the old fixed 1024 scrollContainerDatas cap.
+    const FlHostSettings churn = { .render_width = 128, .render_height = 128, .max_elements = 3072 };
+    FlHost* h_churn = fl_host_create(s_arena, &churn);
+    ASSERT_TRUE_MSG(h_churn != nullptr, "churn capacity host failed");
+    FlUiCtx* c_churn = host_window_context(h_churn);
+    emit_capacity_stress_frame(c_churn, 4, 1200, FL_S("churn_a"), FL_S("churn_s1"));
+    emit_capacity_stress_frame(c_churn, 4, 1200, FL_S("churn_b"), FL_S("churn_s2"));
+    ASSERT_EQ_MSG(c_churn->clay_error_count, 0u, "custom-limit clip churn must not error");
+    ASSERT_TRUE_MSG(element_is_laid_out(ID_INT("churn_b", 1199)), "final churned clip must lay out");
+    ASSERT_TRUE_MSG(element_is_laid_out(ID("churn_s2")), "churn sentinel must lay out");
+    fl_host_destroy(h_churn);
 }

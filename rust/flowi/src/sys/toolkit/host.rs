@@ -14,14 +14,26 @@ pub struct HostSettings {
     /// Paths given to `fl_font_load` and `fl_image_load` are then looked up against it. Leave it false if you mount your
     /// own data directory and load through `fl_font_load_mount`.
     pub mount_working_directory: bool,
+    /// Maximum layout elements per frame (2 to 524288; 0 uses 32768).
+    ///
+    /// Scroll-container and render-command capacities are twice this value. Out-of-range values make `fl_host_create`
+    /// fail and return null.
+    pub max_elements: u32,
+    /// Maximum measured words in the text-measurement cache (2 to 2097152; 0 uses twice the resolved
+    /// `HostSettings.max_elements`, 65536 by default).
+    ///
+    /// Out-of-range values make `fl_host_create` fail and return null.
+    pub max_text_cache_words: u32,
 }
 
 const _: () = {
-    assert!(core::mem::size_of::<HostSettings>() == 12, "HostSettings size drift");
+    assert!(core::mem::size_of::<HostSettings>() == 20, "HostSettings size drift");
     assert!(core::mem::align_of::<HostSettings>() == 4, "HostSettings align drift");
     assert!(core::mem::offset_of!(HostSettings, render_width) == 0, "HostSettings.render_width offset drift");
     assert!(core::mem::offset_of!(HostSettings, render_height) == 4, "HostSettings.render_height offset drift");
     assert!(core::mem::offset_of!(HostSettings, mount_working_directory) == 8, "HostSettings.mount_working_directory offset drift");
+    assert!(core::mem::offset_of!(HostSettings, max_elements) == 12, "HostSettings.max_elements offset drift");
+    assert!(core::mem::offset_of!(HostSettings, max_text_cache_words) == 16, "HostSettings.max_text_cache_words offset drift");
 };
 
 /// A flowi host that you drive yourself.

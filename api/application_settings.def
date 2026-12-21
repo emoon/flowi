@@ -29,4 +29,14 @@ struct AppSettings {
     fullscreen: bool,
     /// Whether the user is blocked from resizing the window.
     fixed_size: bool,
+    /// Maximum layout elements per frame (2 to 524288; 0 uses 32768).
+    ///
+    /// Scroll-container and render-command capacities are twice this value. Out-of-range values make `App::create`
+    /// fail and return null.
+    max_elements: u32,
+    /// Maximum measured words in the text-measurement cache (2 to 2097152; 0 uses twice the resolved
+    /// `AppSettings.max_elements`, 65536 by default).
+    ///
+    /// Out-of-range values make `App::create` fail and return null.
+    max_text_cache_words: u32,
 }

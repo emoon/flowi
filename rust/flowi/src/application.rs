@@ -70,6 +70,16 @@ pub struct EmbeddedSettings {
     pub job_threads: i32,
     /// Optional initial `(ui_scale, text_scale, pixel_aspect)` applied right after the host comes up.
     pub scale: Option<(f32, f32, f32)>,
+    /// Maximum layout elements per frame (2 to 524288; 0 uses 32768).
+    ///
+    /// Scroll-container and render-command capacities are twice this value. Out-of-range values
+    /// make [`Application::embedded`] return [`None`].
+    pub max_elements: u32,
+    /// Maximum measured words in the text-measurement cache (2 to 2097152; 0 uses twice the
+    /// resolved `max_elements`, 65536 by default).
+    ///
+    /// Out-of-range values make [`Application::embedded`] return [`None`].
+    pub max_text_cache_words: u32,
 }
 
 impl EmbeddedSettings {
@@ -87,6 +97,8 @@ impl EmbeddedSettings {
             mount_working_directory: false,
             job_threads: 1,
             scale: None,
+            max_elements: 0,
+            max_text_cache_words: 0,
         }
     }
 
@@ -114,6 +126,24 @@ impl EmbeddedSettings {
         self.scale = Some((ui_scale, text_scale, pixel_aspect));
         self
     }
+
+    /// Set the maximum layout elements per frame (2 to 524288; 0 uses 32768).
+    ///
+    /// Scroll-container and render-command capacities are twice this value. Out-of-range values
+    /// make [`Application::embedded`] return [`None`].
+    pub fn with_max_elements(mut self, max_elements: u32) -> EmbeddedSettings {
+        self.max_elements = max_elements;
+        self
+    }
+
+    /// Set the maximum measured words in the text-measurement cache (2 to 2097152; 0 uses twice
+    /// the resolved `max_elements`, 65536 by default).
+    ///
+    /// Out-of-range values make [`Application::embedded`] return [`None`].
+    pub fn with_max_text_cache_words(mut self, max_text_cache_words: u32) -> EmbeddedSettings {
+        self.max_text_cache_words = max_text_cache_words;
+        self
+    }
 }
 
 /// How to bring a windowed or headless [`Application`] up ([`Application::with_settings`]).
@@ -128,6 +158,8 @@ pub struct AppSettings {
     renderer: Renderer,
     fullscreen: bool,
     resizable: bool,
+    max_elements: u32,
+    max_text_cache_words: u32,
 }
 
 impl AppSettings {
@@ -142,6 +174,8 @@ impl AppSettings {
             renderer: Renderer::Software,
             fullscreen: false,
             resizable: true,
+            max_elements: 0,
+            max_text_cache_words: 0,
         }
     }
 
@@ -178,6 +212,24 @@ impl AppSettings {
         self
     }
 
+    /// Set the maximum layout elements per frame (2 to 524288; 0 uses 32768).
+    ///
+    /// Scroll-container and render-command capacities are twice this value. Out-of-range values
+    /// make [`Application::with_settings`] panic.
+    pub fn with_max_elements(mut self, max_elements: u32) -> AppSettings {
+        self.max_elements = max_elements;
+        self
+    }
+
+    /// Set the maximum measured words in the text-measurement cache (2 to 2097152; 0 uses twice
+    /// the resolved `max_elements`, 65536 by default).
+    ///
+    /// Out-of-range values make [`Application::with_settings`] panic.
+    pub fn with_max_text_cache_words(mut self, max_text_cache_words: u32) -> AppSettings {
+        self.max_text_cache_words = max_text_cache_words;
+        self
+    }
+
     fn to_sys(self) -> sys::AppSettings {
         sys::AppSettings {
             window_title: sys::RawStr::from_static(self.title),
@@ -187,6 +239,8 @@ impl AppSettings {
             renderer: self.renderer.to_sys(),
             fullscreen: self.fullscreen,
             fixed_size: !self.resizable,
+            max_elements: self.max_elements,
+            max_text_cache_words: self.max_text_cache_words,
         }
     }
 }
@@ -299,7 +353,8 @@ impl Application {
     /// are logical pixels: a windowed main window is created at that size times the
     /// display content scale.
     ///
-    /// Panics where [`with_renderer`](Self::with_renderer) does.
+    /// Panics where [`with_renderer`](Self::with_renderer) does, or if `max_elements` /
+    /// `max_text_cache_words` are out of range.
     pub fn with_settings(settings: AppSettings) -> Application {
         let claim = FrameClaim::acquire();
         let arena = ensure_fl_init();
@@ -353,6 +408,8 @@ impl Application {
             render_width: settings.render_width as i32,
             render_height: settings.render_height as i32,
             mount_working_directory: settings.mount_working_directory,
+            max_elements: settings.max_elements,
+            max_text_cache_words: settings.max_text_cache_words,
         };
         // SAFETY: the foundation arena outlives every Application: nothing in this crate
         // tears it down except the unsafe shutdown, whose contract forbids running it while an
@@ -783,6 +840,7 @@ mod tests {
         assert!(!sys.headless && !sys.fullscreen);
         assert!(!sys.fixed_size);
         assert_eq!(sys.renderer, Renderer::Software.to_sys());
+        assert_eq!((sys.max_elements, sys.max_text_cache_words), (0, 0));
     }
 
     #[test]
@@ -792,8 +850,14 @@ mod tests {
             .with_renderer(Renderer::Gpu)
             .fullscreen(true)
             .resizable(false)
+            .with_max_elements(65536)
+            .with_max_text_cache_words(131072)
             .to_sys();
         assert!(sys.headless && sys.fullscreen && sys.fixed_size);
         assert_eq!(sys.renderer, Renderer::Gpu.to_sys());
+        assert_eq!(
+            (sys.max_elements, sys.max_text_cache_words),
+            (65536, 131072)
+        );
     }
 }

@@ -14,6 +14,8 @@ _Static_assert(sizeof(FlHost*) == sizeof(void*), "FlHost must be an opaque handl
 FL_HOST_FIELD_MATCHES(FlHostSettings, render_width, int32_t);
 FL_HOST_FIELD_MATCHES(FlHostSettings, render_height, int32_t);
 FL_HOST_FIELD_MATCHES(FlHostSettings, mount_working_directory, bool);
+FL_HOST_FIELD_MATCHES(FlHostSettings, max_elements, uint32_t);
+FL_HOST_FIELD_MATCHES(FlHostSettings, max_text_cache_words, uint32_t);
 
 #undef FL_HOST_FIELD_MATCHES
 

@@ -33,23 +33,30 @@ Line numbers refer to `external/clay/clay.h` at the time of writing.
 1. **Placed children (ADR-0036).** An element can opt into explicit content-space placement: `Clay_FlowiPlacedConfig`
    (about line 571) with `enabled` and an `offset`, the `Clay__ElementIsPlaced` helper (1295, guarded on
    `!isTextElement` because `config` is a union), exclusion of placed children from the parent's size, minimum
-   size and child-gap count (1980) and from the flex share (2472), exclusion from the content extent (3295), and
-   positioning at the explicit offset instead of the flex cursor, with no advance of that cursor (3363, 3383).
+   size and child-gap count (1981) and from the flex share (2475), exclusion from the content extent (3298), and
+   positioning at the explicit offset instead of the flex cursor, with no advance of that cursor (3366, 3386).
 2. **Paint z-order and image tint (ADR-0009).** The element's own `color:` background is emitted before its
-   custom-paint span, and the span is bracketed in a scissor of the element's own rect (3206), so the per-element
+   custom-paint span, and the span is bracketed in a scissor of the element's own rect (3209), so the per-element
    order is background, own scissor, paint span, children, border. An image element's `backgroundColor` is the image
-   tint and no longer also emits a fill rectangle (3214).
+   tint and no longer also emits a fill rectangle (3217).
 3. **Text overflow and elide (ADR-0065).** `Clay_TextOverflow` with `CLIP` and `ELIDE` (403) and the matching field
-   on the text config (438); an eliding run has no hard minimum width (2213) and is resizable (2485); the elide
+   on the text config (438); an eliding run has no hard minimum width (2214) and is resizable (2488); the elide
    truncation to the longest whole-codepoint prefix plus an ellipsis (U+2026), synthesised into per-frame scratch
-   (2720).
+   (2723).
 4. **Measure cache does not cache a not-ready font (ADR-0024).** A measurement whose height is zero for a non-empty
-   string is released and returned as a default instead of being linked into the cache (1847), so a font still
+   string is released and returned as a default instead of being linked into the cache (1848), so a font still
    loading does not poison the entry.
 5. **Text vertical alignment.** `Clay_TextVerticalAlignment` (391), the `verticalAlignment` field on the text config
-   (436) and on `Clay_TextRenderData` (712), and the render-pass wiring (3163).
+   (436) and on `Clay_TextRenderData` (712), and the render-pass wiring (3166).
 6. **Open-element custom data slot.** `Clay_GetOpenElementCustomDataSlot` (declared 1011, defined 1481) returns the
    address of the open element's custom `customData` field.
+7. **Scaled render-command and scroll-container capacities, and measure-cache bucket indexing.**
+   `Clay__InitializeEphemeralMemory` allocates `renderCommands` at `maxElementCount * 2` (2347) for wrapped text,
+   clip pairs, and painted elements; `Clay__InitializePersistentMemory` allocates `scrollContainerDatas` at
+   `maxElementCount * 2` instead of a fixed `1024` (2363) so two-frame retention under clip-ID churn scales with
+   `maxElementCount`; and `Clay__MeasureTextCached` indexes `measureTextHashMap` modulo
+   `measureTextHashMap.capacity` (1730) rather than `maxMeasureTextCacheWordCount / 32` so small or asymmetric
+   text-cache limits cannot divide by zero or index out of bounds.
 
 ## Considered alternatives
 

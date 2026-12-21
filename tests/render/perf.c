@@ -209,7 +209,7 @@ UTEST(perf_fence, scene_many_elements) {
     FlUiCtx* ctx = render_fixture_get();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
 
-    // 16384 is above Clay's default cap of 8192, so it depends on the fixture's Clay_SetMaxElementCount.
+    // 16384 exceeds upstream Clay's 8192 cap, relying on Flowi's raised default element limit.
     ctx->layout_width = 1920.0f;
     ctx->layout_height = 1080.0f;
     Clay_SetLayoutDimensions((Clay_Dimensions) { .width = 1920.0f, .height = 1080.0f });

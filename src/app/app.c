@@ -402,7 +402,11 @@ FlApp* fl_app_create(const FlAppSettings* settings) {
     // asset mount that lets Font::load / Image::load resolve plain filesystem paths. The software path passes no
     // backend and lets the host build the renderer; the GPU paths hand over the backend they had to build against
     // their own surface. No render size: fl_app opens a window per OS window itself.
-    FlHostSettings host_settings = { .mount_working_directory = true };
+    FlHostSettings host_settings = {
+        .mount_working_directory = true,
+        .max_elements = settings->max_elements,
+        .max_text_cache_words = settings->max_text_cache_words,
+    };
     app->host = host_create(arena, &host_settings, app->adopted_gpu_backend ? &app->gpu_backend : nullptr);
     FL_APP_BAIL(app, !app->host);
 
@@ -439,11 +443,9 @@ static bool app_open_window_into(FlApp* app, FlAppWindow* w, const FlWindowSetti
         log_error("fl_app: window creation failed");
         return false;
     }
-    const WindowAttach attach = { .os_window = os_window,
-                                 .is_main = false,
-                                 .frame = frame,
-                                 .width = settings->width,
-                                 .height = settings->height };
+    const WindowAttach attach = {
+        .os_window = os_window, .is_main = false, .frame = frame, .width = settings->width, .height = settings->height
+    };
     if (!app_attach_window(app, w, &attach)) {
         // Surface/context creation failed after the OS window came up; drop the OS window so it does not leak.
         if (app->window_backend.destroy_window) {
@@ -711,8 +713,7 @@ static void app_present_software(FlApp* app, FlAppWindow* win) {
 
     FlPixelReadback rb;
     if (host_read_pixels(app->host, win->surface, &rb)) {
-        const FlRgb24Frame frame
-            = { .pixels = rb.pixels, .width = rb.width, .height = rb.height, .stride = rb.stride };
+        const FlRgb24Frame frame = { .pixels = rb.pixels, .width = rb.width, .height = rb.height, .stride = rb.stride };
         app->window_backend.present_software(app->window_backend.user_data, win->os_window, &frame);
     }
 }

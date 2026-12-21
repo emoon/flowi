@@ -119,9 +119,7 @@ bool stub_vfs_can_open(FlString path) {
 
 static FlVfsOpenResult stub_vfs_open_handle(bool is_dir) {
     StubVfsHandle* h = stub_vfs_alloc(is_dir);
-    return (FlVfsOpenResult) { .handle = h,
-                               .is_directory = is_dir,
-                               .error = h ? stub_vfs_ok() : stub_vfs_not_found() };
+    return (FlVfsOpenResult) { .handle = h, .is_directory = is_dir, .error = h ? stub_vfs_ok() : stub_vfs_not_found() };
 }
 
 static FlVfsOpenResult stub_vfs_open_not_found(void) {
@@ -336,10 +334,6 @@ FlUiCtx* render_fixture_get(void) {
         return s_render.ctx;
     }
 
-    // scene_many_elements lays out more than Clay's default cap of 8192 elements. The cap has to be raised
-    // before ui_create, because Clay_MinMemorySize and Clay_Initialize read it to size the layout arena.
-    Clay_SetMaxElementCount(32768);
-
     s_render.arena = arena_new();
     s_render.backend = create_software_renderer(s_render.arena, nullptr, FontRenderMode_Grayscale);
     s_render.render = s_render.backend.render;
@@ -371,8 +365,7 @@ FlUiCtx* render_fixture_get(void) {
 }
 
 // Lays out n flat fixed-size children in one clipped vertical container, which loads layout, id string hashing
-// and bin_tiles. n may exceed Clay's default cap of 8192 elements because the fixture raises the cap with
-// Clay_SetMaxElementCount.
+// and bin_tiles.
 void scene_many_elements(FlUiCtx* ctx, int n) {
     const FlColor fill = ui_color(80, 120, 200, 255);
 

@@ -115,6 +115,10 @@ static Clay_Dimensions measure_text_function(Clay_StringSlice text, Clay_TextEle
 
 // Clay returns a safe default after invoking this, so a release build can carry the frame to completion.
 static void handle_clay_errors(Clay_ErrorData errorData) {
+    FlUiCtx* ctx = (FlUiCtx*)errorData.userData;
+    if (ctx) {
+        ctx->clay_error_count++;
+    }
     // Clay resets its own once-per-error latch in Clay_BeginLayout, so a persistent error reports every frame.
     static bool logged = false;
     if (!logged) {
@@ -125,12 +129,41 @@ static void handle_clay_errors(Clay_ErrorData errorData) {
     FL_ASSERT(false);
 }
 
+static bool clay_limit_in_range(u32 value, u32 min_val, u32 max_val, const char* name) {
+    if (value < min_val) {
+        log_error("ui: %s %u is below minimum %u", name, value, min_val);
+        return false;
+    }
+    if (value > max_val) {
+        log_error("ui: %s %u exceeds limit %u", name, value, max_val);
+        return false;
+    }
+    return true;
+}
+
+bool ui_shared_set_clay_limits(UiShared* shared, u32 max_elements, u32 max_text_cache_words) {
+    u32 resolved_elements = max_elements ? max_elements : UI_DEFAULT_CLAY_MAX_ELEMENTS;
+    if (!clay_limit_in_range(resolved_elements, UI_MIN_CLAY_ELEMENTS, UI_MAX_CLAY_ELEMENTS, "max_elements")) {
+        return false;
+    }
+    u32 resolved_words = max_text_cache_words ? max_text_cache_words : resolved_elements * 2u;
+    if (!clay_limit_in_range(resolved_words, UI_MIN_CLAY_TEXT_CACHE_WORDS, UI_MAX_CLAY_TEXT_CACHE_WORDS,
+                             "max_text_cache_words")) {
+        return false;
+    }
+    shared->clay_max_elements = resolved_elements;
+    shared->clay_max_text_cache_words = resolved_words;
+    return true;
+}
+
 // Bring up the app-level shared resource tier: one per app, handed to each window's ui_create. The
 // host-constructed backend's vtable is copied in.
 UiShared* ui_shared_create(FlArena* arena, FlRenderBackend* backend) {
     FL_VALIDATE_RET(backend != nullptr, nullptr);
     UiShared* shared = arena_alloc_zero(arena, UiShared);
     shared->renderer = *backend;
+    shared->clay_max_elements = UI_DEFAULT_CLAY_MAX_ELEMENTS;
+    shared->clay_max_text_cache_words = UI_DEFAULT_CLAY_MAX_ELEMENTS * 2u;
     // The backend-agnostic readiness registry: the single source of image readiness/dimensions, fed by each
     // backend's realization ack. It holds no pixels; the SW realized-pixel pool belongs to the SW backend.
     shared->image_registry = image_registry_new(arena);
@@ -174,6 +207,21 @@ void ui_shared_destroy(UiShared* shared) {
 
     localization_destroy(shared->localization);
     shared->localization = nullptr;
+}
+
+// Clears Clay's current context before configuring limits, then initializes this window's context as current.
+static void init_clay_context(FlUiCtx* ctx, FlArena* arena, u32 max_elements, u32 max_words) {
+    Clay_SetCurrentContext(nullptr);
+    Clay_SetMaxElementCount((i32)max_elements);
+    Clay_SetMaxMeasureTextCacheWordCount((i32)max_words);
+
+    u32 clay_mem_size = Clay_MinMemorySize();
+    Clay_Arena clay_arena
+        = Clay_CreateArenaWithCapacityAndMemory(clay_mem_size, arena_alloc_array(arena, u8, clay_mem_size));
+
+    ctx->clay_ctx = Clay_Initialize(clay_arena, (Clay_Dimensions) { ctx->layout_width, ctx->layout_height },
+                                    (Clay_ErrorHandler) { handle_clay_errors, ctx });
+    Clay_SetMeasureTextFunction(measure_text_function, ctx);
 }
 
 FlUiCtx* ui_create(FlArena* arena, UiShared* shared) {
@@ -220,16 +268,7 @@ FlUiCtx* ui_create(FlArena* arena, UiShared* shared) {
     // OS-focused until a focus-lost event says otherwise.
     ctx->input_state.window_focused = true;
 
-    // Each window owns its own Clay context; ui_make_current re-selects it (with g_ui_ctx) before each window
-    // emits its frame.
-    u32 clay_mem_size = Clay_MinMemorySize();
-    Clay_Arena clay_arena
-        = Clay_CreateArenaWithCapacityAndMemory(clay_mem_size, arena_alloc_array(arena, u8, clay_mem_size));
-
-    ctx->clay_ctx = Clay_Initialize(clay_arena, (Clay_Dimensions) { ctx->layout_width, ctx->layout_height },
-                                    (Clay_ErrorHandler) { handle_clay_errors, nullptr });
-
-    Clay_SetMeasureTextFunction(measure_text_function, ctx);
+    init_clay_context(ctx, arena, shared->clay_max_elements, shared->clay_max_text_cache_words);
 
     // g_ui_ctx and Clay's current context always name the same window; ui_make_current / ui_destroy swap and
     // clear them as a pair.

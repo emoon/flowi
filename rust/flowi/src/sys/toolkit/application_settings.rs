@@ -39,10 +39,20 @@ pub struct AppSettings {
     pub fullscreen: bool,
     /// Whether the user is blocked from resizing the window.
     pub fixed_size: bool,
+    /// Maximum layout elements per frame (2 to 524288; 0 uses 32768).
+    ///
+    /// Scroll-container and render-command capacities are twice this value. Out-of-range values make `fl_app_create`
+    /// fail and return null.
+    pub max_elements: u32,
+    /// Maximum measured words in the text-measurement cache (2 to 2097152; 0 uses twice the resolved
+    /// `AppSettings.max_elements`, 65536 by default).
+    ///
+    /// Out-of-range values make `fl_app_create` fail and return null.
+    pub max_text_cache_words: u32,
 }
 
 const _: () = {
-    assert!(core::mem::size_of::<AppSettings>() == 40, "AppSettings size drift");
+    assert!(core::mem::size_of::<AppSettings>() == 48, "AppSettings size drift");
     assert!(core::mem::align_of::<AppSettings>() == 8, "AppSettings align drift");
     assert!(core::mem::offset_of!(AppSettings, window_title) == 0, "AppSettings.window_title offset drift");
     assert!(core::mem::offset_of!(AppSettings, width) == 16, "AppSettings.width offset drift");
@@ -51,5 +61,7 @@ const _: () = {
     assert!(core::mem::offset_of!(AppSettings, renderer) == 28, "AppSettings.renderer offset drift");
     assert!(core::mem::offset_of!(AppSettings, fullscreen) == 32, "AppSettings.fullscreen offset drift");
     assert!(core::mem::offset_of!(AppSettings, fixed_size) == 33, "AppSettings.fixed_size offset drift");
+    assert!(core::mem::offset_of!(AppSettings, max_elements) == 36, "AppSettings.max_elements offset drift");
+    assert!(core::mem::offset_of!(AppSettings, max_text_cache_words) == 40, "AppSettings.max_text_cache_words offset drift");
 };
 

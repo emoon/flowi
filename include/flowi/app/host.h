@@ -24,6 +24,16 @@ typedef struct FlHostSettings {
     // Paths given to `fl_font_load` and `fl_image_load` are then looked up against it. Leave it false if you mount your
     // own data directory and load through `fl_font_load_mount`.
     bool mount_working_directory;
+    // Maximum layout elements per frame (2 to 524288; 0 uses 32768).
+    //
+    // Scroll-container and render-command capacities are twice this value. Out-of-range values make `fl_host_create`
+    // fail and return null.
+    uint32_t max_elements;
+    // Maximum measured words in the text-measurement cache (2 to 2097152; 0 uses twice the resolved
+    // `FlHostSettings.max_elements`, 65536 by default).
+    //
+    // Out-of-range values make `fl_host_create` fail and return null.
+    uint32_t max_text_cache_words;
 } FlHostSettings;
 
 // A flowi host that you drive yourself.
