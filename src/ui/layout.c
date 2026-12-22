@@ -110,6 +110,8 @@ void fl_floating_configure(FlFloatingConfig config) {
     decl.floating.pointerCaptureMode = (config.pointer_capture == FlFloatingPointerCapture_Passthrough)
                                            ? CLAY_POINTER_CAPTURE_MODE_PASSTHROUGH
                                            : CLAY_POINTER_CAPTURE_MODE_CAPTURE;
+    decl.floating.clipTo
+        = (config.clip_to == FlFloatingClipTo_AttachedParent) ? CLAY_CLIP_TO_ATTACHED_PARENT : CLAY_CLIP_TO_NONE;
 
     decl.floating.zIndex = config.z_index;
     decl.floating.offset.x = config.offset.x * scale_x;

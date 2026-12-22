@@ -34,6 +34,21 @@ const _: () = {
     assert!(core::mem::align_of::<FloatingPointerCapture>() == 4, "FloatingPointerCapture align drift");
 };
 
+/// Whether a floating element is clipped to the clip rectangle of the element it is attached to.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum FloatingClipTo {
+    /// The element is not clipped to its attached parent (default).
+    None = 0,
+    /// The element is clipped to the clip rectangle of the element it is attached to.
+    AttachedParent = 1,
+}
+
+const _: () = {
+    assert!(core::mem::size_of::<FloatingClipTo>() == 4, "FloatingClipTo size drift");
+    assert!(core::mem::align_of::<FloatingClipTo>() == 4, "FloatingClipTo align drift");
+};
+
 /// A point on the edge or in the middle of a rectangle.
 ///
 /// It is used for the point on a floating element and for the point on its parent that the two are joined at.
@@ -79,10 +94,13 @@ pub struct FloatingConfig {
     pub parent_id: u32,
     /// The size of the element (fits the content by default).
     pub sizing: crate::sys::LayoutSizing,
+    /// Whether the element is clipped to the clip rectangle of the element it is attached to
+    /// (`FloatingClipTo::None` by default).
+    pub clip_to: crate::sys::FloatingClipTo,
 }
 
 const _: () = {
-    assert!(core::mem::size_of::<FloatingConfig>() == 56, "FloatingConfig size drift");
+    assert!(core::mem::size_of::<FloatingConfig>() == 60, "FloatingConfig size drift");
     assert!(core::mem::align_of::<FloatingConfig>() == 4, "FloatingConfig align drift");
     assert!(core::mem::offset_of!(FloatingConfig, attach_to) == 0, "FloatingConfig.attach_to offset drift");
     assert!(core::mem::offset_of!(FloatingConfig, pointer_capture) == 4, "FloatingConfig.pointer_capture offset drift");
@@ -92,5 +110,6 @@ const _: () = {
     assert!(core::mem::offset_of!(FloatingConfig, parent_attach) == 24, "FloatingConfig.parent_attach offset drift");
     assert!(core::mem::offset_of!(FloatingConfig, parent_id) == 28, "FloatingConfig.parent_id offset drift");
     assert!(core::mem::offset_of!(FloatingConfig, sizing) == 32, "FloatingConfig.sizing offset drift");
+    assert!(core::mem::offset_of!(FloatingConfig, clip_to) == 56, "FloatingConfig.clip_to offset drift");
 };
 

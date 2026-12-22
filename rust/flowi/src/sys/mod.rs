@@ -173,9 +173,9 @@ pub use toolkit::cursor::*;
 pub use toolkit::element_id::ElementId;
 /// The by-value per-element interaction-and-geometry record; the rect is in physical pixels.
 pub use toolkit::element_state::ElementState;
-/// The `FloatingConfig` struct and its three enums.
+/// The `FloatingConfig` struct and its enums.
 pub use toolkit::floating::{
-    FloatingAttachPoint, FloatingAttachTo, FloatingConfig, FloatingPointerCapture,
+    FloatingAttachPoint, FloatingAttachTo, FloatingClipTo, FloatingConfig, FloatingPointerCapture,
 };
 pub use toolkit::font::*;
 /// The opaque font handle (0 = invalid / "active font").

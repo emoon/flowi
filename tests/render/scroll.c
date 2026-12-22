@@ -862,3 +862,296 @@ UTEST(render, scroll_nav_rail_exit_and_visible_reentry) {
     ctx->focused_id = 0;
     ctx->last_focused_id = 0;
 }
+
+typedef struct FloatFrameInput {
+    f32 mx;
+    f32 my;
+    bool pressed;
+    bool released;
+    f32 wheel_y;
+    FlFloatingPointerCapture capture;
+    FlFloatingClipTo clip_to;
+} FloatFrameInput;
+
+static void apply_float_frame_input(FlUiCtx* ctx, FloatFrameInput in) {
+    ctx->delta_time = 1.0f / 60.0f;
+    ctx->input_state.mouse.x = in.mx;
+    ctx->input_state.mouse.y = in.my;
+    ctx->input_state.mouse.wheel_x_cached = 0.0f;
+    ctx->input_state.mouse.wheel_y_cached = in.wheel_y;
+    ctx->mouse_pressed_this_frame = in.pressed;
+    ctx->mouse_released_this_frame = in.released;
+    ctx->mouse_buttons_pressed_this_frame[FlMouseButton_Left] = in.pressed;
+    ctx->mouse_buttons_released_this_frame[FlMouseButton_Left] = in.released;
+    ctx->input_state.mouse.buttons[FlMouseButton_Left] = in.pressed;
+}
+
+static void clear_float_frame_input(FlUiCtx* ctx) {
+    ctx->hot_id = 0;
+    ctx->active_id = 0;
+    ctx->input_state.mouse.wheel_y_cached = 0.0f;
+    ctx->mouse_pressed_this_frame = false;
+    ctx->mouse_released_this_frame = false;
+    ctx->mouse_buttons_pressed_this_frame[FlMouseButton_Left] = false;
+    ctx->mouse_buttons_released_this_frame[FlMouseButton_Left] = false;
+    ctx->input_state.mouse.buttons[FlMouseButton_Left] = false;
+}
+
+typedef struct OcclusionFrameResult {
+    bool bg_clicked;
+    bool drawer_clicked;
+} OcclusionFrameResult;
+
+static OcclusionFrameResult run_float_occlusion_frame(FlUiCtx* ctx, FloatFrameInput in) {
+    OcclusionFrameResult res = { 0 };
+    apply_float_frame_input(ctx, in);
+
+    ui_update_begin(ctx);
+    ui_layout_area(.sizing = { sizing_fixed(320), sizing_fixed(240) }) {
+        fl_scroll_area_id(FL_ID("occ_bg_scroll"), .sizing = { sizing_fixed(320), sizing_fixed(240) },
+                          .direction = FlLayoutDirection_TopToBottom) {
+            res.bg_clicked = ui_button(FL_S("occ_bg_btn")).clicked;
+            ui_layout_area(.sizing = { sizing_fixed(200), sizing_fixed(600) }) {}
+        }
+        fl_floating_area_id(FL_ID("occ_drawer"), .attach_to = FlFloatingAttachTo_Parent,
+                            .parent_attach = FlFloatingAttachPoint_RightTop,
+                            .element_attach = FlFloatingAttachPoint_RightTop, .pointer_capture = in.capture,
+                            .z_index = 500, .sizing = { sizing_fixed(180), sizing_fixed(240) }) {
+            ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }, .direction = FlLayoutDirection_TopToBottom,
+                           .padding = padding_all(12), .color = ui_color(30, 35, 45, 255)) {
+                ui_layout_area(.sizing = { sizing_grow(), sizing_fixed(60) }) {}
+                res.drawer_clicked = ui_button(FL_S("occ_drawer_btn")).clicked;
+                fl_scroll_area_id(FL_ID("occ_drawer_scroll"), .sizing = { sizing_grow(), sizing_fixed(100) },
+                                  .direction = FlLayoutDirection_TopToBottom) {
+                    ui_layout_area(.sizing = { sizing_fixed(120), sizing_fixed(400) }) {}
+                }
+            }
+        }
+    }
+    ui_update_end(ctx, 1.0f / 60.0f);
+    return res;
+}
+
+static f32 scroll_offset_of(FlUiCtx* ctx, FlLayoutId id) {
+    ScrollAreaState* area = hashmap_get(&ctx->shared->scroll_states, ui_layout_id_to_clay_id(id));
+    return area != nullptr ? area->scroll_offset.y : 0.0f;
+}
+
+UTEST(render, capturing_float_occludes_clicks_and_wheel) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    render_set_layout(ctx, 320.0f, 240.0f);
+    render_use_default_font(ctx, 1);
+
+    reset_scroll_state(ctx, FL_ID("occ_bg_scroll"));
+    reset_scroll_state(ctx, FL_ID("occ_drawer_scroll"));
+    clear_float_frame_input(ctx);
+
+    const FlFloatingPointerCapture cap = FlFloatingPointerCapture_Capture;
+    const FlFloatingPointerCapture pass = FlFloatingPointerCapture_Passthrough;
+    run_float_occlusion_frame(ctx, (FloatFrameInput) { .capture = cap });
+    run_float_occlusion_frame(ctx, (FloatFrameInput) { .capture = cap });
+
+    run_float_occlusion_frame(ctx, (FloatFrameInput) { .mx = 160.0f, .my = 20.0f, .capture = cap });
+    run_float_occlusion_frame(ctx, (FloatFrameInput) { .mx = 160.0f, .my = 20.0f, .pressed = true, .capture = cap });
+    OcclusionFrameResult click_pad = run_float_occlusion_frame(
+        ctx, (FloatFrameInput) { .mx = 160.0f, .my = 20.0f, .released = true, .wheel_y = -2.0f, .capture = cap });
+    ASSERT_FALSE_MSG(click_pad.bg_clicked, "blank drawer padding must occlude background button clicks");
+    ASSERT_LT_MSG(scroll_offset_of(ctx, FL_ID("occ_bg_scroll")), 0.5f,
+                  "blank drawer padding must occlude background scroll wheel");
+    ASSERT_LT_MSG(scroll_offset_of(ctx, FL_ID("occ_drawer_scroll")), 0.5f,
+                  "drawer padding outside drawer scroll area must not scroll it");
+
+    run_float_occlusion_frame(ctx, (FloatFrameInput) { .mx = 220.0f, .my = 160.0f, .wheel_y = -2.0f, .capture = cap });
+    ASSERT_GT_MSG(scroll_offset_of(ctx, FL_ID("occ_drawer_scroll")), 0.0f,
+                  "scroll area inside capturing drawer must receive wheel");
+    ASSERT_LT_MSG(scroll_offset_of(ctx, FL_ID("occ_bg_scroll")), 0.5f,
+                  "background scroll area under drawer scroll area must stay occluded");
+
+    const f32 drawer_btn_y = ui_get_element_state(ID("occ_drawer_btn")).pos.y + 4.0f;
+    run_float_occlusion_frame(ctx, (FloatFrameInput) { .mx = 200.0f, .my = drawer_btn_y, .capture = cap });
+    run_float_occlusion_frame(ctx,
+                              (FloatFrameInput) { .mx = 200.0f, .my = drawer_btn_y, .pressed = true, .capture = cap });
+    OcclusionFrameResult click_drawer = run_float_occlusion_frame(
+        ctx, (FloatFrameInput) { .mx = 200.0f, .my = drawer_btn_y, .released = true, .capture = cap });
+    ASSERT_TRUE_MSG(click_drawer.drawer_clicked, "button inside capturing drawer must receive click");
+    ASSERT_FALSE_MSG(click_drawer.bg_clicked, "button under capturing drawer must not receive click");
+
+    run_float_occlusion_frame(ctx, (FloatFrameInput) { .mx = 160.0f, .my = 20.0f, .capture = pass });
+    run_float_occlusion_frame(ctx, (FloatFrameInput) { .mx = 160.0f, .my = 20.0f, .wheel_y = -2.0f, .capture = pass });
+    ASSERT_GT_MSG(scroll_offset_of(ctx, FL_ID("occ_bg_scroll")), 0.0f,
+                  "passthrough float must allow wheel to reach background scroll area");
+
+    clear_float_frame_input(ctx);
+}
+
+static void run_nested_float_z_frame(FlUiCtx* ctx, FlTextInputState* ti_state) {
+    ctx->delta_time = 0.05f;
+    ui_update_begin(ctx);
+    ui_layout_area(.sizing = { sizing_fixed(320), sizing_fixed(240) }) {
+        fl_floating_area_id(FL_ID("nz_drawer"), .attach_to = FlFloatingAttachTo_Parent,
+                            .parent_attach = FlFloatingAttachPoint_RightTop,
+                            .element_attach = FlFloatingAttachPoint_RightTop, .z_index = 500,
+                            .sizing = { sizing_fixed(220), sizing_fixed(200) }) {
+            ui_layout_area_id(FL_ID("nz_drawer_bg"), .sizing = { sizing_grow(), sizing_grow() },
+                              .direction = FlLayoutDirection_TopToBottom, .color = ui_color(20, 40, 80, 255)) {
+                ui_text_input(FL_S("nz_input"), ti_state, (FlTextInputConfig) { 0 });
+                fl_scroll_area_id(FL_ID("nz_scroll"), .sizing = { sizing_fixed(200), sizing_fixed(120) },
+                                  .direction = FlLayoutDirection_TopToBottom, .show_scrollbar = true,
+                                  .scrollbar_mode = FlScrollbarDisplayMode_Always) {
+                    ui_layout_area(.sizing = { sizing_fixed(160), sizing_fixed(400) }) {}
+                }
+            }
+        }
+    }
+    ui_update_end(ctx, 0.05f);
+}
+
+typedef struct NestedFloatCmds {
+    i32 bg_idx;
+    i32 sb_idx;
+    i32 caret_idx;
+    i32 bg_z;
+    i32 sb_z;
+    i32 caret_z;
+    UiRenderCommand sb_cmd;
+} NestedFloatCmds;
+
+static void record_nested_float_cmd(NestedFloatCmds* found, i32 idx, const UiRenderCommand* cmd, u32 bg_id, u32 sb_id) {
+    const bool is_rect = cmd->type == UiRenderCmd_Rectangle;
+    if (cmd->id == bg_id && is_rect) {
+        found->bg_idx = idx;
+        found->bg_z = cmd->z_index;
+    } else if (cmd->id == sb_id && found->sb_idx < 0) {
+        found->sb_idx = idx;
+        found->sb_z = cmd->z_index;
+        found->sb_cmd = *cmd;
+    } else if ((cmd->id & 0xFFFF0000u) == 0xFFFF0000u && is_rect) {
+        found->caret_idx = idx;
+        found->caret_z = cmd->z_index;
+    }
+}
+
+static NestedFloatCmds find_nested_float_cmds(u32 bg_id, u32 sb_id) {
+    NestedFloatCmds found = { .bg_idx = -1, .sb_idx = -1, .caret_idx = -1, .bg_z = -1, .sb_z = -1, .caret_z = -1 };
+    const i32 count = ui_get_render_command_count();
+    for_count(i, count) {
+        UiRenderCommand cmd = { 0 };
+        if (ui_get_render_command(i, &cmd)) {
+            record_nested_float_cmd(&found, i, &cmd, bg_id, sb_id);
+        }
+    }
+    return found;
+}
+
+static bool column_differs_from_color(const FlPixelReadback* buf, const UiRenderCommand* cmd, FlColor bg) {
+    const int probe_x = (int)(cmd->x + cmd->width * 0.5f);
+    const int probe_y0 = (int)cmd->y;
+    const int probe_h = (int)cmd->height;
+    for_count(y, probe_h) {
+        if (!px_near(buf, probe_x, probe_y0 + (int)y, bg, 4)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+UTEST(render, nested_floats_inherit_parent_z_index) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    render_set_layout(ctx, 320.0f, 240.0f);
+    render_use_default_font(ctx, 1);
+
+    FlTextInputState* ti_state = ui_text_input_create(64);
+    ASSERT_TRUE_MSG(ti_state != nullptr, "text input creation failed");
+    ui_text_input_set_text(ti_state, FL_S("abc"));
+    const u32 bg_id = ui_layout_id_to_clay_id(FL_ID("nz_drawer_bg"));
+    char sb_name_buf[32];
+    snprintf(sb_name_buf, sizeof(sb_name_buf), "_sb_%u", ui_layout_id_to_clay_id(FL_ID("nz_scroll")));
+    const u32 sb_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = string_from_cstr(sb_name_buf) });
+
+    reset_scroll_state(ctx, FL_ID("nz_scroll"));
+    ctx->focused_id = ui_layout_id_to_clay_id(FL_ID("nz_input"));
+    run_nested_float_z_frame(ctx, ti_state);
+    ti_state->cursor_blink_t = 0.0f;
+    run_nested_float_z_frame(ctx, ti_state);
+
+    NestedFloatCmds cmds = find_nested_float_cmds(bg_id, sb_id);
+    ASSERT_EQ_MSG(cmds.bg_z, 500, "drawer background renders at z=500");
+    ASSERT_TRUE_MSG(cmds.sb_idx > cmds.bg_idx && cmds.sb_z >= 500,
+                    "scrollbar overlay must render above drawer background");
+    ASSERT_TRUE_MSG(cmds.caret_idx > cmds.bg_idx && cmds.caret_z == 510,
+                    "text input caret must inherit parent z (500 + 10 = 510)");
+
+    FlPixelReadback buf;
+    ASSERT_TRUE_MSG(render_seam_read_pixels(&ctx->shared->renderer, ctx->surface, &buf), "read_pixels failed");
+    ASSERT_TRUE_MSG(column_differs_from_color(&buf, &cmds.sb_cmd, ui_color(20, 40, 80, 255)),
+                    "scrollbar thumb must be visible over the drawer background");
+
+    ctx->focused_id = 0;
+    ui_text_input_destroy(ti_state);
+}
+
+static bool run_clipped_float_frame(FlUiCtx* ctx, FloatFrameInput in) {
+    bool left_clicked = false;
+    apply_float_frame_input(ctx, in);
+
+    ui_update_begin(ctx);
+    ui_layout_area(.sizing = { sizing_fixed(220), sizing_fixed(200) }, .direction = FlLayoutDirection_LeftToRight) {
+        fl_scroll_area_id(FL_ID("clip_left_scroll"), .sizing = { sizing_fixed(100), sizing_fixed(200) },
+                          .direction = FlLayoutDirection_TopToBottom) {
+            left_clicked = ui_button(FL_S("clip_left_btn")).clicked;
+            ui_layout_area(.sizing = { sizing_fixed(100), sizing_fixed(400) }, .color = ui_color(20, 180, 40, 255)) {}
+        }
+        ui_layout_area(.sizing = { sizing_fixed(120), sizing_fixed(200) },
+                       .clip = { .horizontal = true, .vertical = true, .manual_scroll = true },
+                       .color = ui_color(40, 40, 180, 255)) {
+            fl_floating_area_id(FL_ID("clip_drawer"), .attach_to = FlFloatingAttachTo_Parent,
+                                .parent_attach = FlFloatingAttachPoint_RightTop,
+                                .element_attach = FlFloatingAttachPoint_RightTop,
+                                .pointer_capture = FlFloatingPointerCapture_Capture, .z_index = 500,
+                                .clip_to = in.clip_to, .sizing = { sizing_fixed(180), sizing_fixed(200) }) {
+                ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }, .color = ui_color(200, 30, 30, 255)) {}
+            }
+        }
+    }
+    ui_update_end(ctx, 1.0f / 60.0f);
+    return left_clicked;
+}
+
+UTEST(render, floating_clip_to_attached_parent_clips_paint_and_hit) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    render_set_layout(ctx, 220.0f, 200.0f);
+    render_use_default_font(ctx, 1);
+
+    const FlColor neighbor_green = ui_color(20, 180, 40, 255);
+    const FlColor drawer_red = ui_color(200, 30, 30, 255);
+    const FlFloatingClipTo clip = FlFloatingClipTo_AttachedParent;
+
+    reset_scroll_state(ctx, FL_ID("clip_left_scroll"));
+    clear_float_frame_input(ctx);
+
+    run_clipped_float_frame(ctx, (FloatFrameInput) { .clip_to = clip });
+    run_clipped_float_frame(ctx, (FloatFrameInput) { .clip_to = clip });
+
+    FlPixelReadback buf;
+    ASSERT_TRUE_MSG(render_seam_read_pixels(&ctx->shared->renderer, ctx->surface, &buf), "read_pixels failed");
+    ASSERT_TRUE_MSG(px_near(&buf, 60, 100, neighbor_green, 2),
+                    "clipped drawer overhang must not paint over left neighbor tile");
+    ASSERT_TRUE_MSG(px_near(&buf, 160, 100, drawer_red, 2),
+                    "drawer must still paint inside its attached parent clip rect");
+
+    const f32 left_btn_y = ui_get_element_state(ID("clip_left_btn")).pos.y + 4.0f;
+    run_clipped_float_frame(ctx, (FloatFrameInput) { .mx = 60.0f, .my = left_btn_y, .clip_to = clip });
+    run_clipped_float_frame(ctx, (FloatFrameInput) { .mx = 60.0f, .my = left_btn_y, .pressed = true, .clip_to = clip });
+    bool left_clicked = run_clipped_float_frame(
+        ctx, (FloatFrameInput) { .mx = 60.0f, .my = left_btn_y, .released = true, .clip_to = clip });
+    ASSERT_TRUE_MSG(left_clicked, "clipped-away drawer overhang must not block clicks on left neighbor");
+
+    run_clipped_float_frame(ctx, (FloatFrameInput) { .mx = 60.0f, .my = 100.0f, .wheel_y = -2.0f, .clip_to = clip });
+    ASSERT_GT_MSG(scroll_offset_of(ctx, FL_ID("clip_left_scroll")), 0.0f,
+                  "clipped-away drawer overhang must not occlude wheel on left neighbor");
+
+    clear_float_frame_input(ctx);
+}

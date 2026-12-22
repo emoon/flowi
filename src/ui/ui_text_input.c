@@ -319,6 +319,7 @@ static void render_cursor(const TextField* f, const FieldBox* box, u32 clay_id) 
             .parentId = clay_id,
             .attachPoints = { .element = CLAY_ATTACH_POINT_LEFT_TOP, .parent = CLAY_ATTACH_POINT_LEFT_TOP },
             .offset = { .x = box->padding_h * scale_x + cursor_offset(f) - state->scroll_offset_x, .y = cursor_top },
+            .pointerCaptureMode = CLAY_POINTER_CAPTURE_MODE_PASSTHROUGH,
             .zIndex = 10 },
     };
 

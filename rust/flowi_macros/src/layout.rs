@@ -181,6 +181,7 @@ impl Container {
             "pointer_capture",
             "element_attach",
             "parent_attach",
+            "clip_to",
         ])?;
 
         let width = f.bare_or("width", default_fit);
@@ -199,6 +200,7 @@ impl Container {
         let parent_attach = f.paren_or("parent_attach", || {
             quote! { ::flowi::FloatingAttachPoint::LeftTop }
         });
+        let clip_to = f.paren_or("clip_to", || quote! { ::flowi::FloatingClipTo::None });
 
         Ok(quote! {
             ::flowi::FloatingConfig {
@@ -210,6 +212,7 @@ impl Container {
                 parent_attach: #parent_attach,
                 parent_id: 0u32,
                 sizing: ::flowi::LayoutSizing { width: #width, height: #height },
+                clip_to: #clip_to,
             }
         })
     }

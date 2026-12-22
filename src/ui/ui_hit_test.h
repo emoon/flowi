@@ -11,3 +11,5 @@ void ui_hit_test_frame(FlUiCtx* self, Clay_RenderCommandArray commands, float dt
 
 // True when the point lies in the item's rect cut by the clip chain it was last emitted under.
 bool ui_item_hit_contains(const ItemState* item, Vec2 point);
+
+bool ui_hit_test_occluded(const FlUiCtx* ctx, i32 hit_layer, Vec2 point);

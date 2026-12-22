@@ -525,9 +525,11 @@ FlVec2 dock_workspace_panel_size(const FlDockWorkspace* ws, FlDockPanelId id) {
     if (!data.found) {
         return (FlVec2) { 0.0f, 0.0f };
     }
-    f32 scale = dock_ui_scale();
+    f32 scale_y = dock_ui_scale();
+    f32 aspect = g_ui_ctx->pixel_aspect > 0.0f ? g_ui_ctx->pixel_aspect : 1.0f;
+    f32 scale_x = scale_y * aspect;
     // Clay boxes are physical px; every public geometry read-back is logical (authoring) px.
-    FlVec2 size = { data.boundingBox.width / scale, data.boundingBox.height / scale };
+    FlVec2 size = { data.boundingBox.width / scale_x, data.boundingBox.height / scale_y };
     // An emitting panel whose tile is starved past the content floor also reports {0,0}.
     if (size.x < FL_DOCK_MIN_CONTENT_WIDTH || size.y < FL_DOCK_MIN_CONTENT_HEIGHT) {
         return (FlVec2) { 0.0f, 0.0f };
@@ -602,6 +604,7 @@ bool dock_panel_scope_begin(FlDockPanelId id, FlString title) {
     fl_floating_configure((FlFloatingConfig) {
         .attach_to = FlFloatingAttachTo_Element,
         .parent_id = parent,
+        .pointer_capture = FlFloatingPointerCapture_Passthrough,
         .z_index = UI_Z_DOCK_CONTENT,
         .sizing = { sizing_grow(), sizing_grow() },
     });

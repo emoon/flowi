@@ -33,7 +33,8 @@ bool wheel_scope_hovered(const FlUiCtx* ctx, u32 element_id) {
         return false;
     }
 
-    return ui_item_hit_contains(item, (Vec2) { ctx->input_state.mouse.x, ctx->input_state.mouse.y });
+    const Vec2 mouse = { ctx->input_state.mouse.x, ctx->input_state.mouse.y };
+    return ui_item_hit_contains(item, mouse) && !ui_hit_test_occluded(ctx, item->hit_layer, mouse);
 }
 
 static bool wheel_scope_is_ancestor(const FlUiCtx* ctx, u32 ancestor_id, u32 element_id) {

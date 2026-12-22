@@ -230,6 +230,7 @@ FlUiCtx* ui_create(FlArena* arena, UiShared* shared) {
     ctx->persistant = arena;
     ctx->render_frame_allocator = arena_new();
     ctx->render_frame_allocator_state = arena_new();
+    ctx->capture_arena = arena_new();
 #ifdef FLOWI_UI_INSPECTOR
     ctx->render_command_arena = arena_new();
 #endif
@@ -292,6 +293,9 @@ static void destroy_arena_and_clear(FlArena** arena) {
 static void destroy_frame_arenas(FlUiCtx* ctx) {
     destroy_arena_and_clear(&ctx->render_frame_allocator);
     destroy_arena_and_clear(&ctx->render_frame_allocator_state);
+    destroy_arena_and_clear(&ctx->capture_arena);
+    ctx->capture_layers = nullptr;
+    ctx->capture_layer_count = 0;
     destroy_arena_and_clear(&ctx->vk_arena);
 
 #ifdef FLOWI_UI_INSPECTOR

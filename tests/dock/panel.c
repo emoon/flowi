@@ -292,3 +292,29 @@ UTEST(dock_workspace, tab_header_selection_changes_emitting_panel) {
     ASSERT_FALSE_MSG(dock_workspace_panel_should_emit(st.ws, 100), "panel 100 must stop emitting once 101 is selected");
     ASSERT_EQ_MSG((int)st.ws->tree->root->leaf.selected, 1, "leaf selected index must be 1");
 }
+
+typedef struct DockAspectState {
+    DockFixture fx;
+    FlVec2 reported;
+} DockAspectState;
+
+static void dock_aspect_frame(void* user_data) {
+    DockAspectState* st = (DockAspectState*)user_data;
+    ui_set_scale_ex(1.0f, 1.0f, 1.25f);
+    FlDockWorkspace* ws = dock_fixture_emit(&st->fx, dock_leaf(600));
+    dock_panel(600, FL_S("Aspect")) {}
+    st->reported = fl_dock_panel_size(600);
+    dock_workspace_end(ws);
+}
+
+UTEST(dock_workspace, panel_size_accounts_for_pixel_aspect) {
+    DOCK_APP(app, "dockaspect", 800, 400);
+
+    DockAspectState st = { 0 };
+    DOCK_RUN_FRAMES(app, st, st.fx, dock_aspect_frame, 2);
+
+    ASSERT_NEAR_MSG(st.reported.x, 640.0f, 1.0f, "panel width divides by ui_scale * pixel_aspect");
+    ASSERT_GT_MSG(st.reported.y, 300.0f, "panel height divides by vertical ui_scale only");
+
+    ui_set_scale_ex(1.0f, 1.0f, 1.0f);
+}

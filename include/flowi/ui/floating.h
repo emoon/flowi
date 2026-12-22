@@ -30,6 +30,14 @@ typedef enum FlFloatingPointerCapture {
     FlFloatingPointerCapture_Passthrough = 1,
 } FlFloatingPointerCapture;
 
+// Whether a floating element is clipped to the clip rectangle of the element it is attached to.
+typedef enum FlFloatingClipTo {
+    // The element is not clipped to its attached parent (default).
+    FlFloatingClipTo_None = 0,
+    // The element is clipped to the clip rectangle of the element it is attached to.
+    FlFloatingClipTo_AttachedParent = 1,
+} FlFloatingClipTo;
+
 // A point on the edge or in the middle of a rectangle.
 //
 // It is used for the point on a floating element and for the point on its parent that the two are joined at.
@@ -66,6 +74,9 @@ typedef struct FlFloatingConfig {
     uint32_t parent_id;
     // The size of the element (fits the content by default).
     FlLayoutSizing sizing;
+    // Whether the element is clipped to the clip rectangle of the element it is attached to
+    // (`FlFloatingClipTo_None` by default).
+    FlFloatingClipTo clip_to;
 } FlFloatingConfig;
 
 

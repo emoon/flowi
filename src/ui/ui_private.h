@@ -187,6 +187,7 @@ typedef struct ItemState {
     // min > max).
     Vec2 hit_min;
     Vec2 hit_max;
+    i32 hit_layer;
 
     // Internal interaction state
     bool was_focused;         // Had focus last frame (for detecting transitions)
@@ -410,6 +411,14 @@ typedef struct UiShared {
 #endif
 } UiShared;
 
+typedef struct HitCaptureLayer {
+    i32 root_index;
+    float min_x;
+    float min_y;
+    float max_x;
+    float max_y;
+} HitCaptureLayer;
+
 typedef struct FlUiCtx {
     FlArena* persistant;
     FlArena* render_frame_allocator;
@@ -587,8 +596,12 @@ typedef struct FlUiCtx {
     bool physical_keyboard_available;                // True if physical keyboard detected (default: true)
     struct VirtualKeyboard* active_virtual_keyboard; // Non-null when virtual keyboard is active
     FlTextInputState* vk_target_text_input;          // Text input being edited by virtual keyboard
-    FlArena* vk_arena; // Dedicated arena for the active keyboard; rewound each focus-gain so the
-                       // keyboard + its title/allowed_chars/text copies never leak the persistent arena
+    struct FlArena* vk_arena; // Dedicated arena for the active keyboard; rewound each focus-gain so the
+                              // keyboard + its title/allowed_chars/text copies never leak the persistent arena
+
+    FlArena* capture_arena;
+    HitCaptureLayer* capture_layers;
+    u32 capture_layer_count;
 
     FlListUniformContext* list_uniform_ctx; // created in ui_create
 

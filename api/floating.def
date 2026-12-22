@@ -18,6 +18,14 @@ enum FloatingPointerCapture {
     Passthrough = 1,
 }
 
+/// Whether a floating element is clipped to the clip rectangle of the element it is attached to.
+enum FloatingClipTo {
+    /// The element is not clipped to its attached parent (default).
+    None = 0,
+    /// The element is clipped to the clip rectangle of the element it is attached to.
+    AttachedParent = 1,
+}
+
 /// A point on the edge or in the middle of a rectangle.
 ///
 /// It is used for the point on a floating element and for the point on its parent that the two are joined at.
@@ -55,4 +63,7 @@ struct FloatingConfig {
     parent_id: u32,
     /// The size of the element (fits the content by default).
     sizing: LayoutSizing,
+    /// Whether the element is clipped to the clip rectangle of the element it is attached to
+    /// (`FloatingClipTo::None` by default).
+    clip_to: FloatingClipTo,
 }

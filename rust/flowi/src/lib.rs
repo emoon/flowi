@@ -153,7 +153,8 @@ pub use crate::sys::{BorderWidth, Radius, Spacing, WidgetHeight};
 /// to hand to [`Floating::configure`] / [`Scroll::area_begin`]. The [`floating!`] / [`scroll!`] macros
 /// build these, and the structs are public for direct construction.
 pub use crate::sys::{
-    FloatingAttachPoint, FloatingAttachTo, FloatingConfig, FloatingPointerCapture, ScrollAreaConfig,
+    FloatingAttachPoint, FloatingAttachTo, FloatingClipTo, FloatingConfig, FloatingPointerCapture,
+    ScrollAreaConfig,
 };
 
 /// The visible index window [`List::begin`] returns. The other List value types ([`ListConfig`], which
@@ -637,6 +638,7 @@ mod public_surface_guard {
         crate::FlError = crate::sys::FlError,
         crate::FloatingAttachPoint = crate::sys::FloatingAttachPoint,
         crate::FloatingAttachTo = crate::sys::FloatingAttachTo,
+        crate::FloatingClipTo = crate::sys::FloatingClipTo,
         crate::FloatingConfig = crate::sys::FloatingConfig,
         crate::FloatingPointerCapture = crate::sys::FloatingPointerCapture,
         crate::FontId = crate::sys::FontId,

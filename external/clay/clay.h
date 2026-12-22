@@ -1054,6 +1054,13 @@ CLAY_DLL_EXPORT void Clay_OnHover(void (*onHoverFunction)(Clay_ElementId element
 // This ID can be calculated either with CLAY_ID() for string literal IDs, or Clay_GetElementId for dynamic strings.
 CLAY_DLL_EXPORT bool Clay_PointerOver(Clay_ElementId elementId);
 // Returns the array of element IDs that the pointer is currently over.
+typedef struct Clay_PointerCaptureLayer {
+    int32_t rootIndex;
+    Clay_BoundingBox bounds;
+} Clay_PointerCaptureLayer;
+
+CLAY_DLL_EXPORT int32_t Clay_GetElementTreeRootIndex(uint32_t elementId);
+CLAY_DLL_EXPORT int32_t Clay_CollectPointerCaptureLayers(Clay_PointerCaptureLayer *outLayers, int32_t capacity);
 CLAY_DLL_EXPORT Clay_ElementIdArray Clay_GetPointerOverIds(void);
 // Returns data representing the state of the scrolling element with the provided ID.
 // The returned Clay_ScrollContainerData contains a `found` bool that will be true if a scroll element was found with the provided ID.
@@ -1425,6 +1432,8 @@ struct Clay_Context {
     Clay__int32_tArray layoutElementChildrenBuffer;
     Clay__int32_tArray reusableElementIndexBuffer;
     Clay__int32_tArray layoutElementClipElementIds;
+    Clay__int32_tArray layoutElementZIndices;
+    Clay__int32_tArray layoutElementTreeRootIndices;
     // Misc Data Structures
     Clay__StringArray layoutElementIdStrings;
     Clay__WrappedTextLineArray wrappedTextLines;
@@ -2161,10 +2170,16 @@ void Clay__OpenElement(void) {
     openLayoutElement->id = elementId.id;
     Clay__AddHashMapItem(elementId, openLayoutElement);
     Clay__StringArray_Add(&context->layoutElementIdStrings, elementId.stringId);
+    int32_t currentElementIndex = context->layoutElements.length - 1;
+    int32_t parentZIndex = 0;
+    if (context->openLayoutElementStack.length >= 2) {
+        parentZIndex = Clay__int32_tArray_GetValue(&context->layoutElementZIndices, Clay__int32_tArray_GetValue(&context->openLayoutElementStack, context->openLayoutElementStack.length - 2));
+    }
+    Clay__int32_tArray_Set(&context->layoutElementZIndices, currentElementIndex, parentZIndex);
     if (context->openClipElementStack.length > 0) {
-        Clay__int32_tArray_Set(&context->layoutElementClipElementIds, context->layoutElements.length - 1, Clay__int32_tArray_GetValue(&context->openClipElementStack, (int)context->openClipElementStack.length - 1));
+        Clay__int32_tArray_Set(&context->layoutElementClipElementIds, currentElementIndex, Clay__int32_tArray_GetValue(&context->openClipElementStack, (int)context->openClipElementStack.length - 1));
     } else {
-        Clay__int32_tArray_Set(&context->layoutElementClipElementIds, context->layoutElements.length - 1, 0);
+        Clay__int32_tArray_Set(&context->layoutElementClipElementIds, currentElementIndex, 0);
     }
 }
 
@@ -2180,10 +2195,16 @@ void Clay__OpenElementWithId(Clay_ElementId elementId) {
     Clay__int32_tArray_Add(&context->openLayoutElementStack, context->layoutElements.length - 1);
     Clay__AddHashMapItem(elementId, openLayoutElement);
     Clay__StringArray_Add(&context->layoutElementIdStrings, elementId.stringId);
+    int32_t currentElementIndex = context->layoutElements.length - 1;
+    int32_t parentZIndex = 0;
+    if (context->openLayoutElementStack.length >= 2) {
+        parentZIndex = Clay__int32_tArray_GetValue(&context->layoutElementZIndices, Clay__int32_tArray_GetValue(&context->openLayoutElementStack, context->openLayoutElementStack.length - 2));
+    }
+    Clay__int32_tArray_Set(&context->layoutElementZIndices, currentElementIndex, parentZIndex);
     if (context->openClipElementStack.length > 0) {
-        Clay__int32_tArray_Set(&context->layoutElementClipElementIds, context->layoutElements.length - 1, Clay__int32_tArray_GetValue(&context->openClipElementStack, (int)context->openClipElementStack.length - 1));
+        Clay__int32_tArray_Set(&context->layoutElementClipElementIds, currentElementIndex, Clay__int32_tArray_GetValue(&context->openClipElementStack, (int)context->openClipElementStack.length - 1));
     } else {
-        Clay__int32_tArray_Set(&context->layoutElementClipElementIds, context->layoutElements.length - 1, 0);
+        Clay__int32_tArray_Set(&context->layoutElementClipElementIds, currentElementIndex, 0);
     }
 }
 
@@ -2197,10 +2218,16 @@ void Clay__OpenTextElement(Clay_String text, Clay_TextElementConfig textConfig) 
 
     Clay_LayoutElement layoutElement = { .textConfig = textConfig, .isTextElement = true };
     Clay_LayoutElement *textElement = Clay_LayoutElementArray_Add(&context->layoutElements, layoutElement);
+    int32_t currentElementIndex = context->layoutElements.length - 1;
+    int32_t parentZIndex = 0;
+    if (context->openLayoutElementStack.length >= 1) {
+        parentZIndex = Clay__int32_tArray_GetValue(&context->layoutElementZIndices, Clay__int32_tArray_GetValue(&context->openLayoutElementStack, context->openLayoutElementStack.length - 1));
+    }
+    Clay__int32_tArray_Set(&context->layoutElementZIndices, currentElementIndex, parentZIndex);
     if (context->openClipElementStack.length > 0) {
-        Clay__int32_tArray_Set(&context->layoutElementClipElementIds, context->layoutElements.length - 1, Clay__int32_tArray_GetValue(&context->openClipElementStack, (int)context->openClipElementStack.length - 1));
+        Clay__int32_tArray_Set(&context->layoutElementClipElementIds, currentElementIndex, Clay__int32_tArray_GetValue(&context->openClipElementStack, (int)context->openClipElementStack.length - 1));
     } else {
-        Clay__int32_tArray_Set(&context->layoutElementClipElementIds, context->layoutElements.length - 1, 0);
+        Clay__int32_tArray_Set(&context->layoutElementClipElementIds, currentElementIndex, 0);
     }
 
     Clay__int32_tArray_Add(&context->layoutElementChildrenBuffer, context->layoutElements.length - 1);
@@ -2236,9 +2263,12 @@ void Clay__ConfigureOpenElementPtr(const Clay_ElementDeclaration *declaration) {
         Clay_LayoutElement *hierarchicalParent = Clay_LayoutElementArray_Get(&context->layoutElements, Clay__int32_tArray_GetValue(&context->openLayoutElementStack, context->openLayoutElementStack.length - 2));
         if (hierarchicalParent) {
             uint32_t clipElementId = 0;
+            int32_t parentZIndex = 0;
             if (declaration->floating.attachTo == CLAY_ATTACH_TO_PARENT) {
                 // Attach to the element's direct hierarchical parent
                 floatingConfig->parentId = hierarchicalParent->id;
+                int32_t hierarchicalParentIndex = Clay__int32_tArray_GetValue(&context->openLayoutElementStack, context->openLayoutElementStack.length - 2);
+                parentZIndex = Clay__int32_tArray_GetValue(&context->layoutElementZIndices, hierarchicalParentIndex);
                 if (context->openClipElementStack.length > 0) {
                     clipElementId = Clay__int32_tArray_GetValue(&context->openClipElementStack, (int)context->openClipElementStack.length - 1);
                 }
@@ -2250,7 +2280,9 @@ void Clay__ConfigureOpenElementPtr(const Clay_ElementDeclaration *declaration) {
                             .errorText = CLAY_STRING("A floating element was declared with a parentId, but no element with that ID was found."),
                             .userData = context->errorHandler.userData });
                 } else {
-                    clipElementId = Clay__int32_tArray_GetValue(&context->layoutElementClipElementIds, (int32_t)(parentItem->layoutElement - context->layoutElements.internalArray));
+                    int32_t parentElementIndex = (int32_t)(parentItem->layoutElement - context->layoutElements.internalArray);
+                    clipElementId = Clay__int32_tArray_GetValue(&context->layoutElementClipElementIds, parentElementIndex);
+                    parentZIndex = Clay__int32_tArray_GetValue(&context->layoutElementZIndices, parentElementIndex);
                 }
             } else if (declaration->floating.attachTo == CLAY_ATTACH_TO_ROOT) {
                 floatingConfig->parentId = Clay__HashString(CLAY_STRING("Clay__RootContainer"), 0).id;
@@ -2258,14 +2290,23 @@ void Clay__ConfigureOpenElementPtr(const Clay_ElementDeclaration *declaration) {
             if (declaration->floating.clipTo == CLAY_CLIP_TO_NONE) {
                 clipElementId = 0;
             }
+            int32_t combinedZ = parentZIndex + (int32_t)floatingConfig->zIndex;
+            if (combinedZ > INT16_MAX) {
+                combinedZ = INT16_MAX;
+            } else if (combinedZ < INT16_MIN) {
+                combinedZ = INT16_MIN;
+            }
+            int16_t effectiveZ = (int16_t)combinedZ;
+            floatingConfig->zIndex = effectiveZ;
             int32_t currentElementIndex = Clay__int32_tArray_GetValue(&context->openLayoutElementStack, context->openLayoutElementStack.length - 1);
+            Clay__int32_tArray_Set(&context->layoutElementZIndices, currentElementIndex, effectiveZ);
             Clay__int32_tArray_Set(&context->layoutElementClipElementIds, currentElementIndex, clipElementId);
             Clay__int32_tArray_Add(&context->openClipElementStack, clipElementId);
             Clay__LayoutElementTreeRootArray_Add(&context->layoutElementTreeRoots, CLAY__INIT(Clay__LayoutElementTreeRoot) {
-                .layoutElementIndex = Clay__int32_tArray_GetValue(&context->openLayoutElementStack, context->openLayoutElementStack.length - 1),
+                .layoutElementIndex = currentElementIndex,
                 .parentId = floatingConfig->parentId,
                 .clipElementId = clipElementId,
-                .zIndex = floatingConfig->zIndex,
+                .zIndex = effectiveZ,
             });
         }
     }
@@ -2350,6 +2391,8 @@ void Clay__InitializeEphemeralMemory(Clay_Context* context) {
     context->openClipElementStack = Clay__int32_tArray_Allocate_Arena(maxElementCount, arena);
     context->reusableElementIndexBuffer = Clay__int32_tArray_Allocate_Arena(maxElementCount, arena);
     context->layoutElementClipElementIds = Clay__int32_tArray_Allocate_Arena(maxElementCount, arena);
+    context->layoutElementZIndices = Clay__int32_tArray_Allocate_Arena(maxElementCount, arena);
+    context->layoutElementTreeRootIndices = Clay__int32_tArray_Allocate_Arena(maxElementCount, arena);
     context->dynamicStringData = Clay__charArray_Allocate_Arena(maxElementCount, arena);
 }
 
@@ -3080,6 +3123,7 @@ void Clay__CalculateFinalLayout(float deltaTime, bool useStoredBoundingBoxes, bo
 
             // This will only be run a single time for each element in downwards DFS order
             context->treeNodeVisited.internalArray[dfsBuffer.length - 1] = true;
+            Clay__int32_tArray_Set(&context->layoutElementTreeRootIndices, (int32_t)(currentElement - context->layoutElements.internalArray), rootIndex);
             Clay_BoundingBox currentElementBoundingBox = { currentElementTreeNode->position.x, currentElementTreeNode->position.y, currentElement->dimensions.width, currentElement->dimensions.height };
             Clay__ScrollContainerDataInternal *scrollContainerData = CLAY__NULL;
             if (!currentElement->isTextElement) {
@@ -3384,6 +3428,92 @@ void Clay__CalculateFinalLayout(float deltaTime, bool useStoredBoundingBoxes, bo
             }
         }
     }
+}
+
+static bool Clay__ComputeRootClippedBounds(Clay_Context *context, const Clay__LayoutElementTreeRoot *root, Clay_BoundingBox *out) {
+    Clay_LayoutElement *rootElement = Clay_LayoutElementArray_Get(&context->layoutElements, root->layoutElementIndex);
+    Clay_LayoutElementHashMapItem *rootItem = Clay__GetHashMapItem(rootElement->id);
+    if (!rootItem || rootItem == &Clay_LayoutElementHashMapItem_DEFAULT) {
+        return false;
+    }
+    float minX = rootItem->boundingBox.x;
+    float minY = rootItem->boundingBox.y;
+    float maxX = minX + rootItem->boundingBox.width;
+    float maxY = minY + rootItem->boundingBox.height;
+
+    uint32_t clipId = root->clipElementId;
+    for (int depth = 0; clipId != 0 && depth < 32; ++depth) {
+        Clay_LayoutElementHashMapItem *clipItem = Clay__GetHashMapItem(clipId);
+        if (!clipItem || clipItem == &Clay_LayoutElementHashMapItem_DEFAULT || clipItem->layoutElement == NULL) {
+            break;
+        }
+        float cMinX = clipItem->boundingBox.x;
+        float cMinY = clipItem->boundingBox.y;
+        float cMaxX = cMinX + clipItem->boundingBox.width;
+        float cMaxY = cMinY + clipItem->boundingBox.height;
+        if (cMinX > minX) minX = cMinX;
+        if (cMinY > minY) minY = cMinY;
+        if (cMaxX < maxX) maxX = cMaxX;
+        if (cMaxY < maxY) maxY = cMaxY;
+        int32_t clipIndex = (int32_t)(clipItem->layoutElement - context->layoutElements.internalArray);
+        if (clipIndex < 0 || clipIndex >= context->layoutElements.length) {
+            break;
+        }
+        uint32_t nextClipId = (uint32_t)Clay__int32_tArray_GetValue(&context->layoutElementClipElementIds, clipIndex);
+        if (nextClipId == clipId) {
+            break;
+        }
+        clipId = nextClipId;
+    }
+
+    if (maxX <= minX || maxY <= minY) {
+        return false;
+    }
+    out->x = minX;
+    out->y = minY;
+    out->width = maxX - minX;
+    out->height = maxY - minY;
+    return true;
+}
+
+int32_t Clay_GetElementTreeRootIndex(uint32_t elementId) {
+    Clay_Context *context = Clay_GetCurrentContext();
+    Clay_LayoutElementHashMapItem *item = Clay__GetHashMapItem(elementId);
+    if (!item || item == &Clay_LayoutElementHashMapItem_DEFAULT || item->layoutElement == NULL) {
+        return -1;
+    }
+    int32_t index = (int32_t)(item->layoutElement - context->layoutElements.internalArray);
+    if (index < 0 || index >= context->layoutElements.length) {
+        return -1;
+    }
+    return Clay__int32_tArray_GetValue(&context->layoutElementTreeRootIndices, index);
+}
+
+int32_t Clay_CollectPointerCaptureLayers(Clay_PointerCaptureLayer *outLayers, int32_t capacity) {
+    Clay_Context *context = Clay_GetCurrentContext();
+    int32_t count = 0;
+    for (int32_t rootIndex = 0; rootIndex < context->layoutElementTreeRoots.length; ++rootIndex) {
+        Clay__LayoutElementTreeRoot *root = Clay__LayoutElementTreeRootArray_Get(&context->layoutElementTreeRoots, rootIndex);
+        Clay_LayoutElement *rootElement = Clay_LayoutElementArray_Get(&context->layoutElements, root->layoutElementIndex);
+        if (rootElement->isTextElement || rootElement->config.floating.attachTo == CLAY_ATTACH_TO_NONE) {
+            continue;
+        }
+        if (rootElement->config.floating.pointerCaptureMode != CLAY_POINTER_CAPTURE_MODE_CAPTURE) {
+            continue;
+        }
+        Clay_BoundingBox bounds = CLAY__DEFAULT_STRUCT;
+        if (!Clay__ComputeRootClippedBounds(context, root, &bounds)) {
+            continue;
+        }
+        if (outLayers && count < capacity) {
+            outLayers[count] = CLAY__INIT(Clay_PointerCaptureLayer) {
+                .rootIndex = rootIndex,
+                .bounds = bounds,
+            };
+        }
+        count++;
+    }
+    return count;
 }
 
 CLAY_WASM_EXPORT("Clay_GetPointerOverIds")
@@ -4708,6 +4838,7 @@ Clay_RenderCommandArray Clay_EndLayout(float deltaTime) {
                     int32_t exitingElementIndex = data->elementThisFrame - context->layoutElements.internalArray;
                     Clay__StringArray_Add(&context->layoutElementIdStrings, *Clay__StringArray_GetCheckCapacity(&context->layoutElementIdStrings, exitingElementIndex));
                     Clay__int32_tArray_Add(&context->layoutElementClipElementIds, *Clay__int32_tArray_GetCheckCapacity(&context->layoutElementClipElementIds, exitingElementIndex));
+                    Clay__int32_tArray_Add(&context->layoutElementZIndices, *Clay__int32_tArray_GetCheckCapacity(&context->layoutElementZIndices, exitingElementIndex));
                     Clay__int32_tArray_Add(&bfsBuffer, exitingElementIndex);
                     int32_t bufferIndex = 0;
                     while (bufferIndex < bfsBuffer.length) {
@@ -4730,6 +4861,7 @@ Clay_RenderCommandArray Clay_EndLayout(float deltaTime) {
                                     Clay_LayoutElement* newChildElement = Clay_LayoutElementArray_Add(&context->layoutElements, *childElement);
                                     Clay__StringArray_Add(&context->layoutElementIdStrings, *Clay__StringArray_GetCheckCapacity(&context->layoutElementIdStrings, childElementIndex));
                                     Clay__int32_tArray_Add(&context->layoutElementClipElementIds, *Clay__int32_tArray_GetCheckCapacity(&context->layoutElementClipElementIds, childElementIndex));
+                                    Clay__int32_tArray_Add(&context->layoutElementZIndices, *Clay__int32_tArray_GetCheckCapacity(&context->layoutElementZIndices, childElementIndex));
                                     Clay__int32_tArray_Add(&bfsBuffer, context->layoutElements.length - 1);
                                     if (newChildElement->isTextElement) {
                                         newChildElement->textElementData.wrappedLines.length = 0;

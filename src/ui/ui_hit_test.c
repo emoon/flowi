@@ -50,6 +50,46 @@ bool ui_item_hit_contains(const ItemState* item, Vec2 point) {
     return ui_point_in_rect(point, item->hit_min, item->hit_max);
 }
 
+bool ui_hit_test_occluded(const FlUiCtx* ctx, i32 hit_layer, Vec2 point) {
+    if (hit_layer < 0) {
+        return false;
+    }
+    for_count(i, ctx->capture_layer_count) {
+        const HitCaptureLayer* layer = &ctx->capture_layers[i];
+        if (layer->root_index > hit_layer
+            && ui_point_in_rect(point, (Vec2) { layer->min_x, layer->min_y }, (Vec2) { layer->max_x, layer->max_y })) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void capture_layers_snapshot(FlUiCtx* self) {
+    fl_arena_rewind(self->capture_arena);
+    self->capture_layers = nullptr;
+    self->capture_layer_count = 0;
+
+    const i32 count = Clay_CollectPointerCaptureLayers(nullptr, 0);
+    if (count <= 0) {
+        return;
+    }
+
+    Clay_PointerCaptureLayer* raw = arena_alloc_array(self->capture_arena, Clay_PointerCaptureLayer, (u64)count);
+    const i32 written = Clay_CollectPointerCaptureLayers(raw, count);
+    HitCaptureLayer* out = arena_alloc_array(self->capture_arena, HitCaptureLayer, (u64)written);
+    for_count(i, written) {
+        out[i] = (HitCaptureLayer) {
+            .root_index = raw[i].rootIndex,
+            .min_x = raw[i].bounds.x,
+            .min_y = raw[i].bounds.y,
+            .max_x = raw[i].bounds.x + raw[i].bounds.width,
+            .max_y = raw[i].bounds.y + raw[i].bounds.height,
+        };
+    }
+    self->capture_layers = out;
+    self->capture_layer_count = (u32)written;
+}
+
 static void item_set_geometry(FlUiCtx* self, ItemState* item, const Clay_BoundingBox* box, HitClip clip) {
     item->state.pos.x = box->x;
     item->state.pos.y = box->y;
@@ -76,9 +116,16 @@ static bool item_may_become_hot(const FlUiCtx* self, u32 id) {
     return self->active_id == 0 || self->active_id == id;
 }
 
+static bool item_takes_hover(const FlUiCtx* self, const ItemState* item, u32 id, Vec2 mouse) {
+    if (!item_may_become_hot(self, id) || !ui_item_hit_contains(item, mouse)) {
+        return false;
+    }
+    return !ui_hit_test_occluded(self, item->hit_layer, mouse);
+}
+
 static void item_set_interaction(FlUiCtx* self, ItemState* item, u32 id) {
     const Vec2 mouse = { self->input_state.mouse.x, self->input_state.mouse.y };
-    if (ui_item_hit_contains(item, mouse) && item_may_become_hot(self, id)) {
+    if (item_takes_hover(self, item, id, mouse)) {
         self->next_hot_id = id;
         if (item->flags & FlItemFlags_scroll_target) {
             self->next_hot_scroll_target_id = id;
@@ -110,6 +157,7 @@ static void item_state_update(FlUiCtx* self, const Clay_RenderCommand* command, 
     item->hit_pass = pass;
 
     item->frame = self->shared->item_epoch;
+    item->hit_layer = Clay_GetElementTreeRootIndex(command->id);
     item_set_geometry(self, item, &command->boundingBox, clip);
     item_set_interaction(self, item, command->id);
 
@@ -157,6 +205,7 @@ void ui_hit_test_frame(FlUiCtx* self, Clay_RenderCommandArray commands, float dt
     self->next_hot_id = 0;
     self->next_hot_scroll_target_id = 0;
     const u64 pass = ++self->shared->hit_test_pass;
+    capture_layers_snapshot(self);
 
     // Commands carry each element's full bounding box, not its clipped rect.
     HitClipStack clips = { 0 };
