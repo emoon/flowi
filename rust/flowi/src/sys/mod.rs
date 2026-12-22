@@ -292,7 +292,8 @@ pub use toolkit::modal::*;
 pub use toolkit::nav_edge::NavEdge;
 pub use toolkit::painter::*;
 pub use toolkit::popup::{
-    fl_popup_begin, fl_popup_end, fl_popup_message_box, fl_popup_tooltip, fl_popup_was_closed,
+    fl_popup_active_scope_id, fl_popup_begin, fl_popup_close_scope, fl_popup_closed_scope_id,
+    fl_popup_end, fl_popup_message_box, fl_popup_tooltip, fl_popup_was_closed,
 };
 /// The popup, dialog, tooltip and message-box config types.
 pub use toolkit::popup::{DialogResult, MessageBoxConfig, PopupAnchor, PopupConfig, TooltipConfig};

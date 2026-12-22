@@ -564,6 +564,7 @@ typedef struct FlUiCtx {
     bool popup_needs_initial_focus; // Flag to auto-focus first widget in popup
     bool popup_auto_close;          // Whether current popup should auto-close on click-outside
     bool popup_closed_this_frame;   // True if popup was closed this frame (for dropdown sync)
+    u32 popup_closed_scope_id;      // Scope ID of the popup/menu closed this frame (0 if none)
 
     // True between ui_update_begin and ui_update_end, the window in which render_frame_allocator holds this
     // frame's storage. fl_frame_str asserts on it, so a host that drives the UI layer directly (no fl_app window

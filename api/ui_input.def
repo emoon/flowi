@@ -27,6 +27,8 @@ api Input {
     mouse_position(id: LayoutId) -> Vec2
     /// Returns the mouse position in window pixels.
     mouse_window_position() -> Vec2
+    /// Returns the layout viewport size in window pixels.
+    viewport_size() -> Vec2
     /// Returns true if `button` went down this frame.
     mouse_pressed(button: MouseButton) -> bool
     /// Returns true if `button` is held down.

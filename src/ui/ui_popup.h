@@ -13,6 +13,9 @@ void ui_popup_begin(FlLayoutId anchor_id, FlPopupConfig config);
 
 void ui_popup_end(void);
 bool ui_popup_was_closed(void);
+u32 ui_popup_closed_scope_id(void);
+u32 ui_popup_active_scope_id(void);
+void ui_popup_close_scope(FlLayoutId anchor_id);
 
 // The rest is used only by the UI system.
 

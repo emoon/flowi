@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <flowi/core/string.h>
 #include <flowi/core/math_data.h>
+#include <flowi/ui/element_id.h>
 #include <flowi/ui/layout.h>
 
 #ifdef __cplusplus
@@ -93,6 +94,12 @@ FL_API void fl_popup_begin(FlLayoutId anchor_id, FlPopupConfig config);
 FL_API void fl_popup_end(void);
 // Returns true on the frame an auto-closing popup was dismissed (for example by Escape or an outside click).
 FL_API bool fl_popup_was_closed(void);
+// Returns the hashed scope id of the popup or menu dismissed this frame, or 0 if none.
+FL_API FlElementId fl_popup_closed_scope_id(void);
+// Returns the hashed scope id of the currently active popup or menu focus scope, or 0 if none.
+FL_API FlElementId fl_popup_active_scope_id(void);
+// Closes the active popup focus scope if it matches `anchor_id`.
+FL_API void fl_popup_close_scope(FlLayoutId anchor_id);
 // Shows `text` in a tooltip when the pointer rests on the anchor.
 //
 // Call it after you have drawn the element with `anchor_id`. See `FlTooltipConfig.delay` for the time before it

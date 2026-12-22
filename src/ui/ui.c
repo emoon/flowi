@@ -498,6 +498,7 @@ void ui_update_begin(FlUiCtx* self) {
 
     // Must precede the auto-close check below.
     self->popup_closed_this_frame = false;
+    self->popup_closed_scope_id = 0;
 
     // Reset the per-frame cursor request to the arrow. Widgets re-request a shape each frame they want one
     // (last-writer-wins); when nobody does, the app flushes the arrow. Visibility is sticky and not reset here.
@@ -855,6 +856,10 @@ FlVec2 ui_mouse_position(FlLayoutId layout_id) {
 
 FlVec2 ui_mouse_window_position(void) {
     return (FlVec2) { g_ui_ctx->input_state.mouse.x, g_ui_ctx->input_state.mouse.y };
+}
+
+FlVec2 ui_viewport_size(void) {
+    return (FlVec2) { g_ui_ctx->layout_width, g_ui_ctx->layout_height };
 }
 
 // Scroll Target registration. A plain layout area never enters item_state on its own: only ui_item_behavior

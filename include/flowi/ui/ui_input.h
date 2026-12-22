@@ -47,6 +47,8 @@ FL_API FlKeyModifier fl_input_keyboard_modifiers(void);
 FL_API FlVec2 fl_input_mouse_position(FlLayoutId id);
 // Returns the mouse position in window pixels.
 FL_API FlVec2 fl_input_mouse_window_position(void);
+// Returns the layout viewport size in window pixels.
+FL_API FlVec2 fl_input_viewport_size(void);
 // Returns true if `button` went down this frame.
 FL_API bool fl_input_mouse_pressed(FlMouseButton button);
 // Returns true if `button` is held down.

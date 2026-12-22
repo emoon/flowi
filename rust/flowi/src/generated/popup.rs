@@ -234,6 +234,28 @@ impl Popup {
         unsafe { crate::sys::fl_popup_was_closed() }
     }
 
+    /// Returns the hashed scope id of the popup or menu dismissed this frame, or 0 if none.
+    #[inline]
+    pub fn closed_scope_id() -> crate::sys::ElementId {
+        let _frame = crate::frame_thread::frame_thread_guard("Popup::closed_scope_id");
+        unsafe { crate::sys::fl_popup_closed_scope_id() }
+    }
+
+    /// Returns the hashed scope id of the currently active popup or menu focus scope, or 0 if none.
+    #[inline]
+    pub fn active_scope_id() -> crate::sys::ElementId {
+        let _frame = crate::frame_thread::frame_thread_guard("Popup::active_scope_id");
+        unsafe { crate::sys::fl_popup_active_scope_id() }
+    }
+
+    /// Closes the active popup focus scope if it matches `anchor_id`.
+    #[inline]
+    pub fn close_scope(anchor_id: impl Into<crate::LayoutId>) {
+        let anchor_id: crate::LayoutId = anchor_id.into();
+        let _frame = crate::frame_thread::frame_thread_guard("Popup::close_scope");
+        unsafe { crate::sys::fl_popup_close_scope(anchor_id.into_sys()) }
+    }
+
     /// Shows `text` in a tooltip when the pointer rests on the anchor.
     ///
     /// Call it after you have drawn the element with `anchor_id`. See `TooltipConfig.delay` for the time before it

@@ -69,6 +69,13 @@ impl Input {
         unsafe { crate::sys::fl_input_mouse_window_position() }
     }
 
+    /// Returns the layout viewport size in window pixels.
+    #[inline]
+    pub fn viewport_size() -> crate::sys::Vec2 {
+        let _frame = crate::frame_thread::frame_thread_guard("Input::viewport_size");
+        unsafe { crate::sys::fl_input_viewport_size() }
+    }
+
     /// Returns true if `button` went down this frame.
     #[inline]
     pub fn mouse_pressed(button: crate::sys::MouseButton) -> bool {

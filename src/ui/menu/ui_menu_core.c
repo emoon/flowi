@@ -31,6 +31,7 @@ void menu_close_internal(FlUiCtx* ctx) {
     UiMenuFrame* mf = &ctx->menu_frame;
 
     if (ctx->popup_focus_scope_id == m->owner_scope_id && m->owner_scope_id != 0) {
+        ctx->popup_closed_scope_id = m->owner_scope_id;
         ui_focus_scope_release(ctx);
         ctx->saved_focused_id = 0;
         ctx->popup_closed_this_frame = true;

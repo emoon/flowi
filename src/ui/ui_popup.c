@@ -113,6 +113,22 @@ bool ui_popup_was_closed(void) {
     return g_ui_ctx->popup_closed_this_frame;
 }
 
+u32 ui_popup_closed_scope_id(void) {
+    return g_ui_ctx->popup_closed_scope_id;
+}
+
+u32 ui_popup_active_scope_id(void) {
+    return g_ui_ctx->popup_focus_scope_id;
+}
+
+void ui_popup_close_scope(FlLayoutId anchor_id) {
+    FlUiCtx* ctx = g_ui_ctx;
+    u32 scope = ui_layout_id_to_clay_id(anchor_id);
+    if (scope != 0 && ctx->popup_focus_scope_id == scope) {
+        ui_popup_close_internal(ctx);
+    }
+}
+
 // Auto-close, called from ui_update_begin after ui_input_update captures mouse state.
 
 static bool popup_click_inside(const FlUiCtx* ctx) {
@@ -140,6 +156,7 @@ void ui_popup_check_auto_close(FlUiCtx* ctx) {
 }
 
 void ui_popup_close_internal(FlUiCtx* ctx) {
+    ctx->popup_closed_scope_id = ctx->popup_focus_scope_id;
     ui_focus_scope_release(ctx);
 
     ctx->popup_open_frame = 0;

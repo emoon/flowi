@@ -284,6 +284,7 @@ u32 ui_hot_id(void);
 // the element is not in the layout (see ui_get_element_state().found).
 FlVec2 ui_mouse_position(FlLayoutId layout_id);
 FlVec2 ui_mouse_window_position(void);
+FlVec2 ui_viewport_size(void);
 
 // Mark a layout area (or widget) as a Scroll Target for this frame: it opts into mouse-wheel routing over its
 // own rect. Call once per frame, inside the area's layout scope, for the id you want to read the wheel over.

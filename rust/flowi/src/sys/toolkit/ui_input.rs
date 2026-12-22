@@ -28,6 +28,8 @@ extern "C" {
     pub fn fl_input_mouse_position(id: crate::sys::LayoutId) -> crate::sys::Vec2;
     /// Returns the mouse position in window pixels.
     pub fn fl_input_mouse_window_position() -> crate::sys::Vec2;
+    /// Returns the layout viewport size in window pixels.
+    pub fn fl_input_viewport_size() -> crate::sys::Vec2;
     /// Returns true if `button` went down this frame.
     pub fn fl_input_mouse_pressed(button: crate::sys::MouseButton) -> bool;
     /// Returns true if `button` is held down.

@@ -395,6 +395,10 @@ FlVec2 fl_input_mouse_window_position(void) {
     return ui_mouse_window_position();
 }
 
+FlVec2 fl_input_viewport_size(void) {
+    return ui_viewport_size();
+}
+
 bool fl_input_mouse_pressed(FlMouseButton button) {
     return ui_mouse_pressed(button);
 }
@@ -862,6 +866,18 @@ void fl_popup_end(void) {
 
 bool fl_popup_was_closed(void) {
     return ui_popup_was_closed();
+}
+
+FlElementId fl_popup_closed_scope_id(void) {
+    return ui_popup_closed_scope_id();
+}
+
+FlElementId fl_popup_active_scope_id(void) {
+    return ui_popup_active_scope_id();
+}
+
+void fl_popup_close_scope(FlLayoutId anchor_id) {
+    ui_popup_close_scope(anchor_id);
 }
 
 void fl_popup_tooltip(FlLayoutId anchor_id, FlString text, FlTooltipConfig config) {
