@@ -1,6 +1,7 @@
 // UI text input and typed text tests
 
 #include "widgets/common.h"
+#include <ui/ui_text_edit.h>
 #include <math.h>
 
 // One frame holding a single text input, with a physical keyboard so no virtual keyboard opens. An aimed field is
@@ -743,15 +744,41 @@ UTEST(text_input, paste_truncates_to_remaining_capacity) {
     ASSERT_TRUE(paste_equals(&state, "ab123"));
 }
 
-UTEST(text_input, paste_drops_non_ascii_bytes_like_typed_text) {
+UTEST(text_input, paste_accepts_valid_utf8_and_respects_boundaries) {
     FlTextInputState state;
     paste_text_state(&state, "", 0, 0);
-    FlTextInputConfig cfg = { .max_length = 4 };
+    FlTextInputConfig cfg = { .max_length = 5 };
 
-    ASSERT_TRUE(ui_text_input_paste(&state, &cfg,
-                                    FL_S("ab\xC3\xA9\xC3\xA9"
-                                         "cd")));
-    ASSERT_TRUE_MSG(paste_equals(&state, "abcd"), "default filtering admits printable ASCII only");
+    // "a" (1) + "é" (2) + invalid 0xFF (dropped) + "é" (2) + "z" (overflows 5) = "aéé" (5 bytes).
+    ASSERT_TRUE(ui_text_input_paste(&state, &cfg, FL_S("a\xC3\xA9\xFF\xC3\xA9z")));
+    ASSERT_TRUE_MSG(paste_equals(&state, "a\xC3\xA9\xC3\xA9"), "valid UTF-8 passes and invalid bytes drop");
+
+    // 1 byte left (max 4, already 3) must not split a 2-byte UTF-8 sequence.
+    paste_text_state(&state, "abc", 3, 3);
+    FlTextInputConfig tight = { .max_length = 4 };
+    ASSERT_FALSE(ui_text_input_paste(&state, &tight, FL_S("\xC3\xA9")));
+    ASSERT_TRUE(paste_equals(&state, "abc"));
+}
+
+UTEST(text_input, utf8_cursor_backspace_and_delete_preserve_boundaries) {
+    FlTextInputState state;
+    paste_text_state(&state,
+                     "a\xC3\xA9"
+                     "b",
+                     4, 4);
+
+    // Move left over 'b', then over 'é' (2 bytes), then delete 'é' cleanly.
+    ui_text_edit_key(&state, STB_TEXTEDIT_K_LEFT);
+    ui_text_edit_key(&state, STB_TEXTEDIT_K_BACKSPACE);
+    ASSERT_TRUE_MSG(paste_equals(&state, "ab"), "Backspace must delete whole multibyte UTF-8 char");
+
+    paste_text_state(&state,
+                     "a\xC3\xA9"
+                     "b",
+                     0, 0);
+    ui_text_edit_key(&state, STB_TEXTEDIT_K_RIGHT);
+    ui_text_edit_key(&state, STB_TEXTEDIT_K_DELETE);
+    ASSERT_TRUE_MSG(paste_equals(&state, "ab"), "Delete must delete whole multibyte UTF-8 char");
 }
 
 UTEST(text_input, paste_replaces_the_selection_and_counts_its_room) {

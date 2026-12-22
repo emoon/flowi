@@ -9,7 +9,6 @@
 #include <ui/ui_types.h>
 #include "ui.h"
 #include "ui_private.h"
-#include "ui_text_buffer.h"
 #include "ui_text_edit.h"
 #include "ui_variant_helpers.h"
 #include "ui_virtual_keyboard.h"
@@ -40,24 +39,9 @@ typedef struct TextField {
     const FlTextInputConfig* cfg;
 } TextField;
 
-// Insert the frame's typed characters that the config accepts.
+// Insert the frame's typed characters that the config accepts, respecting selection replacement and UTF-8 boundaries.
 static bool insert_typed(const TextField* f) {
-    FlTextInputState* state = f->state;
-    const u32 max_length = f->cfg->max_length;
-    bool changed = false;
-
-    // Read the per-frame snapshot, not the raw kb->text_input, which ui_input_update has already
-    // cleared by the time the frame runs.
-    const FlString typed = f->ctx->text_input_this_frame;
-    for_count(i, typed.length) {
-        const char c = typed.data[i];
-        const bool has_room = max_length == 0 || state->buffer_length < max_length;
-        if (has_room && text_buffer_filter_char(c, f->cfg->allowed_chars)) {
-            ui_text_edit_key(state, (u32)c);
-            changed = true;
-        }
-    }
-    return changed;
+    return ui_text_input_paste(f->state, f->cfg, f->ctx->text_input_this_frame);
 }
 
 typedef enum NavDir {

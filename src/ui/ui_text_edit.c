@@ -206,8 +206,124 @@ void ui_text_input_clear(FlTextInputState* state) {
     place_cursor(state, 0);
 }
 
+static bool is_utf8_cont(char c) {
+    return ((u8)c & 0xC0u) == 0x80u;
+}
+
+static int utf8_prev_boundary(const char* buf, int pos) {
+    if (pos <= 0) {
+        return 0;
+    }
+    int p = pos - 1;
+    while (p > 0 && is_utf8_cont(buf[p])) {
+        p--;
+    }
+    return p;
+}
+
+static int utf8_next_boundary(const char* buf, int len, int pos) {
+    if (pos >= len) {
+        return len;
+    }
+    int p = pos + 1;
+    while (p < len && is_utf8_cont(buf[p])) {
+        p++;
+    }
+    return p;
+}
+
+static bool utf8_second_byte_valid(u8 b0, u8 b1) {
+    if (b0 == 0xE0u) {
+        return b1 >= 0xA0u;
+    }
+    if (b0 == 0xEDu) {
+        return b1 <= 0x9Fu;
+    }
+    if (b0 == 0xF0u) {
+        return b1 >= 0x90u;
+    }
+    if (b0 == 0xF4u) {
+        return b1 <= 0x8Fu;
+    }
+    return true;
+}
+
+static u32 utf8_lead_len(u8 b0) {
+    if (b0 >= 0xC2u && b0 <= 0xDFu) {
+        return 2;
+    }
+    if (b0 >= 0xE0u && b0 <= 0xEFu) {
+        return 3;
+    }
+    if (b0 >= 0xF0u && b0 <= 0xF4u) {
+        return 4;
+    }
+    return 0;
+}
+
+static bool utf8_has_cont_bytes(const char* data, u32 len) {
+    for (u32 i = 1; i < len; i++) {
+        if (!is_utf8_cont(data[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static u32 utf8_valid_seq_len(const char* data, u64 remaining) {
+    const u8 b0 = (u8)data[0];
+    const u32 len = utf8_lead_len(b0);
+    if (len == 0 || remaining < len) {
+        return 0;
+    }
+    if (!utf8_second_byte_valid(b0, (u8)data[1]) || !utf8_has_cont_bytes(data, len)) {
+        return 0;
+    }
+    return len;
+}
+
+static void select_if_multibyte(STB_TexteditState* st, int start, int end) {
+    if (end - start > 1) {
+        st->select_start = start;
+        st->select_end = end;
+    }
+}
+
+static void select_utf8_char_for_delete(FlTextInputState* state, u32 base_key) {
+    STB_TexteditState* st = STB_STATE(state);
+    if (st->select_start != st->select_end) {
+        return;
+    }
+    if (base_key == STB_TEXTEDIT_K_BACKSPACE && st->cursor > 0) {
+        select_if_multibyte(st, utf8_prev_boundary(state->buffer, st->cursor), st->cursor);
+    } else if (base_key == STB_TEXTEDIT_K_DELETE && st->cursor < (int)state->buffer_length) {
+        const int next = utf8_next_boundary(state->buffer, (int)state->buffer_length, st->cursor);
+        select_if_multibyte(st, st->cursor, next);
+    }
+}
+
+static bool cursor_on_utf8_cont(const FlTextInputState* state, const STB_TexteditState* st) {
+    return st->cursor > 0 && st->cursor < (int)state->buffer_length && is_utf8_cont(state->buffer[st->cursor]);
+}
+
+static void snap_cursor_to_utf8_boundary(FlTextInputState* state, u32 key) {
+    STB_TexteditState* st = STB_STATE(state);
+    if (!cursor_on_utf8_cont(state, st)) {
+        return;
+    }
+    const u32 base = key & ~(u32)STB_TEXTEDIT_K_SHIFT;
+    const bool moving_right = base == STB_TEXTEDIT_K_RIGHT || base == STB_TEXTEDIT_K_WORDRIGHT;
+    st->cursor = moving_right ? utf8_next_boundary(state->buffer, (int)state->buffer_length, st->cursor)
+                              : utf8_prev_boundary(state->buffer, st->cursor);
+    if ((key & STB_TEXTEDIT_K_SHIFT) != 0) {
+        st->select_end = st->cursor;
+    }
+}
+
 void ui_text_edit_key(FlTextInputState* state, u32 key) {
+    select_utf8_char_for_delete(state, key & ~(u32)STB_TEXTEDIT_K_SHIFT);
     stb_textedit_key(state, state->stb_state, key);
+    snap_cursor_to_utf8_boundary(state, key);
     state->cursor_blink_t = 0.0f;
 }
 
@@ -238,15 +354,63 @@ static u32 paste_room(const FlTextInputState* state, const FlTextInputConfig* cf
     return cfg->max_length > kept ? cfg->max_length - kept : 0;
 }
 
-// Copy the characters of text that pass the allow-list into out, stopping at room. Returns the count copied.
-static u32 filter_text(FlString text, FlString allowed_chars, char* out, u32 room) {
-    u32 count = 0;
-    for (u64 i = 0; i < text.length && count < room; i++) {
-        if (text_buffer_filter_char(text.data[i], allowed_chars)) {
-            out[count++] = text.data[i];
+static bool allow_utf8_seq(const char* seq, u32 seq_len, FlString allowed_chars) {
+    if (allowed_chars.length == 0) {
+        return true;
+    }
+    if (allowed_chars.length < seq_len) {
+        return false;
+    }
+    for (u64 i = 0; i + seq_len <= allowed_chars.length; i++) {
+        if (memcmp(allowed_chars.data + i, seq, seq_len) == 0) {
+            return true;
         }
     }
-    return count;
+    return false;
+}
+
+typedef struct FilterOut {
+    char* data;
+    u32 count;
+    u32 room;
+} FilterOut;
+
+// Advance past one UTF-8 sequence starting at text[i]; returns 0 to stop when it does not fit in room.
+static u64 filter_utf8_step(FlString text, u64 i, FlString allowed_chars, FilterOut* out) {
+    const u32 seq_len = utf8_valid_seq_len(text.data + i, text.length - i);
+    if (seq_len == 0) {
+        return 1;
+    }
+    if (!allow_utf8_seq(text.data + i, seq_len, allowed_chars)) {
+        return seq_len;
+    }
+    if (out->room - out->count < seq_len) {
+        return 0;
+    }
+    memcpy(out->data + out->count, text.data + i, seq_len);
+    out->count += seq_len;
+    return seq_len;
+}
+
+// Copy the characters of text that pass the allow-list into out, stopping at room. Returns the count copied.
+static u32 filter_text(FlString text, FlString allowed_chars, char* out_data, u32 room) {
+    FilterOut out = { .data = out_data, .count = 0, .room = room };
+    u64 i = 0;
+    while (i < text.length && out.count < out.room) {
+        if ((u8)text.data[i] < 0x80u) {
+            if (text_buffer_filter_char(text.data[i], allowed_chars)) {
+                out.data[out.count++] = text.data[i];
+            }
+            i++;
+            continue;
+        }
+        const u64 step = filter_utf8_step(text, i, allowed_chars, &out);
+        if (step == 0) {
+            break;
+        }
+        i += step;
+    }
+    return out.count;
 }
 
 bool ui_text_input_paste(FlTextInputState* state, const FlTextInputConfig* cfg, FlString text) {
