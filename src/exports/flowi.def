@@ -180,6 +180,7 @@ EXPORTS
     fl_input_mouse_released
     fl_input_mouse_wheel
     fl_input_mouse_wheel_delta
+    fl_input_mouse_window_position
     fl_input_nav_down_pressed
     fl_input_push_gamepad_event
     fl_input_push_key_event
@@ -346,6 +347,7 @@ EXPORTS
     fl_popup_end
     fl_popup_message_box
     fl_popup_tooltip
+    fl_popup_was_closed
     fl_progress_bar_impl
     fl_radio_group_impl
     fl_sb_append_char

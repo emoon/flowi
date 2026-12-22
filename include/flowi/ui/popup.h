@@ -91,6 +91,8 @@ typedef struct FlMessageBoxConfig {
 FL_API void fl_popup_begin(FlLayoutId anchor_id, FlPopupConfig config);
 // Ends the popup scope started with `fl_popup_begin`.
 FL_API void fl_popup_end(void);
+// Returns true on the frame an auto-closing popup was dismissed (for example by Escape or an outside click).
+FL_API bool fl_popup_was_closed(void);
 // Shows `text` in a tooltip when the pointer rests on the anchor.
 //
 // Call it after you have drawn the element with `anchor_id`. See `FlTooltipConfig.delay` for the time before it

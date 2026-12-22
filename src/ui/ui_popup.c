@@ -94,9 +94,8 @@ void ui_popup_begin(FlLayoutId anchor_id, FlPopupConfig config) {
     Clay_ElementDeclaration decl = { .layout = { .sizing = { .width = { .type = CLAY__SIZING_TYPE_FIT },
                                                              .height = { .type = CLAY__SIZING_TYPE_FIT } } } };
 
-    decl.floating = config.anchor == FlPopupAnchor_Point
-                        ? popup_point_floating(ctx, &config, popup_element_id, capture)
-                        : popup_anchored_floating(&config, anchor_widget_id, capture);
+    decl.floating = config.anchor == FlPopupAnchor_Point ? popup_point_floating(ctx, &config, popup_element_id, capture)
+                                                         : popup_anchored_floating(&config, anchor_widget_id, capture);
 
     Clay__ConfigureOpenElement(decl);
 }
@@ -108,6 +107,10 @@ void ui_popup_end(void) {
 
     ctx->current_popup_scope_id = 0;
     ctx->rendering_popup = false;
+}
+
+bool ui_popup_was_closed(void) {
+    return g_ui_ctx->popup_closed_this_frame;
 }
 
 // Auto-close, called from ui_update_begin after ui_input_update captures mouse state.

@@ -62,6 +62,13 @@ impl Input {
         unsafe { crate::sys::fl_input_mouse_position(id.into_sys()) }
     }
 
+    /// Returns the mouse position in window pixels.
+    #[inline]
+    pub fn mouse_window_position() -> crate::sys::Vec2 {
+        let _frame = crate::frame_thread::frame_thread_guard("Input::mouse_window_position");
+        unsafe { crate::sys::fl_input_mouse_window_position() }
+    }
+
     /// Returns true if `button` went down this frame.
     #[inline]
     pub fn mouse_pressed(button: crate::sys::MouseButton) -> bool {

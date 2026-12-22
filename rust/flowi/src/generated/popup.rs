@@ -227,6 +227,13 @@ impl Popup {
         drop(scope);
     }
 
+    /// Returns true on the frame an auto-closing popup was dismissed (for example by Escape or an outside click).
+    #[inline]
+    pub fn was_closed() -> bool {
+        let _frame = crate::frame_thread::frame_thread_guard("Popup::was_closed");
+        unsafe { crate::sys::fl_popup_was_closed() }
+    }
+
     /// Shows `text` in a tooltip when the pointer rests on the anchor.
     ///
     /// Call it after you have drawn the element with `anchor_id`. See `TooltipConfig.delay` for the time before it

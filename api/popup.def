@@ -81,6 +81,8 @@ api Popup {
     [scope_begin] begin(anchor_id: LayoutId, config: PopupConfig)
     /// Ends the popup scope started with `Popup::begin`.
     [scope_end] end()
+    /// Returns true on the frame an auto-closing popup was dismissed (for example by Escape or an outside click).
+    was_closed() -> bool
     /// Shows `text` in a tooltip when the pointer rests on the anchor.
     ///
     /// Call it after you have drawn the element with `anchor_id`. See `TooltipConfig.delay` for the time before it

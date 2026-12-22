@@ -853,6 +853,10 @@ FlVec2 ui_mouse_position(FlLayoutId layout_id) {
                          g_ui_ctx->input_state.mouse.y - state.pos.y);
 }
 
+FlVec2 ui_mouse_window_position(void) {
+    return (FlVec2) { g_ui_ctx->input_state.mouse.x, g_ui_ctx->input_state.mouse.y };
+}
+
 // Scroll Target registration. A plain layout area never enters item_state on its own: only ui_item_behavior
 // creates entries, and item_state_update skips ids not already present. This inserts the area into item_state
 // with FlItemFlags_scroll_target, computing the clay id exactly as the layout open path does, so the existing

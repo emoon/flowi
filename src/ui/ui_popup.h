@@ -12,6 +12,7 @@ typedef struct FlUiCtx FlUiCtx;
 void ui_popup_begin(FlLayoutId anchor_id, FlPopupConfig config);
 
 void ui_popup_end(void);
+bool ui_popup_was_closed(void);
 
 // The rest is used only by the UI system.
 

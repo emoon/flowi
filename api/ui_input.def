@@ -25,6 +25,8 @@ api Input {
     /// This is the space the painter draws in. The rect comes from the previous frame, and `Input::mouse_position`
     /// returns {0, 0} if `id` has no recorded bounds from then.
     mouse_position(id: LayoutId) -> Vec2
+    /// Returns the mouse position in window pixels.
+    mouse_window_position() -> Vec2
     /// Returns true if `button` went down this frame.
     mouse_pressed(button: MouseButton) -> bool
     /// Returns true if `button` is held down.

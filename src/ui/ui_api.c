@@ -391,6 +391,10 @@ FlVec2 fl_input_mouse_position(FlLayoutId id) {
     return ui_mouse_position(id);
 }
 
+FlVec2 fl_input_mouse_window_position(void) {
+    return ui_mouse_window_position();
+}
+
 bool fl_input_mouse_pressed(FlMouseButton button) {
     return ui_mouse_pressed(button);
 }
@@ -854,6 +858,10 @@ void fl_popup_begin(FlLayoutId anchor_id, FlPopupConfig config) {
 
 void fl_popup_end(void) {
     ui_popup_end();
+}
+
+bool fl_popup_was_closed(void) {
+    return ui_popup_was_closed();
 }
 
 void fl_popup_tooltip(FlLayoutId anchor_id, FlString text, FlTooltipConfig config) {
