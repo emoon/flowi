@@ -30,7 +30,7 @@ impl Frame {
         unsafe { crate::sys::fl_frame_delta_time() }
     }
 
-    /// Returns the size of the drawable screen in logical pixels.
+    /// Returns the size of the drawable screen in window pixels (layout viewport dimensions).
     ///
     /// Use it to size a full-screen layout.
     #[inline]

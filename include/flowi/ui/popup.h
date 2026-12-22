@@ -96,9 +96,11 @@ FL_API void fl_popup_end(void);
 FL_API bool fl_popup_was_closed(void);
 // Returns the hashed scope id of the popup or menu dismissed this frame, or 0 if none.
 FL_API FlElementId fl_popup_closed_scope_id(void);
-// Returns the hashed scope id of the currently active popup or menu focus scope, or 0 if none.
+// Returns the currently active focus scope id (popup, menu, modal, or message box), or 0 if none.
 FL_API FlElementId fl_popup_active_scope_id(void);
-// Closes the active popup focus scope if it matches `anchor_id`.
+// Closes the active popup or menu focus scope if it matches `anchor_id`.
+//
+// Modal scopes are left to their owner and ignored by this call.
 FL_API void fl_popup_close_scope(FlLayoutId anchor_id);
 // Shows `text` in a tooltip when the pointer rests on the anchor.
 //

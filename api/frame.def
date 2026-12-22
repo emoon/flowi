@@ -20,7 +20,7 @@ api Frame {
     ///
     /// Multiply it into a per-second rate to animate independently of the frame rate.
     delta_time() -> f32
-    /// Returns the size of the drawable screen in logical pixels.
+    /// Returns the size of the drawable screen in window pixels (layout viewport dimensions).
     ///
     /// Use it to size a full-screen layout.
     screen_size() -> Vec2

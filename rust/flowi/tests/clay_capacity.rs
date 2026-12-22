@@ -1,5 +1,5 @@
-//! Default and configurable Clay capacities handle >8,192 layout elements / text spans and
-//! >1,024 clip containers (including cross-frame clip ID churn) without capacity errors or
+//! Default and configurable Clay capacities handle over 8,192 layout elements / text spans and
+//! over 1,024 clip containers (including cross-frame clip ID churn) without capacity errors or
 //! silent truncation.
 
 #![forbid(unsafe_code)]

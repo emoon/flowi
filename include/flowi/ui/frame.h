@@ -32,7 +32,7 @@ FL_API void fl_frame_set_alpha(uint8_t alpha);
 //
 // Multiply it into a per-second rate to animate independently of the frame rate.
 FL_API float fl_frame_delta_time(void);
-// Returns the size of the drawable screen in logical pixels.
+// Returns the size of the drawable screen in window pixels (layout viewport dimensions).
 //
 // Use it to size a full-screen layout.
 FL_API FlVec2 fl_frame_screen_size(void);

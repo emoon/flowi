@@ -1215,8 +1215,7 @@ impl Default for ElementState {
 /// [`ElementState`] reports.
 fn element_state_raw(s: sys::ElementState) -> ElementState {
     // SAFETY: argument-free reads of the active context's scale; no pointer crosses.
-    let scale_y = unsafe { sys::fl_input_get_scale() };
-    let pa = unsafe { sys::fl_input_get_pixel_aspect() };
+    let (scale_y, pa) = unsafe { (sys::fl_input_get_scale(), sys::fl_input_get_pixel_aspect()) };
     let scale_x = scale_y * if pa > 0.0 { pa } else { 1.0 };
     let inv_x = if scale_x != 0.0 { 1.0 / scale_x } else { 0.0 };
     let inv_y = if scale_y != 0.0 { 1.0 / scale_y } else { 0.0 };

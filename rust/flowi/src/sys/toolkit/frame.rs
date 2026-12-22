@@ -21,7 +21,7 @@ extern "C" {
     ///
     /// Multiply it into a per-second rate to animate independently of the frame rate.
     pub fn fl_frame_delta_time() -> f32;
-    /// Returns the size of the drawable screen in logical pixels.
+    /// Returns the size of the drawable screen in window pixels (layout viewport dimensions).
     ///
     /// Use it to size a full-screen layout.
     pub fn fl_frame_screen_size() -> crate::sys::Vec2;

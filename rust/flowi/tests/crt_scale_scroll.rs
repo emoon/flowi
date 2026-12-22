@@ -1,6 +1,8 @@
 //! Anisotropic CRT scaling (`pixel_aspect != 1.0`), `hot_scroll_target_id` wheel routing over
 //! nested clickable children, and `ScrollArea` wheel speed scaling.
 
+use std::sync::Mutex;
+
 use flowi::layout_ext::container;
 use flowi::{
     element_id, element_state_id, fixed, set_focus, text_styled, Application, Button, Color,
@@ -8,6 +10,31 @@ use flowi::{
     LayoutDirection, LayoutSizing, MouseEventKind, MouseMoveData, MouseWheelData, SafeMouseEvent,
     Scroll, ScrollAreaConfig, ScrollEndGuard, TextConfig, UiInput, WidgetConfig,
 };
+
+static APP_LOCK: Mutex<()> = Mutex::new(());
+
+fn lock_app() -> std::sync::MutexGuard<'static, ()> {
+    APP_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn push_key_tap(app: &mut Application, key: Key, ts: u64, run_frame: impl Fn(&mut Application)) {
+    app.push_input(InputEvent::Key(KeyEvent {
+        r#type: KeyEventType::Down,
+        key,
+        modifiers: KeyModifier::NONE,
+        repeat: false,
+        timestamp: ts,
+    }));
+    run_frame(app);
+    app.push_input(InputEvent::Key(KeyEvent {
+        r#type: KeyEventType::Up,
+        key,
+        modifiers: KeyModifier::NONE,
+        repeat: false,
+        timestamp: ts + 1,
+    }));
+    run_frame(app);
+}
 
 fn push_move(app: &mut Application, x: f32, y: f32, ts: u64) {
     app.push_input(InputEvent::Mouse(SafeMouseEvent {
@@ -30,6 +57,7 @@ fn push_wheel(app: &mut Application, y: f32, ts: u64) {
 
 #[test]
 fn anisotropic_scale_layout_mouse_position_and_scroll_target_over_children() {
+    let _guard = lock_app();
     let settings = EmbeddedSettings::new(640, 240).with_scale(0.25, 0.3375, 2.0);
     let mut app = Application::embedded(settings).expect("embedded flowi");
 
@@ -92,6 +120,7 @@ fn anisotropic_scale_layout_mouse_position_and_scroll_target_over_children() {
 
 #[test]
 fn font_floor_keeps_small_text_at_least_8px_physical() {
+    let _guard = lock_app();
     let settings = EmbeddedSettings::new(640, 240).with_scale(0.25, 0.3375, 2.0);
     let mut app = Application::embedded(settings).expect("embedded flowi");
 
@@ -129,6 +158,7 @@ fn font_floor_keeps_small_text_at_least_8px_physical() {
 
 #[test]
 fn scroll_area_vertical_horizontal_and_scroll_to_widget_scale_with_pixel_aspect() {
+    let _guard = lock_app();
     let settings = EmbeddedSettings::new(640, 240).with_scale(0.25, 0.3375, 2.0);
     let mut app = Application::embedded(settings).expect("embedded flowi");
 
@@ -182,22 +212,7 @@ fn scroll_area_vertical_horizontal_and_scroll_to_widget_scale_with_pixel_aspect(
     app.end_frame();
     run_vertical(&mut app);
     for step in 0..10u64 {
-        app.push_input(InputEvent::Key(KeyEvent {
-            r#type: KeyEventType::Down,
-            key: Key::Down,
-            modifiers: KeyModifier::NONE,
-            repeat: false,
-            timestamp: 10 + step * 2,
-        }));
-        run_vertical(&mut app);
-        app.push_input(InputEvent::Key(KeyEvent {
-            r#type: KeyEventType::Up,
-            key: Key::Down,
-            modifiers: KeyModifier::NONE,
-            repeat: false,
-            timestamp: 11 + step * 2,
-        }));
-        run_vertical(&mut app);
+        push_key_tap(&mut app, Key::Down, 10 + step * 2, run_vertical);
     }
     for _ in 0..40 {
         run_vertical(&mut app);
@@ -213,6 +228,7 @@ fn scroll_area_vertical_horizontal_and_scroll_to_widget_scale_with_pixel_aspect(
 
 #[test]
 fn scroll_area_horizontal_wheel_scales_with_pixel_aspect() {
+    let _guard = lock_app();
     let settings = EmbeddedSettings::new(640, 240).with_scale(0.25, 0.3375, 2.0);
     let mut app = Application::embedded(settings).expect("embedded flowi");
 

@@ -859,7 +859,7 @@ FlVec2 ui_mouse_window_position(void) {
 }
 
 FlVec2 ui_viewport_size(void) {
-    return (FlVec2) { g_ui_ctx->layout_width, g_ui_ctx->layout_height };
+    return ui_get_screen_size();
 }
 
 // Scroll Target registration. A plain layout area never enters item_state on its own: only ui_item_behavior

@@ -3,6 +3,7 @@
 #include <math.h>
 #include "external/clay/clay.h"
 #include "input_actions.h"
+#include "menu/ui_menu_core.h"
 #include "ui_private.h"
 
 static bool popup_overflows(float pos, float size, float screen) {
@@ -124,7 +125,15 @@ u32 ui_popup_active_scope_id(void) {
 void ui_popup_close_scope(FlLayoutId anchor_id) {
     FlUiCtx* ctx = g_ui_ctx;
     u32 scope = ui_layout_id_to_clay_id(anchor_id);
-    if (scope != 0 && ctx->popup_focus_scope_id == scope) {
+    if (scope == 0 || ctx->popup_focus_scope_id != scope) {
+        return;
+    }
+    if (ctx->modal_scope_id == scope) {
+        return;
+    }
+    if (menu_owned_by(ctx, scope)) {
+        menu_close_internal(ctx);
+    } else {
         ui_popup_close_internal(ctx);
     }
 }

@@ -1,5 +1,7 @@
 //! Regression tests for slider precision, endpoint snapping, and non-finite/wide-span guards.
 
+use std::sync::Mutex;
+
 use flowi::{
     col, element_state, grow, slider_float_with, slider_int_with, Application, EmbeddedSettings,
     InputEvent, Key, MouseButton, MouseButtonData, MouseEventKind, MouseMoveData, SafeMouseEvent,
@@ -7,6 +9,8 @@ use flowi::{
 };
 
 mod common;
+
+static APP_LOCK: Mutex<()> = Mutex::new(());
 
 trait BoundValue: Copy {
     fn emit(label: &str, value: &mut Self, min: Self, max: Self, cfg: SliderConfig);
@@ -313,6 +317,7 @@ fn check_non_finite_inputs(app: &mut Application) {
 
 #[test]
 fn headless_slider_precision_endpoints_and_guards() {
+    let _guard = APP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut app = Application::new(400, 200, true);
     check_int_full_range(&mut app);
     check_float_endpoints(&mut app, "ep_lin_asym", -0.3, 1.7, false);
@@ -450,6 +455,7 @@ fn check_embedded_hidpi_slider(case: HiDpiSliderCase) {
 
 #[test]
 fn embedded_slider_hidpi_and_pixel_aspect_pointer_mapping() {
+    let _guard = APP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     check_embedded_hidpi_slider(HiDpiSliderCase {
         id: "hidpi_slider_2x",
         ui_scale: 2.0,
