@@ -42,6 +42,14 @@ typedef struct FlPluginWidgetConfig {
 typedef struct FlPluginCheckboxConfig {
     // Whether the label is on the left of the box instead of the right.
     bool label_on_left;
+    // The size of the box, in pixels (0 uses 24).
+    float box_size;
+    // The gap between the box and the label, in pixels (0 uses 16).
+    float gap;
+    // The corner radius of the box, in pixels (0 uses 8).
+    float corner_radius;
+    // The border width of the box, in pixels (0 uses 2).
+    float border_width;
     // The settings shared by every widget.
     FlPluginWidgetConfig widget;
 } FlPluginCheckboxConfig;
@@ -102,9 +110,13 @@ static_assert(offsetof(FlPluginWidgetConfig, child_padding) == 32, "FlPluginWidg
 static_assert(offsetof(FlPluginWidgetConfig, focusable) == 36, "FlPluginWidgetConfig.focusable offset drift");
 static_assert(offsetof(FlPluginWidgetConfig, auto_focus) == 40, "FlPluginWidgetConfig.auto_focus offset drift");
 static_assert(offsetof(FlPluginWidgetConfig, tab_index) == 44, "FlPluginWidgetConfig.tab_index offset drift");
-static_assert(sizeof(FlPluginCheckboxConfig) == 56, "FlPluginCheckboxConfig size drift");
+static_assert(sizeof(FlPluginCheckboxConfig) == 72, "FlPluginCheckboxConfig size drift");
 static_assert(offsetof(FlPluginCheckboxConfig, label_on_left) == 0, "FlPluginCheckboxConfig.label_on_left offset drift");
-static_assert(offsetof(FlPluginCheckboxConfig, widget) == 8, "FlPluginCheckboxConfig.widget offset drift");
+static_assert(offsetof(FlPluginCheckboxConfig, box_size) == 4, "FlPluginCheckboxConfig.box_size offset drift");
+static_assert(offsetof(FlPluginCheckboxConfig, gap) == 8, "FlPluginCheckboxConfig.gap offset drift");
+static_assert(offsetof(FlPluginCheckboxConfig, corner_radius) == 12, "FlPluginCheckboxConfig.corner_radius offset drift");
+static_assert(offsetof(FlPluginCheckboxConfig, border_width) == 16, "FlPluginCheckboxConfig.border_width offset drift");
+static_assert(offsetof(FlPluginCheckboxConfig, widget) == 24, "FlPluginCheckboxConfig.widget offset drift");
 static_assert(sizeof(FlPluginSliderConfig) == 80, "FlPluginSliderConfig size drift");
 static_assert(offsetof(FlPluginSliderConfig, format) == 0, "FlPluginSliderConfig.format offset drift");
 static_assert(offsetof(FlPluginSliderConfig, step) == 16, "FlPluginSliderConfig.step offset drift");

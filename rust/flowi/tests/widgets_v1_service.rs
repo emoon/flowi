@@ -115,6 +115,10 @@ impl WidgetsV1Host for PanelHost {
             &mut checked,
             CheckboxConfig {
                 label_on_left: config.label_on_left,
+                box_size: config.box_size,
+                gap: config.gap,
+                corner_radius: config.corner_radius,
+                border_width: config.border_width,
                 widget: Self::lower_widget(config.widget, &scoped_id),
             },
         );

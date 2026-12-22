@@ -163,15 +163,27 @@ const _: () = {
 pub struct CheckboxConfig {
     /// Whether the label is on the left of the box instead of the right.
     pub label_on_left: bool,
+    /// The size of the box, in pixels (0 uses 24).
+    pub box_size: f32,
+    /// The gap between the box and the label, in pixels (0 uses 16).
+    pub gap: f32,
+    /// The corner radius of the box, in pixels (0 uses 8).
+    pub corner_radius: f32,
+    /// The border width of the box, in pixels (0 uses 2).
+    pub border_width: f32,
     /// The settings shared by every widget.
     pub widget: crate::sys::WidgetConfig,
 }
 
 const _: () = {
-    assert!(core::mem::size_of::<CheckboxConfig>() == 64, "CheckboxConfig size drift");
+    assert!(core::mem::size_of::<CheckboxConfig>() == 80, "CheckboxConfig size drift");
     assert!(core::mem::align_of::<CheckboxConfig>() == 8, "CheckboxConfig align drift");
     assert!(core::mem::offset_of!(CheckboxConfig, label_on_left) == 0, "CheckboxConfig.label_on_left offset drift");
-    assert!(core::mem::offset_of!(CheckboxConfig, widget) == 8, "CheckboxConfig.widget offset drift");
+    assert!(core::mem::offset_of!(CheckboxConfig, box_size) == 4, "CheckboxConfig.box_size offset drift");
+    assert!(core::mem::offset_of!(CheckboxConfig, gap) == 8, "CheckboxConfig.gap offset drift");
+    assert!(core::mem::offset_of!(CheckboxConfig, corner_radius) == 12, "CheckboxConfig.corner_radius offset drift");
+    assert!(core::mem::offset_of!(CheckboxConfig, border_width) == 16, "CheckboxConfig.border_width offset drift");
+    assert!(core::mem::offset_of!(CheckboxConfig, widget) == 24, "CheckboxConfig.widget offset drift");
 };
 
 /// Settings for a switch.
@@ -384,6 +396,16 @@ pub struct TextInputConfig {
     pub placeholder: crate::sys::RawStr,
     /// The minimum width of the input, in pixels (200 by default).
     pub min_width: f32,
+    /// The height of the input, in pixels (0 uses 44).
+    ///
+    /// Setting it also removes default vertical inner padding so the text centers cleanly inside compact fields.
+    pub height: f32,
+    /// The horizontal padding inside the input, in pixels (0 uses 8).
+    pub padding_h: f32,
+    /// The corner radius of the input, in pixels (0 uses 8).
+    pub corner_radius: f32,
+    /// The border width of the input, in pixels (0 uses 2).
+    pub border_width: f32,
     /// Whether the input shows a character count, such as "15/100". It needs `max_length`.
     pub show_character_count: bool,
     /// Whether the input has no border, background or padding and fills the box it is in.
@@ -397,15 +419,19 @@ pub struct TextInputConfig {
 }
 
 const _: () = {
-    assert!(core::mem::size_of::<TextInputConfig>() == 112, "TextInputConfig size drift");
+    assert!(core::mem::size_of::<TextInputConfig>() == 128, "TextInputConfig size drift");
     assert!(core::mem::align_of::<TextInputConfig>() == 8, "TextInputConfig align drift");
     assert!(core::mem::offset_of!(TextInputConfig, max_length) == 0, "TextInputConfig.max_length offset drift");
     assert!(core::mem::offset_of!(TextInputConfig, allowed_chars) == 8, "TextInputConfig.allowed_chars offset drift");
     assert!(core::mem::offset_of!(TextInputConfig, password_mode) == 24, "TextInputConfig.password_mode offset drift");
     assert!(core::mem::offset_of!(TextInputConfig, placeholder) == 32, "TextInputConfig.placeholder offset drift");
     assert!(core::mem::offset_of!(TextInputConfig, min_width) == 48, "TextInputConfig.min_width offset drift");
-    assert!(core::mem::offset_of!(TextInputConfig, show_character_count) == 52, "TextInputConfig.show_character_count offset drift");
-    assert!(core::mem::offset_of!(TextInputConfig, borderless) == 53, "TextInputConfig.borderless offset drift");
-    assert!(core::mem::offset_of!(TextInputConfig, widget) == 56, "TextInputConfig.widget offset drift");
+    assert!(core::mem::offset_of!(TextInputConfig, height) == 52, "TextInputConfig.height offset drift");
+    assert!(core::mem::offset_of!(TextInputConfig, padding_h) == 56, "TextInputConfig.padding_h offset drift");
+    assert!(core::mem::offset_of!(TextInputConfig, corner_radius) == 60, "TextInputConfig.corner_radius offset drift");
+    assert!(core::mem::offset_of!(TextInputConfig, border_width) == 64, "TextInputConfig.border_width offset drift");
+    assert!(core::mem::offset_of!(TextInputConfig, show_character_count) == 68, "TextInputConfig.show_character_count offset drift");
+    assert!(core::mem::offset_of!(TextInputConfig, borderless) == 69, "TextInputConfig.borderless offset drift");
+    assert!(core::mem::offset_of!(TextInputConfig, widget) == 72, "TextInputConfig.widget offset drift");
 };
 

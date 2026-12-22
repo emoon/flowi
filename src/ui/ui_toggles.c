@@ -50,12 +50,42 @@ static void toggle_flip_on_click(FlSignal signal, bool* value) {
     }
 }
 
-static void checkbox_draw_mark(f32 check_anim_t, float box_size) {
+typedef struct CheckboxLook {
+    float box_size;
+    float gap;
+    float radius;
+    u16 border_width;
+    FlLayoutSizingAxis row_height;
+    float mark_base;
+} CheckboxLook;
+
+static float positive_or(float value, float fallback) {
+    return value > 0.0f ? value : fallback;
+}
+
+static CheckboxLook checkbox_geometry(const FlCheckboxConfig* cfg) {
+    const float max_dim = 65535.0f;
+    const bool custom_size = cfg->box_size > 0.0f && isfinite(cfg->box_size);
+    const float box_size = custom_size ? min(cfg->box_size, max_dim) : (float)FlSpacing_LG;
+    const float raw_border = positive_or(cfg->border_width, (float)FlBorderWidth_Medium);
+    const float raw_gap = positive_or(cfg->gap, (float)FlSpacing_MD);
+    const float raw_radius = positive_or(cfg->corner_radius, (float)FlRadius_MD);
+    return (CheckboxLook) {
+        .box_size = box_size,
+        .gap = isfinite(raw_gap) ? min(raw_gap, max_dim) : (float)FlSpacing_MD,
+        .radius = isfinite(raw_radius) ? min(raw_radius, max_dim) : (float)FlRadius_MD,
+        .border_width = isfinite(raw_border) ? (u16)clamp(raw_border, 0.0f, max_dim) : (u16)FlBorderWidth_Medium,
+        .row_height = custom_size ? sizing_fit() : sizing_fixed(box_size + FlSpacing_SM),
+        .mark_base = max(box_size * (2.0f / 3.0f), 0.0f),
+    };
+}
+
+static void checkbox_draw_mark(f32 check_anim_t, float mark_base) {
     if (check_anim_t <= 0.01f) {
         return;
     }
     FlColor checkmark_color = (FlColor) { 0, 0, 0, 255 }; // Dark checkmark on accent background
-    float checkmark_size = (box_size - FlSpacing_SM) * check_anim_t;
+    float checkmark_size = mark_base * check_anim_t;
     ui_layout_area(.sizing = { sizing_fixed(checkmark_size), sizing_fixed(checkmark_size) }) {
         ui_image(g_ui_ctx->shared->icons[FlIcon_Checkmark], .color = checkmark_color);
     }
@@ -72,8 +102,7 @@ FlSignal ui_checkbox_impl(FlString label, bool* checked, FlCheckboxConfig cfg) {
     // Flip the caller's bool on click, before the animation target is read below.
     toggle_flip_on_click(signal, checked);
 
-    // Fixed checkbox box size (24px)
-    const float box_size = (float)FlSpacing_LG;
+    const CheckboxLook look = checkbox_geometry(&cfg);
 
     // Checkmark fill animation, eased via the shared toggle helper (as for the switch knob and the radio dot).
     f32 check_anim_t = toggle_anim_value(item, *checked);
@@ -87,16 +116,16 @@ FlSignal ui_checkbox_impl(FlString label, bool* checked, FlCheckboxConfig cfg) {
     FlColor box_border = toggle_border_color(theme, item, check_anim_t);
 
     // The ID is on the container so clicking anywhere (box or text) toggles the checkbox.
-    ui_layout_area_id(checkbox_id, .sizing = { sizing_grow(0), sizing_fixed(box_size + FlSpacing_SM) },
-                      .direction = LayoutDirection_LeftToRight, .child_gap = FlSpacing_MD,
+    ui_layout_area_id(checkbox_id, .sizing = { sizing_fit(), look.row_height },
+                      .direction = LayoutDirection_LeftToRight, .child_gap = (u16)clamp(look.gap, 0.0f, 65535.0f),
                       .child_alignment = ui_align(Left, Center), .color = UI_HIT_TEST_FILL(2)) {
         toggle_label(label, cfg.label_on_left, text_color);
 
-        ui_layout_area(.sizing = { sizing_fixed(box_size), sizing_fixed(box_size) },
-                       .radius = corner_radius(FlRadius_MD), .color = box_bg,
+        ui_layout_area(.sizing = { sizing_fixed(look.box_size), sizing_fixed(look.box_size) },
+                       .radius = corner_radius(look.radius), .color = box_bg,
                        .child_alignment = ui_align(Center, Center),
-                       .border = fl_border(box_border, FlBorderWidth_Medium)) {
-            checkbox_draw_mark(check_anim_t, box_size);
+                       .border = fl_border(box_border, look.border_width)) {
+            checkbox_draw_mark(check_anim_t, look.mark_base);
         }
 
         toggle_label(label, !cfg.label_on_left, text_color);
@@ -122,10 +151,6 @@ typedef struct SwitchLook {
     FlColor track_border;
     FlColor knob_color;
 } SwitchLook;
-
-static float positive_or(float value, float fallback) {
-    return value > 0.0f ? value : fallback;
-}
 
 // Track / knob geometry, each dimension config-driven with 0 meaning "keep the default": a pill twice as
 // wide as it is tall (48x24) with a circular knob inset 2px inside it. The knob size is derived from the
@@ -246,8 +271,8 @@ static void radio_draw_dot(const RadioStyle* style, f32 dot_t) {
         return;
     }
     float dot_size = style->dot_max * dot_t;
-    ui_layout_area(.sizing = { sizing_fixed(dot_size), sizing_fixed(dot_size) },
-                   .radius = corner_radius(FlRadius_Full), .color = style->dot_color) {}
+    ui_layout_area(.sizing = { sizing_fixed(dot_size), sizing_fixed(dot_size) }, .radius = corner_radius(FlRadius_Full),
+                   .color = style->dot_color) {}
 }
 
 // Same per-instance id as the behavior pass; selection is already resolved, so this pass only draws
@@ -301,7 +326,7 @@ FlSignal ui_radio_group_impl(FlString* options, int option_count, int* selected_
         .theme = theme,
         .text_color = toggle_color_or(cfg.widget.text_color, theme->text.primary),
         .dot_color = theme->interactive.base,
-        .circle_size = (float)FlSpacing_LG,                         // 24
+        .circle_size = (float)FlSpacing_LG,                   // 24
         .dot_max = (float)FlSpacing_LG - (float)FlSpacing_SM, // dot diameter at full selection (scaled by anim)
     };
 

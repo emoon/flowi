@@ -46,15 +46,27 @@ const _: () = {
 pub struct PluginCheckboxConfig {
     /// Whether the label is on the left of the box instead of the right.
     pub label_on_left: bool,
+    /// The size of the box, in pixels (0 uses 24).
+    pub box_size: f32,
+    /// The gap between the box and the label, in pixels (0 uses 16).
+    pub gap: f32,
+    /// The corner radius of the box, in pixels (0 uses 8).
+    pub corner_radius: f32,
+    /// The border width of the box, in pixels (0 uses 2).
+    pub border_width: f32,
     /// The settings shared by every widget.
     pub widget: crate::abi::PluginWidgetConfig,
 }
 
 const _: () = {
-    assert!(core::mem::size_of::<PluginCheckboxConfig>() == 56, "PluginCheckboxConfig size drift");
+    assert!(core::mem::size_of::<PluginCheckboxConfig>() == 72, "PluginCheckboxConfig size drift");
     assert!(core::mem::align_of::<PluginCheckboxConfig>() == 8, "PluginCheckboxConfig align drift");
     assert!(core::mem::offset_of!(PluginCheckboxConfig, label_on_left) == 0, "PluginCheckboxConfig.label_on_left offset drift");
-    assert!(core::mem::offset_of!(PluginCheckboxConfig, widget) == 8, "PluginCheckboxConfig.widget offset drift");
+    assert!(core::mem::offset_of!(PluginCheckboxConfig, box_size) == 4, "PluginCheckboxConfig.box_size offset drift");
+    assert!(core::mem::offset_of!(PluginCheckboxConfig, gap) == 8, "PluginCheckboxConfig.gap offset drift");
+    assert!(core::mem::offset_of!(PluginCheckboxConfig, corner_radius) == 12, "PluginCheckboxConfig.corner_radius offset drift");
+    assert!(core::mem::offset_of!(PluginCheckboxConfig, border_width) == 16, "PluginCheckboxConfig.border_width offset drift");
+    assert!(core::mem::offset_of!(PluginCheckboxConfig, widget) == 24, "PluginCheckboxConfig.widget offset drift");
 };
 
 /// Settings for a slider.

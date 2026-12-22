@@ -90,6 +90,14 @@ impl<'a> PluginWidgetConfig<'a> {
 pub struct PluginCheckboxConfig<'a> {
     /// Whether the label is on the left of the box instead of the right.
     pub label_on_left: bool,
+    /// The size of the box, in pixels (0 uses 24).
+    pub box_size: f32,
+    /// The gap between the box and the label, in pixels (0 uses 16).
+    pub gap: f32,
+    /// The corner radius of the box, in pixels (0 uses 8).
+    pub corner_radius: f32,
+    /// The border width of the box, in pixels (0 uses 2).
+    pub border_width: f32,
     /// The settings shared by every widget.
     pub widget: PluginWidgetConfig<'a>,
 }
@@ -99,6 +107,10 @@ impl PluginCheckboxConfig<'_> {
     pub(crate) fn to_raw(self) -> crate::abi::PluginCheckboxConfig {
         crate::abi::PluginCheckboxConfig {
             label_on_left: self.label_on_left,
+            box_size: self.box_size,
+            gap: self.gap,
+            corner_radius: self.corner_radius,
+            border_width: self.border_width,
             widget: self.widget.to_raw(),
         }
     }
@@ -111,6 +123,10 @@ impl<'a> PluginCheckboxConfig<'a> {
     pub(crate) unsafe fn from_raw(raw: crate::abi::PluginCheckboxConfig) -> Self {
         Self {
             label_on_left: raw.label_on_left,
+            box_size: raw.box_size,
+            gap: raw.gap,
+            corner_radius: raw.corner_radius,
+            border_width: raw.border_width,
             // SAFETY: caller guarantees nested `RawStr` views in `raw.widget` remain valid for `'a`.
             widget: unsafe { PluginWidgetConfig::from_raw(raw.widget) },
         }

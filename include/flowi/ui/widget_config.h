@@ -118,6 +118,14 @@ typedef struct FlSliderConfig {
 typedef struct FlCheckboxConfig {
     // Whether the label is on the left of the box instead of the right.
     bool label_on_left;
+    // The size of the box, in pixels (0 uses 24).
+    float box_size;
+    // The gap between the box and the label, in pixels (0 uses 16).
+    float gap;
+    // The corner radius of the box, in pixels (0 uses 8).
+    float corner_radius;
+    // The border width of the box, in pixels (0 uses 2).
+    float border_width;
     // The settings shared by every widget.
     FlWidgetConfig widget;
 } FlCheckboxConfig;
@@ -253,6 +261,16 @@ typedef struct FlTextInputConfig {
     FlString placeholder;
     // The minimum width of the input, in pixels (200 by default).
     float min_width;
+    // The height of the input, in pixels (0 uses 44).
+    //
+    // Setting it also removes default vertical inner padding so the text centers cleanly inside compact fields.
+    float height;
+    // The horizontal padding inside the input, in pixels (0 uses 8).
+    float padding_h;
+    // The corner radius of the input, in pixels (0 uses 8).
+    float corner_radius;
+    // The border width of the input, in pixels (0 uses 2).
+    float border_width;
     // Whether the input shows a character count, such as "15/100". It needs `max_length`.
     bool show_character_count;
     // Whether the input has no border, background or padding and fills the box it is in.

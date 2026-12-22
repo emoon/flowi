@@ -10,6 +10,7 @@
 #include "ui.h"
 #include "ui_private.h"
 #include "ui_text_edit.h"
+#include "ui_tokens.h"
 #include "ui_variant_helpers.h"
 #include "ui_virtual_keyboard.h"
 #include <math.h>
@@ -30,7 +31,6 @@ static inline float ui_scale_x_of(const FlUiCtx* ctx) {
 static const float s_widget_height = (float)FlWidgetHeight_SM;
 static const float s_border_width = (float)FlBorderWidth_Medium;
 static const float s_inner_padding = (float)FlSpacing_SM;
-static const float s_inner_height = (float)FlWidgetHeight_SM - (float)FlBorderWidth_Medium * 2.0f;
 
 // One text input for the duration of a frame.
 typedef struct TextField {
@@ -195,7 +195,8 @@ typedef struct FieldBox {
     FlLayoutSizingAxis inner_width;
     FlLayoutSizingAxis inner_height;
     float border;
-    float padding;
+    float padding_h;
+    float padding_v;
     float radius;
     float content_height; // height of the box the text is centered in
     float visible_width;  // width the text scrolls in
@@ -230,19 +231,35 @@ static Clay_SizingAxis clay_fixed(float size) {
     return (Clay_SizingAxis) { .type = CLAY__SIZING_TYPE_FIXED, .size = { .minMax = { .min = size, .max = size } } };
 }
 
+static float clamp_positive_or(float value, float fallback, float max_value) {
+    if (value > 0.0f && isfinite(value)) {
+        return min(value, max_value);
+    }
+    return fallback;
+}
+
 static FieldBox bordered_box(const FlTextInputConfig* cfg) {
-    const float min_width = cfg->min_width > 0.0f ? cfg->min_width : 200.0f;
-    const float inner_width = min_width - (s_border_width * 2.0f);
+    const float max_pad = 65535.0f;
+    const float min_width = clamp_positive_or(cfg->min_width, 200.0f, max_pad);
+    const float custom_height = clamp_positive_or(cfg->height, 0.0f, max_pad);
+    const float height = custom_height > 0.0f ? custom_height : s_widget_height;
+    const float border = (float)(u16)clamp_positive_or(cfg->border_width, s_border_width, max_pad);
+    const float inner_width = max(min_width - (border * 2.0f), 0.0f);
+    const float inner_height = max(height - (border * 2.0f), 0.0f);
+    const float padding_h = (float)(u16)clamp_positive_or(cfg->padding_h, s_inner_padding, max_pad);
+    const float padding_v = custom_height > 0.0f ? 0.0f : s_inner_padding;
+    const float radius = clamp_positive_or(cfg->corner_radius, (float)FlRadius_MD, max_pad);
     return (FieldBox) {
         .outer_width = sizing_fixed(min_width),
-        .outer_height = sizing_fixed(s_widget_height),
+        .outer_height = sizing_fixed(height),
         .inner_width = sizing_fixed(inner_width),
-        .inner_height = sizing_fixed(s_inner_height),
-        .border = s_border_width,
-        .padding = s_inner_padding,
-        .radius = (float)FlRadius_MD,
-        .content_height = s_inner_height,
-        .visible_width = inner_width - (s_inner_padding * 2.0f),
+        .inner_height = sizing_fixed(inner_height),
+        .border = border,
+        .padding_h = padding_h,
+        .padding_v = padding_v,
+        .radius = radius,
+        .content_height = inner_height,
+        .visible_width = max(inner_width - (padding_h * 2.0f), 0.0f),
     };
 }
 
@@ -284,22 +301,25 @@ static void render_cursor(const TextField* f, const FieldBox* box, u32 clay_id) 
     const float scale_x = ui_scale_x_of(ctx);
     const float text_height = ui_text_edit_measure(ctx, S("M")).y;
     const float text_top = (box->content_height * scale - text_height) / 2.0f;
+    const bool compact = f->cfg->height > 0.0f && isfinite(f->cfg->height);
+    const float cursor_h
+        = compact ? min(text_height + 4.0f * scale, max(box->content_height * scale - 2.0f * scale, text_height))
+                  : text_height + 4.0f * scale;
+    const float cursor_top = compact ? (box->content_height * scale - cursor_h) / 2.0f : text_top - 1.0f * scale;
     const FlColor color = ui_get_theme_colors(ctx)->text.primary;
 
     // Unique per-frame id for the cursor element.
     Clay__OpenElementWithId((Clay_ElementId) { .id = 0xFFFF0000 + (u32)(ctx->frame_counter & 0xFFFF) });
 
-    // Slightly taller than the text, offset 1px up so it extends 1px above and 3px below.
     Clay_ElementDeclaration cursor_decl = {
-        .layout
-        = { .sizing = { .width = clay_fixed(2.0f * scale_x), .height = clay_fixed(text_height + 4.0f * scale) } },
+        .layout = { .sizing = { .width = clay_fixed(2.0f * scale_x), .height = clay_fixed(cursor_h) } },
         .backgroundColor = (Clay_Color) { color.r, color.g, color.b, color.a },
-        .floating = { .attachTo = CLAY_ATTACH_TO_ELEMENT_WITH_ID,
-                      .parentId = clay_id,
-                      .attachPoints = { .element = CLAY_ATTACH_POINT_LEFT_TOP, .parent = CLAY_ATTACH_POINT_LEFT_TOP },
-                      .offset = { .x = box->padding * scale_x + cursor_offset(f) - state->scroll_offset_x,
-                                  .y = text_top - 1.0f * scale },
-                      .zIndex = 10 },
+        .floating
+        = { .attachTo = CLAY_ATTACH_TO_ELEMENT_WITH_ID,
+            .parentId = clay_id,
+            .attachPoints = { .element = CLAY_ATTACH_POINT_LEFT_TOP, .parent = CLAY_ATTACH_POINT_LEFT_TOP },
+            .offset = { .x = box->padding_h * scale_x + cursor_offset(f) - state->scroll_offset_x, .y = cursor_top },
+            .zIndex = 10 },
     };
 
     Clay__ConfigureOpenElement(cursor_decl);
@@ -371,8 +391,8 @@ static void render_field(const TextField* f, FlLayoutId input_id, bool focused) 
         // Inner content area with clipping for horizontal scroll
         ui_layout_area_id(
             input_id, .sizing = { box.inner_width, box.inner_height },
-            .padding = padding_all(box.padding), .color = bg_color,
-            .radius = corner_radius(box.radius - box.border),
+            .padding = fl_padding_hv(box.padding_h, box.padding_v), .color = bg_color,
+            .radius = corner_radius(max(box.radius - box.border, 0.0f)),
             .child_alignment = ui_align(Left, Center),
             .clip = { .horizontal = true,
                       .vertical = false,

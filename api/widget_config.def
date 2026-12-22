@@ -105,6 +105,14 @@ struct SliderConfig {
 struct CheckboxConfig {
     /// Whether the label is on the left of the box instead of the right.
     label_on_left: bool,
+    /// The size of the box, in pixels (0 uses 24).
+    box_size: f32,
+    /// The gap between the box and the label, in pixels (0 uses 16).
+    gap: f32,
+    /// The corner radius of the box, in pixels (0 uses 8).
+    corner_radius: f32,
+    /// The border width of the box, in pixels (0 uses 2).
+    border_width: f32,
     /// The settings shared by every widget.
     widget: WidgetConfig,
 }
@@ -248,6 +256,16 @@ struct TextInputConfig {
     placeholder: String,
     /// The minimum width of the input, in pixels (200 by default).
     min_width: f32,
+    /// The height of the input, in pixels (0 uses 44).
+    ///
+    /// Setting it also removes default vertical inner padding so the text centers cleanly inside compact fields.
+    height: f32,
+    /// The horizontal padding inside the input, in pixels (0 uses 8).
+    padding_h: f32,
+    /// The corner radius of the input, in pixels (0 uses 8).
+    corner_radius: f32,
+    /// The border width of the input, in pixels (0 uses 2).
+    border_width: f32,
     /// Whether the input shows a character count, such as "15/100". It needs `max_length`.
     show_character_count: bool,
     /// Whether the input has no border, background or padding and fills the box it is in.

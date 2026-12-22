@@ -106,6 +106,14 @@ impl WidgetConfig<'_> {
 pub struct CheckboxConfig<'a> {
     /// Whether the label is on the left of the box instead of the right.
     pub label_on_left: bool,
+    /// The size of the box, in pixels (0 uses 24).
+    pub box_size: f32,
+    /// The gap between the box and the label, in pixels (0 uses 16).
+    pub gap: f32,
+    /// The corner radius of the box, in pixels (0 uses 8).
+    pub corner_radius: f32,
+    /// The border width of the box, in pixels (0 uses 2).
+    pub border_width: f32,
     /// The settings shared by every widget.
     pub widget: crate::generated::widget_config::WidgetConfig<'a>,
 }
@@ -122,6 +130,10 @@ impl Default for CheckboxConfig<'_> {
         let zero: crate::sys::CheckboxConfig = unsafe { core::mem::zeroed() };
         CheckboxConfig {
             label_on_left: zero.label_on_left,
+            box_size: zero.box_size,
+            gap: zero.gap,
+            corner_radius: zero.corner_radius,
+            border_width: zero.border_width,
             widget: Default::default(),
         }
     }
@@ -135,6 +147,10 @@ impl CheckboxConfig<'_> {
     pub(crate) fn to_sys(self) -> crate::sys::CheckboxConfig {
         crate::sys::CheckboxConfig {
             label_on_left: self.label_on_left,
+            box_size: self.box_size,
+            gap: self.gap,
+            corner_radius: self.corner_radius,
+            border_width: self.border_width,
             widget: self.widget.to_sys(),
         }
     }
@@ -578,6 +594,16 @@ pub struct TextInputConfig<'a> {
     pub placeholder: &'a str,
     /// The minimum width of the input, in pixels (200 by default).
     pub min_width: f32,
+    /// The height of the input, in pixels (0 uses 44).
+    ///
+    /// Setting it also removes default vertical inner padding so the text centers cleanly inside compact fields.
+    pub height: f32,
+    /// The horizontal padding inside the input, in pixels (0 uses 8).
+    pub padding_h: f32,
+    /// The corner radius of the input, in pixels (0 uses 8).
+    pub corner_radius: f32,
+    /// The border width of the input, in pixels (0 uses 2).
+    pub border_width: f32,
     /// Whether the input shows a character count, such as "15/100". It needs `max_length`.
     pub show_character_count: bool,
     /// Whether the input has no border, background or padding and fills the box it is in.
@@ -606,6 +632,10 @@ impl Default for TextInputConfig<'_> {
             password_mode: zero.password_mode,
             placeholder: "",
             min_width: zero.min_width,
+            height: zero.height,
+            padding_h: zero.padding_h,
+            corner_radius: zero.corner_radius,
+            border_width: zero.border_width,
             show_character_count: zero.show_character_count,
             borderless: zero.borderless,
             widget: Default::default(),
@@ -629,6 +659,10 @@ impl TextInputConfig<'_> {
                 password_mode: self.password_mode,
                 placeholder: { let s = self.placeholder; crate::sys::fl_frame_str(s.as_ptr() as *const core::ffi::c_char, s.len()) },
                 min_width: self.min_width,
+                height: self.height,
+                padding_h: self.padding_h,
+                corner_radius: self.corner_radius,
+                border_width: self.border_width,
                 show_character_count: self.show_character_count,
                 borderless: self.borderless,
                 widget: self.widget.to_sys(),
