@@ -173,6 +173,7 @@ static bool app_attach_window(FlApp* app, FlAppWindow* w, const WindowAttach* at
     if (w->dock_workspace_to_bind) {
         ui_ctx_set_dock_workspace(w->ctx, w->dock_workspace_to_bind);
     }
+    ui_ctx_set_clipboard_enabled(w->ctx, !app->headless);
 
     app->windows[app->window_count++] = w;
     return true;

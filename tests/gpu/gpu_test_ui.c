@@ -242,6 +242,109 @@ static int check_dynamic_image(FlArena* arena, FlUiCtx* ctx, ImageHandle handle)
     return 0;
 }
 
+static bool is_gray_channel(u8 c) {
+    return c > 15 && c < 240;
+}
+
+static bool is_checkerboard_pixel_ok(const u8* px, int x, int y, int half_w, int half_h) {
+    const bool expect_white = ((x >= half_w) != (y >= half_h));
+    if (expect_white) {
+        return px[0] > 240 && px[1] > 240 && px[2] > 240 && px[3] > 240;
+    }
+    return px[0] < 15 && px[1] < 15 && px[2] < 15 && px[3] > 240;
+}
+
+static int check_checkerboard_quadrants(const FlPixelReadback* buf, int x0, int w, int h, const char* msg) {
+    const u8* pixels = (const u8*)buf->pixels;
+    for_count(y, h) {
+        for_count(x, w) {
+            const u8* px = pixels + ((size_t)y * (size_t)buf->width + (size_t)(x0 + x)) * 4u;
+            CHECK(is_checkerboard_pixel_ok(px, x, y, w / 2, h / 2), msg);
+        }
+    }
+    return 0;
+}
+
+static u32 count_gray_in_region(const FlPixelReadback* buf, int x0, int w, int h) {
+    const u8* pixels = (const u8*)buf->pixels;
+    u32 gray = 0;
+    for_count(y, h) {
+        for_count(x, w) {
+            if (is_gray_channel(pixels[((size_t)y * (size_t)buf->width + (size_t)(x0 + x)) * 4u])) {
+                gray++;
+            }
+        }
+    }
+    return gray;
+}
+
+static int check_single_filter_checkerboard(FlUiCtx* ctx, FlDynamicImage* dyn, FlImageFilter filter) {
+    for_count(i, 2) {
+        (void)i;
+        set_layout_size(ctx, UI_IMAGE_LAYOUT_W, UI_IMAGE_LAYOUT_H);
+        ui_update_begin(ctx);
+        ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
+            ui_dynamic_image(dyn, .color = ui_color(255, 255, 255, 255), .fill_container = true, .filter = filter);
+        }
+        ui_update_end(ctx, 1.0f / 60.0f);
+    }
+    FlPixelReadback buf = { 0 };
+    CHECK(render_seam_read_pixels(&ctx->shared->renderer, ctx->surface, &buf), "ui_image nearest: read_pixels failed");
+    const u32 gray = count_gray_in_region(&buf, 0, UI_IMAGE_LAYOUT_W, UI_IMAGE_LAYOUT_H);
+    if (filter == FlImageFilter_Nearest) {
+        CHECK(gray == 0, "ui_image nearest: upscaled 2D checkerboard must have zero blended gray pixels");
+        return check_checkerboard_quadrants(&buf, 0, UI_IMAGE_LAYOUT_W, UI_IMAGE_LAYOUT_H,
+                                            "ui_image nearest: quadrant pixel must match opaque checkerboard color");
+    }
+    CHECK(gray > 0, "ui_image linear: upscaled 2D checkerboard must produce blended gray pixels");
+    return 0;
+}
+
+static int check_mixed_filter_order(FlUiCtx* ctx, FlDynamicImage* dyn, bool linear_first) {
+    const int half_w = UI_IMAGE_LAYOUT_W;
+    const FlImageFilter left = linear_first ? FlImageFilter_Linear : FlImageFilter_Nearest;
+    const FlImageFilter right = linear_first ? FlImageFilter_Nearest : FlImageFilter_Linear;
+    for_count(i, 2) {
+        (void)i;
+        set_layout_size(ctx, half_w * 2, UI_IMAGE_LAYOUT_H);
+        ui_update_begin(ctx);
+        ui_layout_area(.direction = FlLayoutDirection_LeftToRight,
+                       .sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
+            ui_dynamic_image(dyn, .color = ui_color(255, 255, 255, 255), .fill_container = true, .filter = left);
+            ui_dynamic_image(dyn, .color = ui_color(255, 255, 255, 255), .fill_container = true, .filter = right);
+        }
+        ui_update_end(ctx, 1.0f / 60.0f);
+    }
+    FlPixelReadback mixed = { 0 };
+    CHECK(render_seam_read_pixels(&ctx->shared->renderer, ctx->surface, &mixed), "ui_image mixed: read_pixels failed");
+    const int linear_x0 = linear_first ? 0 : half_w;
+    const int nearest_x0 = linear_first ? half_w : 0;
+    CHECK(count_gray_in_region(&mixed, linear_x0, half_w, UI_IMAGE_LAYOUT_H) > 0,
+          "ui_image mixed: Linear draw must stay blended");
+    return check_checkerboard_quadrants(&mixed, nearest_x0, half_w, UI_IMAGE_LAYOUT_H,
+                                        "ui_image mixed: Nearest quadrant pixel must stay crisp and opaque");
+}
+
+static int check_nearest_filter_edges(FlArena* arena, FlUiCtx* ctx) {
+    FlDynamicImage* dyn = dynamic_image_create(2, 2, arena);
+    CHECK(dyn != nullptr, "ui_image nearest: dynamic_image_create returned null");
+    // 2x2 black/white checkerboard (premultiplied opaque).
+    const u8 checker[2 * 2 * 4] = {
+        0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 255,
+    };
+    memcpy(dyn->user_buffer, checker, sizeof(checker));
+
+    if (check_single_filter_checkerboard(ctx, dyn, FlImageFilter_Linear) != 0
+        || check_single_filter_checkerboard(ctx, dyn, FlImageFilter_Nearest) != 0) {
+        return 1;
+    }
+    if (check_mixed_filter_order(ctx, dyn, true) != 0 || check_mixed_filter_order(ctx, dyn, false) != 0) {
+        return 1;
+    }
+    printf("gpu_smoke_test: ui_dynamic_image() nearest vs linear edge sharpness PASS\n");
+    return 0;
+}
+
 int run_ui_image_widget_test(FlArena* arena, FlRenderBackend* backend) {
     UiShared* shared = ui_shared_create(arena, backend);
     FlUiCtx* ctx = ui_create(arena, shared);
@@ -269,6 +372,9 @@ int run_ui_image_widget_test(FlArena* arena, FlRenderBackend* backend) {
         return 1;
     }
     if (check_dynamic_image(arena, ctx, handle) != 0) {
+        return 1;
+    }
+    if (check_nearest_filter_edges(arena, ctx) != 0) {
         return 1;
     }
 

@@ -38,7 +38,7 @@ void call_shape_api_check_painter(FlColor color, FlImageHandle image) {
     fl_painter_diamond_stroke(0, 0, 1, 1, stroke);
     fl_painter_diamond_bordered(0, 0, 1, 1, color, stroke);
     fl_painter_arc(0, 0, 1, 0, 1, stroke);
-    fl_painter_image(0, 0, 1, 1, image, color);
+    fl_painter_image((FlPainterImage) { .x = 0, .y = 0, .w = 1, .h = 1, .image = image, .color = color });
 }
 
 void call_shape_api_check_widgets(FlColor color, FlImageHandle image, FlString text) {

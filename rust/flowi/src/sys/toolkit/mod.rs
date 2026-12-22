@@ -12,6 +12,7 @@ pub mod button;
 pub mod cell;
 pub mod checkbox;
 pub mod chip;
+pub mod clipboard;
 pub mod cursor;
 pub mod design_tokens;
 pub mod dock;

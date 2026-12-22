@@ -8,6 +8,7 @@
 #include <flowi/core/string.h>
 #include <flowi/core/math_data.h>
 #include <flowi/ui/font_id.h>
+#include <flowi/ui/image.h>
 #include <flowi/ui/image_handle.h>
 #include <flowi/ui/layout.h>
 #include <flowi/ui/stroke_style.h>
@@ -172,6 +173,26 @@ typedef struct FlPolylineStyle {
     float baseline_y;
 } FlPolylineStyle;
 
+// An image drawn into a destination rectangle.
+//
+// This is passed to `fl_painter_image`.
+typedef struct FlPainterImage {
+    // The left edge of the destination, in logical pixels.
+    float x;
+    // The top edge of the destination, in logical pixels.
+    float y;
+    // The width of the destination, in logical pixels (0 or less uses the width of the image).
+    float w;
+    // The height of the destination, in logical pixels (0 or less uses the height of the image).
+    float h;
+    // The image to draw, from `fl_image_load`.
+    FlImageHandle image;
+    // The tint, multiplied with the image. Pass white (255, 255, 255, 255) for no tint.
+    FlColor color;
+    // How the image is sampled when drawn at a size other than its own (`FlImageFilter_Linear` by default).
+    FlImageFilter filter;
+} FlPainterImage;
+
 // A part of an image drawn into a destination rectangle.
 //
 // This is passed to `fl_painter_image_sub`.
@@ -196,6 +217,11 @@ typedef struct FlImageSub {
     FlImageHandle image;
     // The tint, multiplied with the image. Pass white (255, 255, 255, 255) for no tint.
     FlColor color;
+    // How the image is sampled when drawn at a size other than its own (`FlImageFilter_Linear` by default).
+    //
+    // The software backend currently supports `fl_painter_image_sub` only when the destination size matches the
+    // source size.
+    FlImageFilter filter;
 } FlImageSub;
 
 // Drawing commands for custom shapes, lines, text and images.
@@ -272,12 +298,10 @@ FL_API void fl_painter_text_styled(float x, float y, FlString text, FlTextStyle 
 // that sequence instead. The line is laid out as a whole, so the spans change colors and nothing else: the
 // positions and the width are those of `fl_painter_text_styled` with the same `style`.
 FL_API void fl_painter_text_spans(float x, float y, FlString text, FlTextStyle style, const FlTextSpan* spans, uint32_t spans_size);
-// Draws an image into the rectangle at (`x`, `y`) and returns true if it was drawn.
+// Draws an image into a destination rectangle and returns true if it was drawn.
 //
-// `image` is the handle from `fl_image_load`. `color` is multiplied with the image, so pass white
-// (255, 255, 255, 255) for no tint. A `w` or `h` of 0 or less uses the width or height of the image. It
-// returns false and draws nothing until the image is ready.
-FL_API bool fl_painter_image(float x, float y, float w, float h, FlImageHandle image, FlColor color);
+// It returns false and draws nothing until the image is ready.
+FL_API bool fl_painter_image(FlPainterImage draw);
 // Draws a filled circle.
 FL_API void fl_painter_circle(float cx, float cy, float radius, FlColor color);
 // Draws the outline of a circle.
@@ -316,7 +340,8 @@ FL_API void fl_painter_polyline(const FlPolyPoint* points, uint32_t points_size,
 FL_API void fl_painter_bars(float baseline_y, const FlBar* bars, uint32_t bars_size, FlColor color);
 // Draws part of an image into a destination rectangle and returns true if it was drawn.
 //
-// It returns false and draws nothing until the image is ready, or when the source rectangle is empty.
+// It returns false and draws nothing until the image is ready, or when the source rectangle is empty. The
+// software backend currently supports sub-image draws only when the destination size matches the source size.
 FL_API bool fl_painter_image_sub(FlImageSub sub);
 
 #define fl_painter_rect_styled_impl(x, y, w, h, config) (fl_painter_rect_styled)(x, y, w, h, config)

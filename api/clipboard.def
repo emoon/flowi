@@ -1,0 +1,9 @@
+/// System clipboard access.
+#[frame_context]
+api Clipboard {
+    /// Copies `text` to the system clipboard and returns true if it succeeded.
+    ///
+    /// Returns false when there is no platform clipboard backend, such as in headless mode, or when `text`
+    /// contains a NUL byte.
+    [borrowed] set_text(text: String) -> bool
+}

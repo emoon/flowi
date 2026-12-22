@@ -1,7 +1,7 @@
 error[E0133]: call to unsafe function `DynamicImage::new` is unsafe and requires unsafe function or block
- --> tests/ui/dynamic_image_new_needs_unsafe.rs:7:5
+ --> tests/ui/dynamic_image_new_needs_unsafe.rs:8:5
   |
-7 |     flowi::DynamicImage::new(&buffer, opts);
+8 |     flowi::DynamicImage::new(&buffer, opts);
   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ call to unsafe function
   |
   = note: consult the function's documentation for information on how to avoid undefined behavior

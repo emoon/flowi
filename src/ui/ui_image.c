@@ -33,7 +33,8 @@ void ui_image_impl(ImageHandle handle, FlImageOpts opts) {
     // Clay's imageData slot carries the image-source descriptor; the Clay->IR translator reads it and the
     // backend resolves the handle to pixels on ingest.
     FlImageSource* source = arena_alloc_zero(g_ui_ctx->render_frame_allocator, FlImageSource);
-    source->kind = 0;
+    source->kind = FlImageKind_Static;
+    source->filter = (u8)opts.filter;
     source->handle = (FlImageHandle)handle;
 
     const float pa = g_ui_ctx->pixel_aspect;
@@ -48,7 +49,8 @@ void ui_dynamic_image_impl(FlDynamicImage* image, FlImageOpts opts) {
 
     // The descriptor references the live buffer; the backend deinterleaves it on ingest.
     FlImageSource* source = arena_alloc_zero(g_ui_ctx->render_frame_allocator, FlImageSource);
-    source->kind = 1;
+    source->kind = FlImageKind_Dynamic;
+    source->filter = (u8)opts.filter;
     source->dynamic.pixels = image->user_buffer;
     source->dynamic.w = (u32)image->width;
     source->dynamic.h = (u32)image->height;

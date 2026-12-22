@@ -13,6 +13,18 @@
 extern "C" {
 #endif
 
+// How a texture is sampled when it is drawn at a size other than its own.
+//
+// This is different from `FlResizeFilter`, which resamples once while the image loads.
+typedef enum FlImageFilter {
+    // Interpolate between neighboring texels.
+    //
+    // The software backend currently uses nearest-neighbor sampling for scaled 2D images.
+    FlImageFilter_Linear = 0,
+    // Use the nearest texel, so single texels stay visible when scaled up.
+    FlImageFilter_Nearest = 1,
+} FlImageFilter;
+
 // How far an image load has got.
 //
 // This is returned by `fl_image_status`.
@@ -55,16 +67,6 @@ typedef enum FlResizeFilter {
     FlResizeFilter_Nearest = 1,
 } FlResizeFilter;
 
-// How a texture is sampled when it is drawn at a size other than its own.
-//
-// This is different from `FlResizeFilter`, which resamples once while the image loads.
-typedef enum FlImageFilter {
-    // Interpolate between neighboring texels.
-    FlImageFilter_Linear = 0,
-    // Use the nearest texel, so single texels stay visible when scaled up.
-    FlImageFilter_Nearest = 1,
-} FlImageFilter;
-
 // The pixel layout of an image.
 typedef enum FlImageFormat {
     // The format of the source image.
@@ -89,6 +91,8 @@ typedef struct FlImageOpts {
     FlColor color;
     // Whether the image scales to fill the space its parent gives it (false draws it at its own size).
     bool fill_container;
+    // How the image is sampled when drawn at a size other than its own (`FlImageFilter_Linear` by default).
+    FlImageFilter filter;
 } FlImageOpts;
 
 // Options for `fl_image_load_mount`.

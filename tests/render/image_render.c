@@ -344,7 +344,7 @@ UTEST(render, image_scaled) {
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
         Painter* p = ctx->painter;
         ASSERT_TRUE_MSG(painter_image(p, (FlRect) { .x = draw_x, .y = draw_y, .w = draw_w, .h = draw_h },
-                                      (FlImageHandle)fg_image, (FlColor) { 255, 255, 255, 255 }),
+                                      (FlImageHandle)fg_image, (FlColor) { 255, 255, 255, 255 }, FlImageFilter_Linear),
                         "painter_image: foreground not ready");
     }
     ui_update_end(ctx, 1.0f / 60.0f);
@@ -436,12 +436,12 @@ UTEST(render, image_downscale_gather) {
     ui_update_begin(ctx);
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
         Painter* p = ctx->painter;
-        ASSERT_TRUE_MSG(
-            painter_image(p, (FlRect) { .x = x8, .y = y8, .w = w8, .h = h8 }, ramp_img, ui_color(255, 255, 255, 255)),
-            "painter_image: 8x ramp not ready");
-        ASSERT_TRUE_MSG(
-            painter_image(p, (FlRect) { .x = x2, .y = y2, .w = w2, .h = h2 }, ramp_img, ui_color(255, 255, 255, 255)),
-            "painter_image: 2x ramp not ready");
+        ASSERT_TRUE_MSG(painter_image(p, (FlRect) { .x = x8, .y = y8, .w = w8, .h = h8 }, ramp_img,
+                                      ui_color(255, 255, 255, 255), FlImageFilter_Linear),
+                        "painter_image: 8x ramp not ready");
+        ASSERT_TRUE_MSG(painter_image(p, (FlRect) { .x = x2, .y = y2, .w = w2, .h = h2 }, ramp_img,
+                                      ui_color(255, 255, 255, 255), FlImageFilter_Linear),
+                        "painter_image: 2x ramp not ready");
     }
     ui_update_end(ctx, 1.0f / 60.0f);
 
@@ -855,7 +855,7 @@ UTEST(render, image_from_pixels) {
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
         for (int i = 0; i < 4; i++) {
             ASSERT_TRUE_MSG(painter_image(ctx->painter, (FlRect) { .x = draws[i].x, .y = 100.0f, .w = 0.0f, .h = 0.0f },
-                                          draws[i].handle, draws[i].tint),
+                                          draws[i].handle, draws[i].tint, FlImageFilter_Linear),
                             draws[i].msg);
         }
     }
@@ -901,7 +901,7 @@ UTEST(render, image_update_pixels) {
     ui_update_begin(ctx);
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
         ASSERT_TRUE_MSG(painter_image(ctx->painter, (FlRect) { .x = 200.0f, .y = 200.0f, .w = 0.0f, .h = 0.0f }, handle,
-                                      ui_color(255, 255, 255, 255)),
+                                      ui_color(255, 255, 255, 255), FlImageFilter_Linear),
                         "painter_image: re-uploaded handle not ready");
     }
     ui_update_end(ctx, 1.0f / 60.0f);
@@ -961,7 +961,7 @@ UTEST(render, translucent_image_over) {
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
         Painter* p = ctx->painter;
         ASSERT_TRUE_MSG(painter_image(p, (FlRect) { .x = 200.0f, .y = 200.0f, .w = 0.0f, .h = 0.0f }, img,
-                                      ui_color(255, 255, 255, 255)),
+                                      ui_color(255, 255, 255, 255), FlImageFilter_Linear),
                         "painter_image: RGBA handle not ready");
     }
     ui_update_end(ctx, 1.0f / 60.0f);
@@ -1049,4 +1049,46 @@ UTEST(render, image_sub_atlas) {
     dump_frame("image_sub", &buf);
 
     image_free((ImageHandle)atlas);
+}
+
+UTEST(render, image_nearest_preserves_hard_edges) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+
+    render_set_layout(ctx, 1920.0f, 1080.0f);
+    ui_background_set(IMAGE_HANDLE_INVALID);
+    ui_background_set_clear_color(0, 0, 255);
+
+    // 2x2 black/white checkerboard upscaled to 16x16.
+    const u8 pixels[2 * 2 * 4] = {
+        0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 255,
+    };
+    FlImageHandle img = fl_image_create_from_pixels(pixels, 2, 2, FlImageFormat_RGBA);
+    ASSERT_NE_MSG(img, (FlImageHandle)FL_IMAGE_HANDLE_INVALID, "raw upload returned invalid handle");
+
+    ui_update_begin(ctx);
+    ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
+        ASSERT_TRUE_MSG(painter_image(ctx->painter, (FlRect) { .x = 100.0f, .y = 100.0f, .w = 16.0f, .h = 16.0f }, img,
+                                      ui_color(255, 255, 255, 255), FlImageFilter_Nearest),
+                        "painter_image nearest failed");
+    }
+    ui_update_end(ctx, 1.0f / 60.0f);
+
+    FlPixelReadback buf;
+    read_frame_1080p(utest_result, ctx, &buf);
+    RETURN_IF_FAILED();
+
+    for (int y = 100; y < 116; y++) {
+        for (int x = 100; x < 116; x++) {
+            const u8* px = readback_rgb_at(&buf, x, y);
+            const bool expect_white = ((x >= 108) != (y >= 108));
+            if (expect_white) {
+                ASSERT_TRUE_MSG(px[0] > 240 && px[1] > 240 && px[2] > 240, "expected crisp white quadrant pixel");
+            } else {
+                ASSERT_TRUE_MSG(px[0] < 15 && px[1] < 15 && px[2] < 15, "expected crisp black quadrant pixel");
+            }
+        }
+    }
+
+    image_free((ImageHandle)img);
 }

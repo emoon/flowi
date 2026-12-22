@@ -129,7 +129,7 @@ void painter_vline(Painter* p, float x, float y, float length, FlColor color);
 
 // Draw an image into rect (logical space). rect.w or rect.h <= 0 means the image's native pixel width or height.
 // Returns false if the image is not ready/invalid.
-bool painter_image(Painter* p, FlRect rect, FlImageHandle image, FlColor color);
+bool painter_image(Painter* p, FlRect rect, FlImageHandle image, FlColor color, FlImageFilter filter);
 
 // Draw a source sub-rectangle of an image: the destination is logical (authoring) space and a non-positive
 // dw/dh uses sw/sh; the source is image pixels. Returns false if image/source is not ready/valid.

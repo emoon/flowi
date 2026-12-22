@@ -165,6 +165,8 @@ pub use toolkit::spacer::*;
 pub use toolkit::switch::*;
 pub use toolkit::tab_bar::*;
 
+/// The clipboard domain: `fl_clipboard_*` functions.
+pub use toolkit::clipboard::*;
 /// The cursor domain: `CursorShape`, the opaque `Cursor` handle and the `fl_cursor_*` functions.
 pub use toolkit::cursor::*;
 /// The resolved within-frame element id (0 = nothing hot).

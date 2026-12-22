@@ -54,7 +54,7 @@ static void clay_image_to_ir(FlArena* arena, const Clay_RenderCommand* cmd) {
     // FlCmdImage carries no corner radius, so a rounded Clay image loses its rounding through the IR.
     bool alpha_only = source->kind == FlImageKind_Dynamic && source->dynamic.alpha_only;
     ir_image(arena, *source, alpha_only ? FlImageMode_AlphaCoverage : FlImageMode_Color, to_em_rect(cmd->boundingBox),
-             (FlRect) { 0 }, to_em_color(image->backgroundColor), FlImageFilter_Linear, nullptr);
+             (FlRect) { 0 }, to_em_color(image->backgroundColor), (FlImageFilter)source->filter, nullptr);
 }
 
 // Splice one painter span. The painter records each element's primitives in element-local pixel

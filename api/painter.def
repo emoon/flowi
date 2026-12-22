@@ -164,6 +164,27 @@ struct PolylineStyle {
     baseline_y: f32,
 }
 
+/// An image drawn into a destination rectangle.
+///
+/// This is passed to `Painter::image`.
+#[attributes(Copy)]
+struct PainterImage {
+    /// The left edge of the destination, in logical pixels.
+    x: f32,
+    /// The top edge of the destination, in logical pixels.
+    y: f32,
+    /// The width of the destination, in logical pixels (0 or less uses the width of the image).
+    w: f32,
+    /// The height of the destination, in logical pixels (0 or less uses the height of the image).
+    h: f32,
+    /// The image to draw, from `Image::load`.
+    image: ImageHandle,
+    /// The tint, multiplied with the image. Pass white (255, 255, 255, 255) for no tint.
+    color: Color,
+    /// How the image is sampled when drawn at a size other than its own (`ImageFilter::Linear` by default).
+    filter: ImageFilter,
+}
+
 /// A part of an image drawn into a destination rectangle.
 ///
 /// This is passed to `Painter::image_sub`.
@@ -189,6 +210,11 @@ struct ImageSub {
     image: ImageHandle,
     /// The tint, multiplied with the image. Pass white (255, 255, 255, 255) for no tint.
     color: Color,
+    /// How the image is sampled when drawn at a size other than its own (`ImageFilter::Linear` by default).
+    ///
+    /// The software backend currently supports `Painter::image_sub` only when the destination size matches the
+    /// source size.
+    filter: ImageFilter,
 }
 
 /// Drawing commands for custom shapes, lines, text and images.
@@ -267,12 +293,10 @@ api Painter {
     /// that sequence instead. The line is laid out as a whole, so the spans change colors and nothing else: the
     /// positions and the width are those of `Painter::text_styled` with the same `style`.
     text_spans(x: f32, y: f32, text: String, style: TextStyle, spans: [*const TextSpan])
-    /// Draws an image into the rectangle at (`x`, `y`) and returns true if it was drawn.
+    /// Draws an image into a destination rectangle and returns true if it was drawn.
     ///
-    /// `image` is the handle from `Image::load`. `color` is multiplied with the image, so pass white
-    /// (255, 255, 255, 255) for no tint. A `w` or `h` of 0 or less uses the width or height of the image. It
-    /// returns false and draws nothing until the image is ready.
-    image(x: f32, y: f32, w: f32, h: f32, image: ImageHandle, color: Color) -> bool
+    /// It returns false and draws nothing until the image is ready.
+    image(draw: PainterImage) -> bool
     /// Draws a filled circle.
     circle(cx: f32, cy: f32, radius: f32, color: Color)
     /// Draws the outline of a circle.
@@ -311,6 +335,7 @@ api Painter {
     bars(baseline_y: f32, bars: [*const Bar], color: Color)
     /// Draws part of an image into a destination rectangle and returns true if it was drawn.
     ///
-    /// It returns false and draws nothing until the image is ready, or when the source rectangle is empty.
+    /// It returns false and draws nothing until the image is ready, or when the source rectangle is empty. The
+    /// software backend currently supports sub-image draws only when the destination size matches the source size.
     image_sub(sub: ImageSub) -> bool
 }

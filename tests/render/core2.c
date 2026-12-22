@@ -723,7 +723,8 @@ static void emit_primitives_frame(int* utest_result, FlUiCtx* ctx, const Primiti
 
         // Static image, drawn at native size.
         ASSERT_TRUE_MSG(painter_image(p, (FlRect) { .x = 470.0f, .y = 400.0f, .w = 0.0f, .h = 0.0f },
-                                      (FlImageHandle)images->fg, (FlColor) { 255, 255, 255, 255 }),
+                                      (FlImageHandle)images->fg, (FlColor) { 255, 255, 255, 255 },
+                                      FlImageFilter_Linear),
                         "painter_image: foreground not ready");
 
         painter_dynamic_image(p, (FlVec2) { .x = 540.0f, .y = 400.0f }, images->dyn_rgba, ui_color(255, 255, 255, 255));

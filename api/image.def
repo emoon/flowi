@@ -1,3 +1,15 @@
+/// How a texture is sampled when it is drawn at a size other than its own.
+///
+/// This is different from `ResizeFilter`, which resamples once while the image loads.
+enum ImageFilter {
+    /// Interpolate between neighboring texels.
+    ///
+    /// The software backend currently uses nearest-neighbor sampling for scaled 2D images.
+    Linear = 0,
+    /// Use the nearest texel, so single texels stay visible when scaled up.
+    Nearest = 1,
+}
+
 /// Options for drawing an image with `Image::new` or `DynamicImage::new`.
 #[attributes(Copy)]
 struct ImageOpts {
@@ -5,6 +17,8 @@ struct ImageOpts {
     color: Color,
     /// Whether the image scales to fill the space its parent gives it (false draws it at its own size).
     fill_container: bool,
+    /// How the image is sampled when drawn at a size other than its own (`ImageFilter::Linear` by default).
+    filter: ImageFilter,
 }
 
 /// How far an image load has got.
@@ -46,16 +60,6 @@ enum ResizeFilter {
     /// Smooth interpolation, the default.
     Linear = 0,
     /// Nearest-neighbor sampling, which keeps hard pixel edges.
-    Nearest = 1,
-}
-
-/// How a texture is sampled when it is drawn at a size other than its own.
-///
-/// This is different from `ResizeFilter`, which resamples once while the image loads.
-enum ImageFilter {
-    /// Interpolate between neighboring texels.
-    Linear = 0,
-    /// Use the nearest texel, so single texels stay visible when scaled up.
     Nearest = 1,
 }
 

@@ -480,7 +480,7 @@ static float painter_extent_or(const Painter* p, float length, float fallback_px
     return length > 0.0f ? scale(p, length) : fallback_px;
 }
 
-bool painter_image(Painter* p, FlRect rect, FlImageHandle image, FlColor color) {
+bool painter_image(Painter* p, FlRect rect, FlImageHandle image, FlColor color, FlImageFilter filter) {
 
     // Readiness and native size come from the core image registry: ready == the active backend
     // realized the handle.
@@ -504,8 +504,7 @@ bool painter_image(Painter* p, FlRect rect, FlImageHandle image, FlColor color) 
 
     FlImageSource source = { .kind = FlImageKind_Static };
     source.handle = image;
-    ir_image(p->arena, source, FlImageMode_Color, dst, (FlRect) { 0 }, color, FlImageFilter_Linear,
-             painter_current_effect(p));
+    ir_image(p->arena, source, FlImageMode_Color, dst, (FlRect) { 0 }, color, filter, painter_current_effect(p));
     painter_record_end(p, span, start);
     return true;
 }
@@ -552,7 +551,7 @@ bool painter_image_sub(Painter* p, FlImageSub sub) {
 
     FlImageSource source = { .kind = FlImageKind_Static };
     source.handle = sub.image;
-    ir_image(p->arena, source, FlImageMode_Color, dst, src, sub.color, FlImageFilter_Linear, painter_current_effect(p));
+    ir_image(p->arena, source, FlImageMode_Color, dst, src, sub.color, sub.filter, painter_current_effect(p));
     painter_record_end(p, span, start);
     return true;
 }

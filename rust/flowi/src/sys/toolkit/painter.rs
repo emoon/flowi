@@ -274,6 +274,40 @@ const _: () = {
     assert!(core::mem::offset_of!(PolylineStyle, baseline_y) == 28, "PolylineStyle.baseline_y offset drift");
 };
 
+/// An image drawn into a destination rectangle.
+///
+/// This is passed to `fl_painter_image`.
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct PainterImage {
+    /// The left edge of the destination, in logical pixels.
+    pub x: f32,
+    /// The top edge of the destination, in logical pixels.
+    pub y: f32,
+    /// The width of the destination, in logical pixels (0 or less uses the width of the image).
+    pub w: f32,
+    /// The height of the destination, in logical pixels (0 or less uses the height of the image).
+    pub h: f32,
+    /// The image to draw, from `fl_image_load`.
+    pub image: crate::sys::ImageHandle,
+    /// The tint, multiplied with the image. Pass white (255, 255, 255, 255) for no tint.
+    pub color: crate::sys::Color,
+    /// How the image is sampled when drawn at a size other than its own (`ImageFilter::Linear` by default).
+    pub filter: crate::sys::ImageFilter,
+}
+
+const _: () = {
+    assert!(core::mem::size_of::<PainterImage>() == 28, "PainterImage size drift");
+    assert!(core::mem::align_of::<PainterImage>() == 4, "PainterImage align drift");
+    assert!(core::mem::offset_of!(PainterImage, x) == 0, "PainterImage.x offset drift");
+    assert!(core::mem::offset_of!(PainterImage, y) == 4, "PainterImage.y offset drift");
+    assert!(core::mem::offset_of!(PainterImage, w) == 8, "PainterImage.w offset drift");
+    assert!(core::mem::offset_of!(PainterImage, h) == 12, "PainterImage.h offset drift");
+    assert!(core::mem::offset_of!(PainterImage, image) == 16, "PainterImage.image offset drift");
+    assert!(core::mem::offset_of!(PainterImage, color) == 20, "PainterImage.color offset drift");
+    assert!(core::mem::offset_of!(PainterImage, filter) == 24, "PainterImage.filter offset drift");
+};
+
 /// A part of an image drawn into a destination rectangle.
 ///
 /// This is passed to `fl_painter_image_sub`.
@@ -300,10 +334,15 @@ pub struct ImageSub {
     pub image: crate::sys::ImageHandle,
     /// The tint, multiplied with the image. Pass white (255, 255, 255, 255) for no tint.
     pub color: crate::sys::Color,
+    /// How the image is sampled when drawn at a size other than its own (`ImageFilter::Linear` by default).
+    ///
+    /// The software backend currently supports `fl_painter_image_sub` only when the destination size matches the
+    /// source size.
+    pub filter: crate::sys::ImageFilter,
 }
 
 const _: () = {
-    assert!(core::mem::size_of::<ImageSub>() == 40, "ImageSub size drift");
+    assert!(core::mem::size_of::<ImageSub>() == 44, "ImageSub size drift");
     assert!(core::mem::align_of::<ImageSub>() == 4, "ImageSub align drift");
     assert!(core::mem::offset_of!(ImageSub, dx) == 0, "ImageSub.dx offset drift");
     assert!(core::mem::offset_of!(ImageSub, dy) == 4, "ImageSub.dy offset drift");
@@ -315,6 +354,7 @@ const _: () = {
     assert!(core::mem::offset_of!(ImageSub, sh) == 28, "ImageSub.sh offset drift");
     assert!(core::mem::offset_of!(ImageSub, image) == 32, "ImageSub.image offset drift");
     assert!(core::mem::offset_of!(ImageSub, color) == 36, "ImageSub.color offset drift");
+    assert!(core::mem::offset_of!(ImageSub, filter) == 40, "ImageSub.filter offset drift");
 };
 
 // Drawing commands for custom shapes, lines, text and images.
@@ -392,12 +432,10 @@ extern "C" {
     /// that sequence instead. The line is laid out as a whole, so the spans change colors and nothing else: the
     /// positions and the width are those of `fl_painter_text_styled` with the same `style`.
     pub fn fl_painter_text_spans(x: f32, y: f32, text: crate::sys::RawStr, style: crate::sys::TextStyle, spans: *const crate::sys::TextSpan, spans_size: u32);
-    /// Draws an image into the rectangle at (`x`, `y`) and returns true if it was drawn.
+    /// Draws an image into a destination rectangle and returns true if it was drawn.
     ///
-    /// `image` is the handle from `fl_image_load`. `color` is multiplied with the image, so pass white
-    /// (255, 255, 255, 255) for no tint. A `w` or `h` of 0 or less uses the width or height of the image. It
-    /// returns false and draws nothing until the image is ready.
-    pub fn fl_painter_image(x: f32, y: f32, w: f32, h: f32, image: crate::sys::ImageHandle, color: crate::sys::Color) -> bool;
+    /// It returns false and draws nothing until the image is ready.
+    pub fn fl_painter_image(draw: crate::sys::PainterImage) -> bool;
     /// Draws a filled circle.
     pub fn fl_painter_circle(cx: f32, cy: f32, radius: f32, color: crate::sys::Color);
     /// Draws the outline of a circle.
@@ -436,7 +474,8 @@ extern "C" {
     pub fn fl_painter_bars(baseline_y: f32, bars: *const crate::sys::Bar, bars_size: u32, color: crate::sys::Color);
     /// Draws part of an image into a destination rectangle and returns true if it was drawn.
     ///
-    /// It returns false and draws nothing until the image is ready, or when the source rectangle is empty.
+    /// It returns false and draws nothing until the image is ready, or when the source rectangle is empty. The
+    /// software backend currently supports sub-image draws only when the destination size matches the source size.
     pub fn fl_painter_image_sub(sub: crate::sys::ImageSub) -> bool;
 }
 

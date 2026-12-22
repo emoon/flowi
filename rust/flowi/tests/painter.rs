@@ -119,9 +119,25 @@ fn draw_link_only_calls() {
         c,
     );
     // Invalid image handle (0): a no-op that still crosses the FFI boundary and returns false.
+    let draw = flowi::PainterImage {
+        x: 28.0,
+        y: 4.0,
+        w: 12.0,
+        h: 12.0,
+        color: c,
+        ..Default::default()
+    };
+    assert!(!Painter::image(draw), "invalid image handle draws nothing");
+}
+
+fn check_headless_clipboard() {
     assert!(
-        !Painter::image(28.0, 4.0, 12.0, 12.0, flowi::ImageHandle(0), c),
-        "invalid image handle draws nothing"
+        !flowi::Clipboard::set_text("0xdeadbeef"),
+        "headless clipboard write must return false"
+    );
+    assert!(
+        !flowi::Clipboard::set_text(""),
+        "empty headless clipboard write must return false"
     );
 }
 
@@ -129,6 +145,7 @@ fn frame(_: &mut ()) {
     layout! { width: grow!(), height: grow!() {
         draw_verified_primitives();
         draw_link_only_calls();
+        check_headless_clipboard();
     }}
 }
 

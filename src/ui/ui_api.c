@@ -3,6 +3,7 @@
 // fl_format_frame_string is the one variadic exception (a forwarding function cannot pass varargs).
 
 #include "ui.h"
+#include <platform/clipboard.h>
 #include <platform/input_types.h>
 #include <core/sprintf.h>
 #include "font_cache.h"
@@ -11,6 +12,7 @@
 #include <flowi/ui/button.h>
 #include <flowi/ui/checkbox.h>
 #include <flowi/ui/chip.h>
+#include <flowi/ui/clipboard.h>
 #include <flowi/ui/cursor.h>
 #include <flowi/ui/dropdown.h>
 #include <flowi/ui/dynamic_image.h>
@@ -117,6 +119,14 @@ FlSignal fl_slider_int_impl(FlString label, int* value, int min, int max, FlSlid
     return ui_slider_int_impl(label, value, min, max, config);
 }
 
+// Hand-written body for the generated Clipboard api.
+bool fl_clipboard_set_text(FlString text) {
+    if (!g_ui_ctx->clipboard_enabled) {
+        return false;
+    }
+    return backend_set_clipboard_text(text);
+}
+
 // Hand-written bodies for the generated Cursor api.
 
 void fl_cursor_set(FlCursor cursor) {
@@ -212,8 +222,9 @@ void fl_painter_text_spans(float x, float y, FlString text, FlTextStyle style, c
                        style);
 }
 
-bool fl_painter_image(float x, float y, float w, float h, uint32_t image, FlColor color) {
-    return painter_image(g_ui_ctx->painter, (FlRect) { .x = x, .y = y, .w = w, .h = h }, image, color);
+bool fl_painter_image(FlPainterImage draw) {
+    return painter_image(g_ui_ctx->painter, (FlRect) { .x = draw.x, .y = draw.y, .w = draw.w, .h = draw.h }, draw.image,
+                         draw.color, draw.filter);
 }
 
 bool fl_painter_image_sub(FlImageSub sub) {

@@ -479,6 +479,10 @@ void ui_ctx_set_dock_workspace(FlUiCtx* ctx, struct FlDockWorkspace* ws) {
     ctx->dock_workspace = ws; // non-owning: the shared registry owns the workspace
 }
 
+void ui_ctx_set_clipboard_enabled(FlUiCtx* ctx, bool enabled) {
+    ctx->clipboard_enabled = enabled;
+}
+
 // The previous frame's topmost hovered scroll target decides the wheel's arbiter.
 static bool hot_item_is_scroll_target(const FlUiCtx* self) {
     return self->hot_scroll_target_id != 0;

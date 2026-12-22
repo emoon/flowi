@@ -107,6 +107,7 @@ if(FLOWI_SDL_BACKEND)
         file(GLOB SDL_WINDOW_SOURCES CONFIGURE_DEPENDS ${SRC}/platform/sdl/backend_sdl_window.c ${SRC}/platform/sdl/sdl_window_*.c)
         set_source_files_properties(${SDL_WINDOW_SOURCES} PROPERTIES LANGUAGE OBJC)
     endif()
+    list(REMOVE_ITEM SOURCES ${SRC}/platform/clipboard.c)
     list(APPEND SOURCES ${SDL_SOURCES})
 endif()
 

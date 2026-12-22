@@ -130,8 +130,8 @@ int gpu_image_slots_touch_dynamic(GpuImageSlots* slots, GpuDynamicImage image) {
 
 int gpu_image_slots_assign(GpuImageSlots* slots, u32 image_index, u8 filter) {
     for (u32 s = 0; s < slots->slot_count; s++) {
-        if (slots->slot_image[s] == image_index) {
-            return (int)s; // already slotted this frame; the first reference's filter stands
+        if (slots->slot_image[s] == image_index && slots->slot_filter[s] == filter) {
+            return (int)s; // already slotted this frame with the same filter
         }
     }
     if (slots->slot_count >= GPU_IMAGE_SLOT_COUNT) {

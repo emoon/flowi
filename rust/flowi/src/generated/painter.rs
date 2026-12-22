@@ -156,15 +156,13 @@ impl Painter {
         unsafe { crate::sys::fl_painter_text_spans(x, y, { let s = text; crate::sys::fl_frame_str(s.as_ptr() as *const core::ffi::c_char, s.len()) }, style, spans.as_ptr(), spans.len() as u32) }
     }
 
-    /// Draws an image into the rectangle at (`x`, `y`) and returns true if it was drawn.
+    /// Draws an image into a destination rectangle and returns true if it was drawn.
     ///
-    /// `image` is the handle from `Image::load`. `color` is multiplied with the image, so pass white
-    /// (255, 255, 255, 255) for no tint. A `w` or `h` of 0 or less uses the width or height of the image. It
-    /// returns false and draws nothing until the image is ready.
+    /// It returns false and draws nothing until the image is ready.
     #[inline]
-    pub fn image(x: f32, y: f32, w: f32, h: f32, image: crate::sys::ImageHandle, color: crate::sys::Color) -> bool {
+    pub fn image(draw: crate::sys::PainterImage) -> bool {
         let _frame = crate::frame_thread::frame_thread_guard("Painter::image");
-        unsafe { crate::sys::fl_painter_image(x, y, w, h, image, color) }
+        unsafe { crate::sys::fl_painter_image(draw) }
     }
 
     /// Draws a filled circle.
@@ -250,7 +248,8 @@ impl Painter {
 
     /// Draws part of an image into a destination rectangle and returns true if it was drawn.
     ///
-    /// It returns false and draws nothing until the image is ready, or when the source rectangle is empty.
+    /// It returns false and draws nothing until the image is ready, or when the source rectangle is empty. The
+    /// software backend currently supports sub-image draws only when the destination size matches the source size.
     #[inline]
     pub fn image_sub(sub: crate::sys::ImageSub) -> bool {
         let _frame = crate::frame_thread::frame_thread_guard("Painter::image_sub");

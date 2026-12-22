@@ -114,7 +114,7 @@ pub use crate::sys::ColoredRect;
 
 /// The styles the wider [`Painter`] draws take as one value: [`Painter::gradient_rect`] ([`CornerColors`]),
 /// [`Painter::polyline`] ([`PolylineStyle`]) and [`Painter::image_sub`] ([`ImageSub`]).
-pub use crate::sys::{CornerColors, ImageSub, PolylineStyle};
+pub use crate::sys::{CornerColors, ImageSub, PainterImage, PolylineStyle};
 
 /// The VFS driver ABI a host implements to add a file system: the [`VfsPlugin`] vtable, its result types and
 /// the status and capability enums. Hand a finished driver to [`Vfs::register_driver`].
@@ -406,6 +406,7 @@ pub use generated::button::Button;
 pub use generated::cell::Cell;
 pub use generated::checkbox::Checkbox;
 pub use generated::chip::Chip;
+pub use generated::clipboard::Clipboard;
 pub use generated::cursor::Cursor;
 pub use generated::dock::Dock;
 pub use generated::dropdown::Dropdown;
@@ -439,8 +440,9 @@ pub use generated::ui_menu::{
 pub use generated::ui_scroll::Scroll;
 pub use generated::viewport3d::{Mesh, Viewport3d};
 
-/// The 3D seam's value types: the vertex the one fixed mesh format takes, the handle [`Mesh::create`]
-/// returns, and the sampling filter [`Viewport3d::draw_mesh`] picks.
+/// The mesh and image-sampling value types: the vertex the one fixed mesh format takes, the handle
+/// [`Mesh::create`] returns, and the sampling filter used by [`ImageOpts`], [`PainterImage`], [`ImageSub`],
+/// and [`Viewport3d::draw_mesh`].
 pub use crate::sys::{ImageFilter, MeshHandle, MeshVertex};
 
 /// The virtualized-list helper: given a total item count, a uniform row height and the current scroll offset,
@@ -450,6 +452,63 @@ pub use generated::list_clipper::ListClipper;
 
 /// Per-call options for [`Image::new`].
 pub use crate::sys::ImageOpts;
+
+impl Default for ImageOpts {
+    fn default() -> Self {
+        Self {
+            color: Color {
+                r: 255,
+                g: 255,
+                b: 255,
+                a: 255,
+            },
+            fill_container: false,
+            filter: ImageFilter::Linear,
+        }
+    }
+}
+
+impl Default for PainterImage {
+    fn default() -> Self {
+        Self {
+            x: 0.0,
+            y: 0.0,
+            w: 0.0,
+            h: 0.0,
+            image: ImageHandle(0),
+            color: Color {
+                r: 255,
+                g: 255,
+                b: 255,
+                a: 255,
+            },
+            filter: ImageFilter::Linear,
+        }
+    }
+}
+
+impl Default for ImageSub {
+    fn default() -> Self {
+        Self {
+            dx: 0.0,
+            dy: 0.0,
+            dw: 0.0,
+            dh: 0.0,
+            sx: 0.0,
+            sy: 0.0,
+            sw: 0.0,
+            sh: 0.0,
+            image: ImageHandle(0),
+            color: Color {
+                r: 255,
+                g: 255,
+                b: 255,
+                a: 255,
+            },
+            filter: ImageFilter::Linear,
+        }
+    }
+}
 
 /// The shared per-widget config every widget slot takes: id override, explicit colours, variant/size token,
 /// focus and tab order, per-widget theme override. id_override is a plain &str copied into the per-frame
@@ -566,6 +625,7 @@ mod public_surface_guard {
         crate::CornerRadius = crate::sys::CornerRadius,
         crate::CornerColors = crate::sys::CornerColors,
         crate::ImageSub = crate::sys::ImageSub,
+        crate::PainterImage = crate::sys::PainterImage,
         crate::PolylineStyle = crate::sys::PolylineStyle,
         crate::CursorShape = crate::sys::CursorShape,
         crate::DockSide = crate::sys::DockSide,

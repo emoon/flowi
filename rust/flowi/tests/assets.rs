@@ -104,7 +104,9 @@ fn font_and_image_load_by_path() {
     for _ in 0..MAX_TICKS {
         app.tick(&mut state, |_: &mut ()| {
             layout! { width: grow!(), height: grow!() {
-                Painter::image(8.0, 8.0, 4.0, 4.0, image, WHITE);
+                Painter::image(flowi::PainterImage {
+                    x: 8.0, y: 8.0, w: 4.0, h: 4.0, image, color: WHITE, ..Default::default()
+                });
             }}
         });
         saw_ready |= Image::is_ready(image);

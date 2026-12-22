@@ -2,7 +2,9 @@
 //! owned by `DynamicImageBuffer` and stays put for as long as the value lives: the pixels written in one frame
 //! are what the software renderer reads back, and a rewrite before the next frame shows up in that frame.
 
-use flowi::{Application, Color, DynamicImage, DynamicImageBuffer, EmbeddedSettings, ImageOpts};
+use flowi::{
+    Application, Color, DynamicImage, DynamicImageBuffer, EmbeddedSettings, ImageFilter, ImageOpts,
+};
 
 const WIDTH: u32 = 64;
 const HEIGHT: u32 = 48;
@@ -42,6 +44,7 @@ fn draw(buffer: &DynamicImageBuffer) {
             a: 255,
         },
         fill_container: false,
+        filter: ImageFilter::Linear,
     };
     // SAFETY: buffer outlives the frame this runs in and is not written during it.
     unsafe { DynamicImage::new(buffer, opts) };

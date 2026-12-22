@@ -8,8 +8,8 @@ use flowi::{
     action_pressed, col, consume_nav_down, consume_nav_left, consume_nav_right, consume_nav_up,
     element_state, element_state_id, fixed, hot_element, nav_down_pressed, nav_frame,
     nav_up_pressed, set_focus, set_focus_id, Action, Application, Button, Color, Cursor,
-    DynamicImage, DynamicImageBuffer, EmbeddedSettings, ImageOpts, List, ListConfig, ListOpts,
-    Menu, Popup, PopupConfig, Slider, SliderConfig, TextInput, TextInputConfig, Theme,
+    DynamicImage, DynamicImageBuffer, EmbeddedSettings, ImageFilter, ImageOpts, List, ListConfig,
+    ListOpts, Menu, Popup, PopupConfig, Slider, SliderConfig, TextInput, TextInputConfig, Theme,
     WidgetConfig, Window, WindowSettings,
 };
 
@@ -80,6 +80,7 @@ fn assert_widget_calls_refused_off_thread() {
                     a: 255,
                 },
                 fill_container: false,
+                filter: ImageFilter::Linear,
             };
             // SAFETY: the call is refused before it reaches the renderer, which never reads the buffer.
             panics(THREAD, || unsafe { DynamicImage::new(&buffer, opts) })

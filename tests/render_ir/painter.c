@@ -447,3 +447,53 @@ UTEST(render_ir, painter_span_nesting_splits_segments) {
 
     fl_arena_destroy(arena);
 }
+
+UTEST(render_ir, painter_image_filter_propagates) {
+    FlArena* arena = arena_new();
+    ImageRegistry* registry = image_registry_new(arena);
+    image_registry_mark_realized((ImageHandle)1234, 8, 8);
+
+    Painter* p = test_painter_begin(arena, nullptr, 1.0f, 1.0f);
+
+    void* slot_img = nullptr;
+    painter_scope_push(p, &slot_img);
+    ASSERT_TRUE_MSG(painter_image(p, rect_xywh(0.0f, 0.0f, 16.0f, 16.0f), (FlImageHandle)1234,
+                                  ui_color(255, 255, 255, 255), FlImageFilter_Nearest),
+                    "painter_image records for a ready image");
+    painter_scope_pop(p);
+
+    const FlCmdHeader* h_img = span_first_record(slot_img);
+    ASSERT_TRUE_MSG(h_img != nullptr && h_img->kind == FlCmd_Image, "image emitted");
+    const FlCmdImage* cmd_img = (const FlCmdImage*)(h_img + 1);
+    ASSERT_EQ_MSG(cmd_img->filter, (u8)FlImageFilter_Nearest, "painter_image propagates nearest filter to IR");
+    ASSERT_EQ_MSG(cmd_img->source.filter, (u8)FlImageFilter_Nearest,
+                  "painter_image propagates nearest filter to source");
+
+    void* slot_sub = nullptr;
+    painter_scope_push(p, &slot_sub);
+    const FlImageSub sub = {
+        .dx = 0.0f,
+        .dy = 0.0f,
+        .dw = 16.0f,
+        .dh = 16.0f,
+        .sx = 0.0f,
+        .sy = 0.0f,
+        .sw = 4.0f,
+        .sh = 4.0f,
+        .image = (FlImageHandle)1234,
+        .color = ui_color(255, 255, 255, 255),
+        .filter = FlImageFilter_Nearest,
+    };
+    ASSERT_TRUE_MSG(painter_image_sub(p, sub), "painter_image_sub records for a ready image");
+    painter_scope_pop(p);
+
+    const FlCmdHeader* h_sub = span_first_record(slot_sub);
+    ASSERT_TRUE_MSG(h_sub != nullptr && h_sub->kind == FlCmd_Image, "image_sub emitted");
+    const FlCmdImage* cmd_sub = (const FlCmdImage*)(h_sub + 1);
+    ASSERT_EQ_MSG(cmd_sub->filter, (u8)FlImageFilter_Nearest, "painter_image_sub propagates nearest filter to IR");
+    ASSERT_EQ_MSG(cmd_sub->source.filter, (u8)FlImageFilter_Nearest,
+                  "painter_image_sub propagates nearest filter to source");
+
+    image_registry_destroy(registry);
+    fl_arena_destroy(arena);
+}

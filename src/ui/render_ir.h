@@ -123,7 +123,8 @@ typedef enum FlImageKind {
 // Source of an image primitive: a cached static handle, or a live neutral interleaved-RGBA buffer realized
 // per frame.
 typedef struct FlImageSource {
-    u8 kind; // FlImageKind
+    u8 kind;   // FlImageKind
+    u8 filter; // FlImageFilter
     union {
         FlImageHandle handle; // kind == FlImageKind_Static
         struct {

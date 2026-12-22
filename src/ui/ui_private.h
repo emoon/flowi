@@ -509,6 +509,7 @@ typedef struct FlUiCtx {
     // value to the input backend after the frame. cursor_visible is a sticky toggle (not reset per frame).
     FlCursor requested_cursor;
     bool cursor_visible;
+    bool clipboard_enabled;
 
     // Hidden drag: the unbounded relative scrub a knob, fader or numeric drag field uses.
     // hidden_drag_active gates ui_mouse_drag_delta; hidden_drag_scale is the per-call sensitivity
@@ -633,6 +634,7 @@ void viewport3d_release_owner(const FlUiCtx* ctx);
 // dock_workspace_current() resolves to for this context. The runner calls it when materializing a promoted
 // window so that window renders its own workspace; a plain window keeps the registry default set at ui_create.
 void ui_ctx_set_dock_workspace(FlUiCtx* ctx, struct FlDockWorkspace* ws);
+void ui_ctx_set_clipboard_enabled(FlUiCtx* ctx, bool enabled);
 
 // Select ctx as the active window context: swaps both the core singleton (g_ui_ctx) and Clay's current
 // layout context (ctx->clay_ctx). The runner calls this before each window emits its frame so layout, input, and

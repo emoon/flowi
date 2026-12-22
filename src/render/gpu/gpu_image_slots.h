@@ -44,7 +44,7 @@ typedef struct GpuImageSlots {
 
     // Per-frame slot table, rebuilt by the translator (reset before its single pass).
     u32 slot_image[GPU_IMAGE_SLOT_COUNT]; // index into images per assigned slot
-    u8 slot_filter[GPU_IMAGE_SLOT_COUNT]; // 0 = linear, 1 = nearest; the slot's first reference decides
+    u8 slot_filter[GPU_IMAGE_SLOT_COUNT]; // 0 = linear, 1 = nearest; part of the per-frame slot key
     u32 slot_count;
     u32 overflow; // commands dropped this frame because every slot was taken
 
@@ -90,8 +90,9 @@ typedef struct GpuDynamicImage {
 // Idempotent within a frame: repeat references to the same buffer touch identically.
 int gpu_image_slots_touch_dynamic(GpuImageSlots* slots, GpuDynamicImage image);
 
-// Claim this frame's slot for an entry (repeat references return the existing slot). Returns the slot
-// index, or -1 when every slot is taken; the caller drops the command and overflow counts it.
+// Claim this frame's slot for an (entry, filter) pair (repeat references with the same filter return the
+// existing slot). Returns the slot index, or -1 when every slot is taken; the caller drops the command and
+// overflow counts it.
 int gpu_image_slots_assign(GpuImageSlots* slots, u32 image_index, u8 filter);
 
 // Drain the dead-texture list: *out receives the names, the count returns, and the list empties. The

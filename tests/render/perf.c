@@ -270,7 +270,7 @@ static void scene_dyn_images(FlUiCtx* ctx, int n) {
             const float x = (float)((i % 60) * 20); // a grid 60 wide of 16px draws, all on screen within 1920x1080
             const float y = (float)((i / 60) * 20);
             painter_image(p, (FlRect) { .x = x, .y = y, .w = 16.0f, .h = 16.0f }, (FlImageHandle)s_dyn_image,
-                          (FlColor) { 255, 255, 255, 255 });
+                          (FlColor) { 255, 255, 255, 255 }, FlImageFilter_Linear);
         }
     }
     ui_update_end(ctx, 1.0f / 60.0f);

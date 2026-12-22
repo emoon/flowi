@@ -83,11 +83,15 @@ static int check_slots_assign(SlotsCtx* s) {
     CHECK(gpu_image_slots_assign(&s->slots, (u32)s->big, 1) == 0
               && gpu_image_slots_assign(&s->slots, (u32)s->da, 0) == 1,
           "slots: slots assign in first-reference order");
-    CHECK(gpu_image_slots_assign(&s->slots, (u32)s->big, 0) == 0, "slots: a repeat reference reuses its slot");
+    CHECK(gpu_image_slots_assign(&s->slots, (u32)s->big, 1) == 0,
+          "slots: a repeat reference with the same filter reuses its slot");
+    CHECK(gpu_image_slots_assign(&s->slots, (u32)s->big, 0) == 2,
+          "slots: the same image with a different filter gets its own slot");
     const GpuImageSlots* sl = &s->slots;
-    CHECK(sl->slot_count == 2 && sl->slot_image[0] == (u32)s->big && sl->slot_image[1] == (u32)s->da,
+    CHECK(sl->slot_count == 3 && sl->slot_image[0] == (u32)s->big && sl->slot_image[1] == (u32)s->da
+              && sl->slot_image[2] == (u32)s->big,
           "slots: the frame table records the assignments");
-    CHECK(sl->slot_filter[0] == 1, "slots: the first reference's filter stands");
+    CHECK(sl->slot_filter[0] == 1 && sl->slot_filter[2] == 0, "slots: each slot preserves its requested filter");
     return 0;
 }
 
