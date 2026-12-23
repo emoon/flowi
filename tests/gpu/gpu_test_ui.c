@@ -345,6 +345,70 @@ static int check_nearest_filter_edges(FlArena* arena, FlUiCtx* ctx) {
     return 0;
 }
 
+static int check_painter_dynamic_image_filter(FlUiCtx* ctx, FlDynamicImage* dyn, FlImageFilter filter) {
+    for_count(i, 2) {
+        (void)i;
+        set_layout_size(ctx, UI_IMAGE_LAYOUT_W, UI_IMAGE_LAYOUT_H);
+        ui_update_begin(ctx);
+        ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
+            fl_painter_rect(0.0f, 0.0f, (f32)UI_IMAGE_LAYOUT_W, (f32)UI_IMAGE_LAYOUT_H, ui_color(0, 255, 0, 255));
+            fl_painter_dynamic_image((FlPainterDynamicImage) {
+                .x = 0.0f,
+                .y = 0.0f,
+                .w = (f32)UI_IMAGE_LAYOUT_W,
+                .h = (f32)UI_IMAGE_LAYOUT_H,
+                .image = dyn,
+                .color = ui_color(255, 255, 255, 255),
+                .filter = filter,
+            });
+            if (filter == FlImageFilter_Nearest) {
+                fl_painter_rect(0.0f, 0.0f, 4.0f, 4.0f, ui_color(255, 0, 0, 255));
+            }
+        }
+        ui_update_end(ctx, 1.0f / 60.0f);
+    }
+    FlPixelReadback buf = { 0 };
+    CHECK(render_seam_read_pixels(&ctx->shared->renderer, ctx->surface, &buf),
+          "painter_dynamic_image: read_pixels failed");
+    if (filter == FlImageFilter_Linear) {
+        CHECK(count_gray_in_region(&buf, 0, UI_IMAGE_LAYOUT_W, UI_IMAGE_LAYOUT_H) > 0,
+              "painter_dynamic_image linear: upscaled checkerboard must produce blended gray pixels");
+        return 0;
+    }
+    const u8* pixels = (const u8*)buf.pixels;
+    const u8* overlay = pixels + (2u * (size_t)buf.width + 2u) * 4u;
+    CHECK(overlay[0] > 240 && overlay[1] < 15 && overlay[2] < 15,
+          "painter_dynamic_image nearest: later painter_rect must render on top");
+    const int half_w = UI_IMAGE_LAYOUT_W / 2;
+    const int half_h = UI_IMAGE_LAYOUT_H / 2;
+    for_count(y, UI_IMAGE_LAYOUT_H) {
+        for_count(x, UI_IMAGE_LAYOUT_W) {
+            if (x < 4 && y < 4) {
+                continue;
+            }
+            const u8* px = pixels + ((size_t)y * (size_t)buf.width + (size_t)x) * 4u;
+            CHECK(is_checkerboard_pixel_ok(px, x, y, half_w, half_h),
+                  "painter_dynamic_image nearest: quadrant pixel must stay crisp and opaque");
+        }
+    }
+    return 0;
+}
+
+static int check_painter_dynamic_image(FlArena* arena, FlUiCtx* ctx) {
+    FlDynamicImage* dyn = dynamic_image_create(2, 2, arena);
+    CHECK(dyn != nullptr, "painter_dynamic_image: dynamic_image_create returned null");
+    const u8 checker[2 * 2 * 4] = {
+        0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 255,
+    };
+    memcpy(dyn->user_buffer, checker, sizeof(checker));
+    if (check_painter_dynamic_image_filter(ctx, dyn, FlImageFilter_Linear) != 0
+        || check_painter_dynamic_image_filter(ctx, dyn, FlImageFilter_Nearest) != 0) {
+        return 1;
+    }
+    printf("gpu_smoke_test: fl_painter_dynamic_image() dst/filter/draw-order PASS\n");
+    return 0;
+}
+
 int run_ui_image_widget_test(FlArena* arena, FlRenderBackend* backend) {
     UiShared* shared = ui_shared_create(arena, backend);
     FlUiCtx* ctx = ui_create(arena, shared);
@@ -375,6 +439,9 @@ int run_ui_image_widget_test(FlArena* arena, FlRenderBackend* backend) {
         return 1;
     }
     if (check_nearest_filter_edges(arena, ctx) != 0) {
+        return 1;
+    }
+    if (check_painter_dynamic_image(arena, ctx) != 0) {
         return 1;
     }
 

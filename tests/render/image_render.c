@@ -1092,3 +1092,58 @@ UTEST(render, image_nearest_preserves_hard_edges) {
 
     image_free((ImageHandle)img);
 }
+
+static bool pixel_matches_rgb(const u8* px, u8 r, u8 g, u8 b) {
+    return abs((int)px[0] - (int)r) <= 15 && abs((int)px[1] - (int)g) <= 15 && abs((int)px[2] - (int)b) <= 15;
+}
+
+static void check_checker_overlay_pixel(int* utest_result, const u8* px, int x, int y) {
+    if (x >= 112 && y >= 112) {
+        ASSERT_TRUE_MSG(pixel_matches_rgb(px, 255, 0, 0), "overlay rect drawn after dynamic image must appear on top");
+        return;
+    }
+    const u8 expected = ((x >= 108) != (y >= 108)) ? 255 : 0;
+    ASSERT_TRUE_MSG(pixel_matches_rgb(px, expected, expected, expected), "expected crisp checkerboard quadrant pixel");
+}
+
+UTEST(render, painter_dynamic_image_scaled_nearest_and_draw_order) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+
+    render_set_layout(ctx, 1920.0f, 1080.0f);
+    ui_background_set(IMAGE_HANDLE_INVALID);
+    ui_background_set_clear_color(0, 0, 255);
+
+    FlDynamicImage* dyn = fl_dynamic_image_create(2, 2, (FlArena*)s_arena);
+    ASSERT_TRUE_MSG(dyn != nullptr, "fl_dynamic_image_create failed");
+    const u8 checker[2 * 2 * 4] = {
+        0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 255,
+    };
+    memcpy(dyn->user_buffer, checker, sizeof(checker));
+
+    ui_update_begin(ctx);
+    ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
+        fl_painter_rect(100.0f, 100.0f, 16.0f, 16.0f, ui_color(0, 255, 0, 255));
+        fl_painter_dynamic_image((FlPainterDynamicImage) {
+            .x = 100.0f,
+            .y = 100.0f,
+            .w = 16.0f,
+            .h = 16.0f,
+            .image = dyn,
+            .color = ui_color(255, 255, 255, 255),
+            .filter = FlImageFilter_Nearest,
+        });
+        fl_painter_rect(112.0f, 112.0f, 4.0f, 4.0f, ui_color(255, 0, 0, 255));
+    }
+    ui_update_end(ctx, 1.0f / 60.0f);
+
+    FlPixelReadback buf;
+    read_frame_1080p(utest_result, ctx, &buf);
+    RETURN_IF_FAILED();
+
+    for (int y = 100; y < 116; y++) {
+        for (int x = 100; x < 116; x++) {
+            check_checker_overlay_pixel(utest_result, readback_rgb_at(&buf, x, y), x, y);
+        }
+    }
+}

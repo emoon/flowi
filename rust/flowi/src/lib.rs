@@ -1184,7 +1184,7 @@ pub use tree::{TreeConfig, TreeResult, TreeToggle};
 
 /// The dynamic-image widget and the owned pixel buffer it draws.
 mod dynamic_image;
-pub use dynamic_image::{DynamicImage, DynamicImageBuffer};
+pub use dynamic_image::{DynamicImage, DynamicImageBuffer, PainterDynamicImage};
 
 /// An element's interaction-and-geometry state for this frame: the result of the [`element_state`] query and the
 /// pull counterpart of a widget's pushed-back [`Signal`]. Keyed by an element id, so it serves a plain area (a timeline

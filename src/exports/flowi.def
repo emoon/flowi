@@ -304,6 +304,7 @@ EXPORTS
     fl_painter_diamond
     fl_painter_diamond_bordered
     fl_painter_diamond_stroke
+    fl_painter_dynamic_image
     fl_painter_gradient_rect
     fl_painter_hline
     fl_painter_image

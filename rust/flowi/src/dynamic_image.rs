@@ -4,7 +4,7 @@
 use crate::sys;
 
 use crate::frame_thread::frame_thread_guard;
-use crate::ImageOpts;
+use crate::{Color, ImageFilter, ImageOpts, Painter};
 
 /// An owned, fixed-size, tightly packed RGBA8 pixel buffer for [`DynamicImage::new`]. The buffer never
 /// reallocates or moves its pixels, so its address is stable for the buffer's whole life. The renderer
@@ -88,5 +88,62 @@ impl DynamicImage {
         // width * height * 4 bytes the buffer owns, the caller upholds the lifetime contract above for
         // the renderer's later reads, and _frame keeps the call to the frame context's thread.
         unsafe { sys::fl_dynamic_image(&mut image, opts) }
+    }
+}
+
+/// Parameters for drawing a [`DynamicImageBuffer`] into a destination rectangle via [`Painter::dynamic_image`].
+#[derive(Clone, Copy)]
+pub struct PainterDynamicImage<'a> {
+    /// Left edge of the destination, in logical pixels.
+    pub x: f32,
+    /// Top edge of the destination, in logical pixels.
+    pub y: f32,
+    /// Width of the destination, in logical pixels (`<= 0` uses the image's width).
+    pub w: f32,
+    /// Height of the destination, in logical pixels (`<= 0` uses the image's height).
+    pub h: f32,
+    /// Pixel buffer to draw.
+    pub buffer: &'a DynamicImageBuffer,
+    /// Tint multiplied with the image. Pass `Color::rgb(255, 255, 255)` for no tint.
+    pub color: Color,
+    /// How the image is sampled when drawn at a size other than its own.
+    pub filter: ImageFilter,
+}
+
+impl Painter {
+    /// Draws a [`DynamicImageBuffer`] into a destination rectangle in the active element's painter stream.
+    ///
+    /// Call inside a frame callback while a layout element is open, after writing this frame's pixels.
+    ///
+    /// # Panics
+    /// Panics when called off the thread that owns the live [`Application`](crate::Application).
+    ///
+    /// # Safety
+    /// `draw.buffer` must stay alive, and must not be written, from this call until the frame it was drawn in
+    /// has been rendered: the return of the [`Application::tick`](crate::Application::tick) or
+    /// [`Application::end_frame`](crate::Application::end_frame) call that closed the frame, or the start
+    /// of the next frame callback under [`Application::run`](crate::Application::run).
+    pub unsafe fn dynamic_image(draw: PainterDynamicImage<'_>) {
+        let _frame = frame_thread_guard("Painter::dynamic_image");
+        let mut image = sys::DynamicImage {
+            user_buffer: draw.buffer.pixels.as_ptr() as *mut u8,
+            width: draw.buffer.width as i32,
+            height: draw.buffer.height as i32,
+            user_stride: (draw.buffer.width * 4) as i32,
+            is_alpha_only: false,
+        };
+        let raw = sys::PainterDynamicImage {
+            x: draw.x,
+            y: draw.y,
+            w: draw.w,
+            h: draw.h,
+            image: &mut image,
+            color: draw.color,
+            filter: draw.filter,
+        };
+        // SAFETY: `image` is a live descriptor for the call, which copies its fields into the IR;
+        // `user_buffer` points at `width * height * 4` bytes owned by `draw.buffer`, the caller upholds
+        // the lifetime contract above for the renderer's later reads, and `_frame` enforces the frame thread.
+        unsafe { sys::fl_painter_dynamic_image(raw) }
     }
 }

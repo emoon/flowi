@@ -193,6 +193,26 @@ typedef struct FlPainterImage {
     FlImageFilter filter;
 } FlPainterImage;
 
+// A dynamic image drawn into a destination rectangle.
+//
+// This is passed to `fl_painter_dynamic_image`.
+typedef struct FlPainterDynamicImage {
+    // The left edge of the destination, in logical pixels.
+    float x;
+    // The top edge of the destination, in logical pixels.
+    float y;
+    // The width of the destination, in logical pixels (0 or less uses the width of the image).
+    float w;
+    // The height of the destination, in logical pixels (0 or less uses the height of the image).
+    float h;
+    // The image to draw. Its pixels are read when the frame is drawn, after the frame callback returns.
+    FlDynamicImage* image;
+    // The tint, multiplied with the image. Pass white (255, 255, 255, 255) for no tint.
+    FlColor color;
+    // How the image is sampled when drawn at a size other than its own (`FlImageFilter_Linear` by default).
+    FlImageFilter filter;
+} FlPainterDynamicImage;
+
 // A part of an image drawn into a destination rectangle.
 //
 // This is passed to `fl_painter_image_sub`.
@@ -302,6 +322,12 @@ FL_API void fl_painter_text_spans(float x, float y, FlString text, FlTextStyle s
 //
 // It returns false and draws nothing until the image is ready.
 FL_API bool fl_painter_image(FlPainterImage draw);
+// Draws a dynamic image into a destination rectangle.
+//
+// Call it inside a frame callback while a layout element is open. The pixels are read when the frame is
+// drawn, after the callback returns, so the image shows what the buffer holds then. Nothing is drawn if
+// `draw.image` is null.
+FL_API void fl_painter_dynamic_image(FlPainterDynamicImage draw);
 // Draws a filled circle.
 FL_API void fl_painter_circle(float cx, float cy, float radius, FlColor color);
 // Draws the outline of a circle.

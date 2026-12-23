@@ -308,6 +308,40 @@ const _: () = {
     assert!(core::mem::offset_of!(PainterImage, filter) == 24, "PainterImage.filter offset drift");
 };
 
+/// A dynamic image drawn into a destination rectangle.
+///
+/// This is passed to `fl_painter_dynamic_image`.
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct PainterDynamicImage {
+    /// The left edge of the destination, in logical pixels.
+    pub x: f32,
+    /// The top edge of the destination, in logical pixels.
+    pub y: f32,
+    /// The width of the destination, in logical pixels (0 or less uses the width of the image).
+    pub w: f32,
+    /// The height of the destination, in logical pixels (0 or less uses the height of the image).
+    pub h: f32,
+    /// The image to draw. Its pixels are read when the frame is drawn, after the frame callback returns.
+    pub image: *mut crate::sys::DynamicImage,
+    /// The tint, multiplied with the image. Pass white (255, 255, 255, 255) for no tint.
+    pub color: crate::sys::Color,
+    /// How the image is sampled when drawn at a size other than its own (`ImageFilter::Linear` by default).
+    pub filter: crate::sys::ImageFilter,
+}
+
+const _: () = {
+    assert!(core::mem::size_of::<PainterDynamicImage>() == 32, "PainterDynamicImage size drift");
+    assert!(core::mem::align_of::<PainterDynamicImage>() == 8, "PainterDynamicImage align drift");
+    assert!(core::mem::offset_of!(PainterDynamicImage, x) == 0, "PainterDynamicImage.x offset drift");
+    assert!(core::mem::offset_of!(PainterDynamicImage, y) == 4, "PainterDynamicImage.y offset drift");
+    assert!(core::mem::offset_of!(PainterDynamicImage, w) == 8, "PainterDynamicImage.w offset drift");
+    assert!(core::mem::offset_of!(PainterDynamicImage, h) == 12, "PainterDynamicImage.h offset drift");
+    assert!(core::mem::offset_of!(PainterDynamicImage, image) == 16, "PainterDynamicImage.image offset drift");
+    assert!(core::mem::offset_of!(PainterDynamicImage, color) == 24, "PainterDynamicImage.color offset drift");
+    assert!(core::mem::offset_of!(PainterDynamicImage, filter) == 28, "PainterDynamicImage.filter offset drift");
+};
+
 /// A part of an image drawn into a destination rectangle.
 ///
 /// This is passed to `fl_painter_image_sub`.
@@ -436,6 +470,12 @@ extern "C" {
     ///
     /// It returns false and draws nothing until the image is ready.
     pub fn fl_painter_image(draw: crate::sys::PainterImage) -> bool;
+    /// Draws a dynamic image into a destination rectangle.
+    ///
+    /// Call it inside a frame callback while a layout element is open. The pixels are read when the frame is
+    /// drawn, after the callback returns, so the image shows what the buffer holds then. Nothing is drawn if
+    /// `draw.image` is null.
+    pub fn fl_painter_dynamic_image(draw: crate::sys::PainterDynamicImage);
     /// Draws a filled circle.
     pub fn fl_painter_circle(cx: f32, cy: f32, radius: f32, color: crate::sys::Color);
     /// Draws the outline of a circle.

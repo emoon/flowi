@@ -556,8 +556,15 @@ bool painter_image_sub(Painter* p, FlImageSub sub) {
     return true;
 }
 
-void painter_dynamic_image(Painter* p, FlVec2 pos, FlDynamicImage* image, FlColor color) {
+static bool dynamic_image_drawable(const FlDynamicImage* image) {
     if (image == nullptr || image->user_buffer == nullptr) {
+        return false;
+    }
+    return image->width > 0 && image->height > 0 && image->user_stride >= 0;
+}
+
+void painter_dynamic_image(Painter* p, FlRect rect, FlDynamicImage* image, FlColor color, FlImageFilter filter) {
+    if (!dynamic_image_drawable(image)) {
         return;
     }
 
@@ -567,10 +574,10 @@ void painter_dynamic_image(Painter* p, FlVec2 pos, FlDynamicImage* image, FlColo
         return;
     }
 
-    FlRect dst = { .x = scale_x(p, pos.x),
-                   .y = scale(p, pos.y),
-                   .w = (float)image->width * p->pixel_aspect,
-                   .h = (float)image->height };
+    FlRect dst = { .x = scale_x(p, rect.x),
+                   .y = scale(p, rect.y),
+                   .w = painter_extent_x_or(p, rect.w, (float)image->width),
+                   .h = painter_extent_or(p, rect.h, (float)image->height) };
 
     // The dynamic buffer crosses the IR as a live buffer; the backend deinterleaves/colorizes it.
     FlImageSource source = { .kind = FlImageKind_Dynamic };
@@ -582,7 +589,7 @@ void painter_dynamic_image(Painter* p, FlVec2 pos, FlDynamicImage* image, FlColo
 
     // In alpha-coverage mode the tint colorizes the mask.
     FlImageMode mode = image->is_alpha_only ? FlImageMode_AlphaCoverage : FlImageMode_Color;
-    ir_image(p->arena, source, mode, dst, (FlRect) { 0 }, color, FlImageFilter_Linear, painter_current_effect(p));
+    ir_image(p->arena, source, mode, dst, (FlRect) { 0 }, color, filter, painter_current_effect(p));
     painter_record_end(p, span, start);
 }
 

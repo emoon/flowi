@@ -227,6 +227,11 @@ bool fl_painter_image(FlPainterImage draw) {
                          draw.color, draw.filter);
 }
 
+void fl_painter_dynamic_image(FlPainterDynamicImage draw) {
+    painter_dynamic_image(g_ui_ctx->painter, (FlRect) { .x = draw.x, .y = draw.y, .w = draw.w, .h = draw.h },
+                          draw.image, draw.color, draw.filter);
+}
+
 bool fl_painter_image_sub(FlImageSub sub) {
     return painter_image_sub(g_ui_ctx->painter, sub);
 }
