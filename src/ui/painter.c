@@ -556,15 +556,23 @@ bool painter_image_sub(Painter* p, FlImageSub sub) {
     return true;
 }
 
-static bool dynamic_image_drawable(const FlDynamicImage* image) {
+static bool rect_fields_finite(float x, float y, float w, float h) {
+    return isfinite(x) && isfinite(y) && isfinite(w) && isfinite(h);
+}
+
+static bool dynamic_image_drawable(const FlPainterDynamicImage* draw) {
+    const FlDynamicImage* image = draw->image;
     if (image == nullptr || image->user_buffer == nullptr) {
+        return false;
+    }
+    if (!rect_fields_finite(draw->x, draw->y, draw->w, draw->h)) {
         return false;
     }
     return image->width > 0 && image->height > 0 && image->user_stride >= 0;
 }
 
-void painter_dynamic_image(Painter* p, FlRect rect, FlDynamicImage* image, FlColor color, FlImageFilter filter) {
-    if (!dynamic_image_drawable(image)) {
+void painter_dynamic_image(Painter* p, FlPainterDynamicImage draw) {
+    if (!dynamic_image_drawable(&draw)) {
         return;
     }
 
@@ -574,12 +582,12 @@ void painter_dynamic_image(Painter* p, FlRect rect, FlDynamicImage* image, FlCol
         return;
     }
 
-    FlRect dst = { .x = scale_x(p, rect.x),
-                   .y = scale(p, rect.y),
-                   .w = painter_extent_x_or(p, rect.w, (float)image->width),
-                   .h = painter_extent_or(p, rect.h, (float)image->height) };
+    const FlDynamicImage* image = draw.image;
+    FlRect dst = { .x = scale_x(p, draw.x),
+                   .y = scale(p, draw.y),
+                   .w = painter_extent_x_or(p, draw.w, (float)image->width),
+                   .h = painter_extent_or(p, draw.h, (float)image->height) };
 
-    // The dynamic buffer crosses the IR as a live buffer; the backend deinterleaves/colorizes it.
     FlImageSource source = { .kind = FlImageKind_Dynamic };
     source.dynamic.pixels = image->user_buffer;
     source.dynamic.w = (u32)image->width;
@@ -587,9 +595,12 @@ void painter_dynamic_image(Painter* p, FlRect rect, FlDynamicImage* image, FlCol
     source.dynamic.stride = (u32)image->user_stride;
     source.dynamic.alpha_only = image->is_alpha_only;
 
-    // In alpha-coverage mode the tint colorizes the mask.
     FlImageMode mode = image->is_alpha_only ? FlImageMode_AlphaCoverage : FlImageMode_Color;
-    ir_image(p->arena, source, mode, dst, (FlRect) { 0 }, color, filter, painter_current_effect(p));
+    FlCmdHeader* header
+        = ir_image(p->arena, source, mode, dst, (FlRect) { 0 }, draw.color, draw.filter, painter_current_effect(p));
+    if (draw.fill_container) {
+        header->flags |= FL_IMAGE_FILL_ELEMENT;
+    }
     painter_record_end(p, span, start);
 }
 

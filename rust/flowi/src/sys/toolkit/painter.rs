@@ -328,10 +328,12 @@ pub struct PainterDynamicImage {
     pub color: crate::sys::Color,
     /// How the image is sampled when drawn at a size other than its own (`ImageFilter::Linear` by default).
     pub filter: crate::sys::ImageFilter,
+    /// Whether to fill the active layout element's width and height instead of using `w` and `h`.
+    pub fill_container: bool,
 }
 
 const _: () = {
-    assert!(core::mem::size_of::<PainterDynamicImage>() == 32, "PainterDynamicImage size drift");
+    assert!(core::mem::size_of::<PainterDynamicImage>() == 40, "PainterDynamicImage size drift");
     assert!(core::mem::align_of::<PainterDynamicImage>() == 8, "PainterDynamicImage align drift");
     assert!(core::mem::offset_of!(PainterDynamicImage, x) == 0, "PainterDynamicImage.x offset drift");
     assert!(core::mem::offset_of!(PainterDynamicImage, y) == 4, "PainterDynamicImage.y offset drift");
@@ -340,6 +342,7 @@ const _: () = {
     assert!(core::mem::offset_of!(PainterDynamicImage, image) == 16, "PainterDynamicImage.image offset drift");
     assert!(core::mem::offset_of!(PainterDynamicImage, color) == 24, "PainterDynamicImage.color offset drift");
     assert!(core::mem::offset_of!(PainterDynamicImage, filter) == 28, "PainterDynamicImage.filter offset drift");
+    assert!(core::mem::offset_of!(PainterDynamicImage, fill_container) == 32, "PainterDynamicImage.fill_container offset drift");
 };
 
 /// A part of an image drawn into a destination rectangle.
@@ -470,11 +473,11 @@ extern "C" {
     ///
     /// It returns false and draws nothing until the image is ready.
     pub fn fl_painter_image(draw: crate::sys::PainterImage) -> bool;
-    /// Draws a dynamic image into a destination rectangle.
+    /// Draws an RGBA dynamic image into a destination rectangle.
     ///
     /// Call it inside a frame callback while a layout element is open. The pixels are read when the frame is
     /// drawn, after the callback returns, so the image shows what the buffer holds then. Nothing is drawn if
-    /// `draw.image` is null.
+    /// `draw.image` is null or alpha-only.
     pub fn fl_painter_dynamic_image(draw: crate::sys::PainterDynamicImage);
     /// Draws a filled circle.
     pub fn fl_painter_circle(cx: f32, cy: f32, radius: f32, color: crate::sys::Color);

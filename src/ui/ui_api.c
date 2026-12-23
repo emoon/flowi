@@ -228,8 +228,10 @@ bool fl_painter_image(FlPainterImage draw) {
 }
 
 void fl_painter_dynamic_image(FlPainterDynamicImage draw) {
-    painter_dynamic_image(g_ui_ctx->painter, (FlRect) { .x = draw.x, .y = draw.y, .w = draw.w, .h = draw.h },
-                          draw.image, draw.color, draw.filter);
+    if (draw.image == nullptr || draw.image->is_alpha_only) {
+        return;
+    }
+    painter_dynamic_image(g_ui_ctx->painter, draw);
 }
 
 bool fl_painter_image_sub(FlImageSub sub) {

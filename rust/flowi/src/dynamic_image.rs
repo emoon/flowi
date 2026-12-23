@@ -108,6 +108,8 @@ pub struct PainterDynamicImage<'a> {
     pub color: Color,
     /// How the image is sampled when drawn at a size other than its own.
     pub filter: ImageFilter,
+    /// When true, sizes the destination to the active layout element's resolved width and height.
+    pub fill_container: bool,
 }
 
 impl Painter {
@@ -140,6 +142,7 @@ impl Painter {
             image: &mut image,
             color: draw.color,
             filter: draw.filter,
+            fill_container: draw.fill_container,
         };
         // SAFETY: `image` is a live descriptor for the call, which copies its fields into the IR;
         // `user_buffer` points at `width * height * 4` bytes owned by `draw.buffer`, the caller upholds

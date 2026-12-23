@@ -112,8 +112,8 @@ static inline void ir_border(FlArena* arena, FlRect rect, f32 w_l, f32 w_r, f32 
 
 // One image primitive (static handle or dynamic neutral buffer; color or alpha-coverage mode). nullptr effect = none.
 
-static inline void ir_image(FlArena* arena, FlImageSource source, FlImageMode mode, FlRect dst, FlRect src,
-                            FlColor tint, FlImageFilter filter, const FlEffect* effect) {
+static inline FlCmdHeader* ir_image(FlArena* arena, FlImageSource source, FlImageMode mode, FlRect dst, FlRect src,
+                                    FlColor tint, FlImageFilter filter, const FlEffect* effect) {
     u32 content = (u32)(sizeof(FlCmdHeader) + sizeof(FlCmdImage)) + ir_effect_bytes(effect);
     FlCmdHeader* header = ir_header(arena, FlCmd_Image, content);
     FlCmdImage* cmd = arena_alloc_zero(arena, FlCmdImage);
@@ -125,6 +125,7 @@ static inline void ir_image(FlArena* arena, FlImageSource source, FlImageMode mo
     cmd->tint = tint;
     cmd->filter = (u8)filter;
     ir_append_effect(arena, header, effect);
+    return header;
 }
 
 static inline FlGlyph* ir_text_run_alloc(FlArena* arena, const FlCmdTextRun* run) {

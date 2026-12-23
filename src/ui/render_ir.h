@@ -41,7 +41,9 @@ typedef enum FlCmdFlags {
     // FillRect only: the paint-span splice rounds the rect to whole device pixels after folding in the element
     // origin. No effect on any other command kind.
     FL_SNAP_DEVICE_PX = 1u << 1,
-    // bits 2..15 reserved
+    // Image only: the paint-span splice sizes dst.w/dst.h to the enclosing layout element's resolved bounding box.
+    FL_IMAGE_FILL_ELEMENT = 1u << 2,
+    // bits 3..15 reserved
 } FlCmdFlags;
 
 typedef struct FlCmdHeader {

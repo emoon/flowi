@@ -1147,3 +1147,69 @@ UTEST(render, painter_dynamic_image_scaled_nearest_and_draw_order) {
         }
     }
 }
+
+UTEST(render, painter_dynamic_image_fill_container_and_scaled_alpha) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+
+    render_set_layout(ctx, 1920.0f, 1080.0f);
+    ui_background_set(IMAGE_HANDLE_INVALID);
+    ui_background_set_clear_color(0, 0, 0);
+
+    FlDynamicImage* dyn = fl_dynamic_image_create(2, 2, (FlArena*)s_arena);
+    ASSERT_TRUE_MSG(dyn != nullptr, "fl_dynamic_image_create failed");
+    const u8 solid_blue[2 * 2 * 4] = {
+        0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255,
+    };
+    memcpy(dyn->user_buffer, solid_blue, sizeof(solid_blue));
+
+    FlDynamicImage* alpha = fl_dynamic_image_create_alpha(2, 2, (FlArena*)s_arena);
+    ASSERT_TRUE_MSG(alpha != nullptr, "fl_dynamic_image_create_alpha failed");
+    memset(alpha->user_buffer, 255, 4);
+
+    ui_update_begin(ctx);
+    ui_layout_area(.sizing = { .width = sizing_fixed(64.0f), .height = sizing_fixed(48.0f) }) {
+        fl_painter_dynamic_image((FlPainterDynamicImage) {
+            .image = dyn,
+            .color = ui_color(255, 255, 255, 255),
+            .filter = FlImageFilter_Nearest,
+            .fill_container = true,
+        });
+        fl_painter_dynamic_image((FlPainterDynamicImage) {
+            .x = 16.0f,
+            .y = 16.0f,
+            .w = 16.0f,
+            .h = 16.0f,
+            .image = alpha,
+            .color = ui_color(255, 0, 0, 255),
+            .filter = FlImageFilter_Nearest,
+        });
+        // Non-finite and oversized rects must be dropped safely without UB.
+        fl_painter_dynamic_image((FlPainterDynamicImage) {
+            .x = NAN,
+            .y = 0.0f,
+            .w = 16.0f,
+            .h = 16.0f,
+            .image = dyn,
+            .color = ui_color(255, 255, 255, 255),
+        });
+        fl_painter_dynamic_image((FlPainterDynamicImage) {
+            .x = 0.0f,
+            .y = 0.0f,
+            .w = 1e9f,
+            .h = 16.0f,
+            .image = dyn,
+            .color = ui_color(255, 255, 255, 255),
+        });
+    }
+    ui_update_end(ctx, 1.0f / 60.0f);
+
+    FlPixelReadback buf;
+    read_frame_1080p(utest_result, ctx, &buf);
+    RETURN_IF_FAILED();
+
+    ASSERT_TRUE_MSG(pixel_matches_rgb(readback_rgb_at(&buf, 50, 40), 0, 0, 255),
+                    "fill_container must stretch 2x2 dynamic image to enclosing 64x48 element");
+    ASSERT_TRUE_MSG(pixel_matches_rgb(readback_rgb_at(&buf, 28, 28), 0, 0, 255),
+                    "alpha-only dynamic image must be ignored by fl_painter_dynamic_image");
+}

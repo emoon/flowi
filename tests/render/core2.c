@@ -727,12 +727,18 @@ static void emit_primitives_frame(int* utest_result, FlUiCtx* ctx, const Primiti
                                       FlImageFilter_Linear),
                         "painter_image: foreground not ready");
 
-        painter_dynamic_image(p, (FlRect) { .x = 540.0f, .y = 400.0f }, images->dyn_rgba, ui_color(255, 255, 255, 255),
-                              FlImageFilter_Linear);
+        painter_dynamic_image(p, (FlPainterDynamicImage) { .x = 540.0f,
+                                                           .y = 400.0f,
+                                                           .image = images->dyn_rgba,
+                                                           .color = ui_color(255, 255, 255, 255),
+                                                           .filter = FlImageFilter_Linear });
 
         // Alpha-only dynamic image, colored by the tint.
-        painter_dynamic_image(p, (FlRect) { .x = 620.0f, .y = 400.0f }, images->dyn_alpha, ui_color(80, 220, 255, 255),
-                              FlImageFilter_Linear);
+        painter_dynamic_image(p, (FlPainterDynamicImage) { .x = 620.0f,
+                                                           .y = 400.0f,
+                                                           .image = images->dyn_alpha,
+                                                           .color = ui_color(80, 220, 255, 255),
+                                                           .filter = FlImageFilter_Linear });
 
         // Translucent painter rectangle, which blends with the background.
         painter_rect(p, (FlRect) { .x = 760.0f, .y = 400.0f, .w = 260.0f, .h = 200.0f }, ui_color(255, 120, 0, 120));

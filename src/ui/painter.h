@@ -135,10 +135,7 @@ bool painter_image(Painter* p, FlRect rect, FlImageHandle image, FlColor color, 
 // dw/dh uses sw/sh; the source is image pixels. Returns false if image/source is not ready/valid.
 bool painter_image_sub(Painter* p, FlImageSub sub);
 
-// Draw a dynamic image (RGBA or alpha-only) into rect (logical space). rect.w or rect.h <= 0 uses the image's
-// native pixel width or height. For alpha-only images color colorizes the alpha mask; for RGBA it tints the
-// image (white = no tint).
-void painter_dynamic_image(Painter* p, FlRect rect, FlDynamicImage* image, FlColor color, FlImageFilter filter);
+void painter_dynamic_image(Painter* p, FlPainterDynamicImage draw);
 
 // Shape drawing (optional-tier IR)
 //

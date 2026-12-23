@@ -155,7 +155,7 @@ static void splice_snap_fill_rect(FlCmdFillRect* c) {
     c->rect.h = roundf(c->rect.h);
 }
 
-static void splice_paint_record(FlArena* arena, const FlCmdHeader* rec, float dx, float dy) {
+static void splice_paint_record(FlArena* arena, const FlCmdHeader* rec, FlRect bounds) {
     fl_arena_align(arena, 8); // records start 8-aligned; byte_size is a multiple of 8 so the walk stays valid
     FlCmdHeader* dst = (FlCmdHeader*)arena_alloc_array(arena, u8, rec->byte_size);
     memcpy(dst, rec, rec->byte_size);
@@ -165,9 +165,13 @@ static void splice_paint_record(FlArena* arena, const FlCmdHeader* rec, float dx
     if (kind >= sizeof_array(SPLICE_TRANSLATORS) || SPLICE_TRANSLATORS[kind] == nullptr) {
         return;
     }
-    SPLICE_TRANSLATORS[kind](payload, dx, dy);
+    SPLICE_TRANSLATORS[kind](payload, bounds.x, bounds.y);
     if (kind == FlCmd_FillRect && (dst->flags & FL_SNAP_DEVICE_PX)) {
         splice_snap_fill_rect((FlCmdFillRect*)payload);
+    } else if (kind == FlCmd_Image && (dst->flags & FL_IMAGE_FILL_ELEMENT)) {
+        FlCmdImage* im = (FlCmdImage*)payload;
+        im->dst.w = bounds.w;
+        im->dst.h = bounds.h;
     }
 }
 
@@ -176,15 +180,14 @@ static void clay_custom_to_ir(FlArena* arena, const Clay_RenderCommand* cmd) {
     if (span == nullptr) {
         return;
     }
-    const float dx = cmd->boundingBox.x;
-    const float dy = cmd->boundingBox.y;
-    ir_clip_push(arena, to_em_rect(cmd->boundingBox));
+    const FlRect bounds = to_em_rect(cmd->boundingBox);
+    ir_clip_push(arena, bounds);
     for (const FlPaintSegment* seg = span->first; seg != nullptr; seg = seg->next) {
         const u8* p = (const u8*)seg->ir;
         const u8* end = p + seg->size;
         while (p < end) {
             const FlCmdHeader* rec = (const FlCmdHeader*)p;
-            splice_paint_record(arena, rec, dx, dy);
+            splice_paint_record(arena, rec, bounds);
             p += rec->byte_size;
         }
     }

@@ -284,6 +284,13 @@ static void emit_text_run(const SrIrRequest* req, const FlCmdTextRun* tr) {
 // Image: color mode (static handle or dynamic RGBA buffer) and alpha-coverage mode (bitmap glyphs / alpha-only
 // dynamic images). Source resolution and format conversion happen here, never in the IR.
 
+static bool image_dst_valid(FlRect dst) {
+    if (!isfinite(dst.x) || !isfinite(dst.y) || !isfinite(dst.w) || !isfinite(dst.h)) {
+        return false;
+    }
+    return dst.w >= 1.0f && dst.h >= 1.0f && dst.w <= 32768.0f && dst.h <= 32768.0f;
+}
+
 // A single-channel mask colorized by the tint, the grayscale RenderText path. The source is always a dynamic
 // neutral buffer.
 static void emit_alpha_coverage_image(const SrIrRequest* req, const FlCmdImage* im) {
@@ -363,13 +370,11 @@ static bool image_placement(const FlCmdImage* im, const ImageData* src, ImagePla
 }
 
 static void emit_image(const SrIrRequest* req, const FlCmdImage* im) {
-    if (im->mode == FlImageMode_AlphaCoverage) {
-        emit_alpha_coverage_image(req, im);
+    if (!image_dst_valid(im->dst)) {
         return;
     }
-
-    // A destination under one whole pixel wide is dropped before calculate_shuffle_tables sees it.
-    if ((int)im->dst.w <= 0) {
+    if (im->mode == FlImageMode_AlphaCoverage) {
+        emit_alpha_coverage_image(req, im);
         return;
     }
 
