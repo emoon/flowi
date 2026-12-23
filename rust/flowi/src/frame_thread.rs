@@ -241,20 +241,23 @@ impl Popup {
     ///
     /// Modal scopes are left to their owner and ignored by this call. Borrows the id bytes for
     /// synchronous hashing instead of copying into the frame arena, so it is also safe between
-    /// frames.
+    /// frames, and is a no-op when no [`Application`](crate::Application) UI context is live.
     ///
     /// # Panics
     /// Panics when called off the thread that owns the live [`Application`](crate::Application).
     #[inline]
     pub fn close_scope(anchor_id: impl Into<LayoutId>) {
         let anchor_id = anchor_id.into();
-        let _frame = frame_thread_guard("Popup::close_scope");
+        let owner = frame_thread_guard("Popup::close_scope");
+        if !owner.is_some_and(|o| o.has_ui_ctx) {
+            return;
+        }
         let raw_id = sys::LayoutId {
             name: sys::RawStr::borrow(&anchor_id.name),
             id: anchor_id.seed,
         };
-        // SAFETY: `_frame` serializes access to the process-wide UI context, and
-        // `fl_popup_close_scope` only hashes `raw_id.name` synchronously without retaining the
+        // SAFETY: `owner` proves a live UI context on this thread and serializes access to it,
+        // and `fl_popup_close_scope` only hashes `raw_id.name` synchronously without retaining the
         // pointer.
         unsafe { sys::fl_popup_close_scope(raw_id) }
     }

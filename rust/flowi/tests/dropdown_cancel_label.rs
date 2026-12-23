@@ -83,3 +83,8 @@ fn default_config_shows_cancel_at_declared_min_width() {
     assert!(config.show_cancel);
     assert_eq!(config.min_width, 200.0);
 }
+
+#[test]
+fn close_scope_is_noop_without_live_application() {
+    flowi::Popup::close_scope(flowi::LayoutId::from("stale_scope_after_teardown"));
+}

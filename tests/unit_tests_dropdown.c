@@ -846,9 +846,9 @@ UTEST(dropdown, ignores_clicks_under_foreign_popup_menu_or_modal) {
         fl_app_tick(app, &st, foreign_dropdown_frame);
     }
     const u32 popup_scope = ui_layout_id_to_clay_id(k_foreign_popup_id);
+    ASSERT_EQ_MSG(st.ctx->popup_focus_scope_id, popup_scope, "enclosing popup owns focus");
+    ASSERT_TRUE_MSG(foreign_dropdown_click_trigger(app, &st), "trigger inside popup was laid out");
     ASSERT_TRUE_CHECKS(
-        TRUE_CHECK(st.ctx->popup_focus_scope_id == popup_scope, "enclosing popup owns focus"),
-        TRUE_CHECK(foreign_dropdown_click_trigger(app, &st), "trigger inside popup was laid out"),
         TRUE_CHECK(!st.dropdown_open, "dropdown inside a foreign popup must ignore trigger clicks"),
         TRUE_CHECK(st.scope_after_dropdown == popup_scope, "enclosing popup current_popup_scope_id remains intact"),
         TRUE_CHECK(st.ctx->popup_focus_scope_id == popup_scope, "enclosing popup stays open after clicking trigger"));
@@ -866,9 +866,9 @@ UTEST(dropdown, ignores_clicks_under_foreign_popup_menu_or_modal) {
     for_count(i, 3) {
         fl_app_tick(app, &st, foreign_dropdown_frame);
     }
+    ASSERT_EQ_MSG(st.ctx->popup_focus_scope_id, k_foreign_modal_scope, "modal owns focus");
+    ASSERT_TRUE_MSG(foreign_dropdown_click_trigger(app, &st), "trigger inside modal was laid out");
     ASSERT_TRUE_CHECKS(
-        TRUE_CHECK(st.ctx->popup_focus_scope_id == k_foreign_modal_scope, "modal owns focus"),
-        TRUE_CHECK(foreign_dropdown_click_trigger(app, &st), "trigger inside modal was laid out"),
         TRUE_CHECK(!st.dropdown_open, "dropdown under a modal must ignore trigger clicks"),
         TRUE_CHECK(st.ctx->popup_focus_scope_id == k_foreign_modal_scope, "modal focus scope remains intact"));
 
@@ -890,11 +890,11 @@ UTEST(dropdown, ignores_clicks_under_foreign_popup_menu_or_modal) {
     ASSERT_TRUE_MSG(st.menu_emitted && st.ctx->popup_focus_scope_id == menu_scope, "context menu owns focus");
     st.dropdown_open = true;
     fl_app_tick(app, &st, foreign_dropdown_frame);
-    ASSERT_TRUE_CHECKS(
-        TRUE_CHECK(!st.dropdown_open, "dropdown under a foreign context menu refuses programmatic open"),
-        TRUE_CHECK(st.ctx->popup_focus_scope_id == menu_scope, "context menu keeps focus scope"),
-        TRUE_CHECK(foreign_dropdown_click_trigger(app, &st), "trigger outside menu was laid out"),
-        TRUE_CHECK(!st.dropdown_open, "clicking dropdown trigger under a context menu does not open it"));
+    ASSERT_TRUE_CHECKS(TRUE_CHECK(!st.dropdown_open, "dropdown under a foreign context menu refuses programmatic open"),
+                       TRUE_CHECK(st.ctx->popup_focus_scope_id == menu_scope, "context menu keeps focus scope"));
+
+    ASSERT_TRUE_MSG(foreign_dropdown_click_trigger(app, &st), "trigger outside menu was laid out");
+    ASSERT_FALSE_MSG(st.dropdown_open, "clicking dropdown trigger under a context menu does not open it");
 
     ui_menu_close_impl(k_foreign_menu_id);
     fl_app_destroy(app);
