@@ -288,7 +288,7 @@ static bool image_dst_valid(FlRect dst) {
     if (!isfinite(dst.x) || !isfinite(dst.y) || !isfinite(dst.w) || !isfinite(dst.h)) {
         return false;
     }
-    return dst.w >= 1.0f && dst.h >= 1.0f && dst.w <= 32768.0f && dst.h <= 32768.0f;
+    return dst.w >= 1.0f && dst.h > 0.0f && dst.w <= 32768.0f && dst.h <= 32768.0f;
 }
 
 // A single-channel mask colorized by the tint, the grayscale RenderText path. The source is always a dynamic

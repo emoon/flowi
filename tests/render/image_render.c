@@ -1213,3 +1213,51 @@ UTEST(render, painter_dynamic_image_fill_container_and_scaled_alpha) {
     ASSERT_TRUE_MSG(pixel_matches_rgb(readback_rgb_at(&buf, 28, 28), 0, 0, 255),
                     "alpha-only dynamic image must be ignored by fl_painter_dynamic_image");
 }
+
+UTEST(render, painter_dynamic_image_fractional_y_and_subpixel_height) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+
+    render_set_layout(ctx, 1920.0f, 1080.0f);
+    ui_background_set(IMAGE_HANDLE_INVALID);
+    ui_background_set_clear_color(0, 0, 0);
+
+    FlDynamicImage* tall = fl_dynamic_image_create(4, 32, (FlArena*)s_arena);
+    ASSERT_TRUE_MSG(tall != nullptr, "fl_dynamic_image_create tall failed");
+    for_count(i, 4 * 32) {
+        tall->user_buffer[i * 4 + 0] = 0;
+        tall->user_buffer[i * 4 + 1] = 255;
+        tall->user_buffer[i * 4 + 2] = 0;
+        tall->user_buffer[i * 4 + 3] = 255;
+    }
+    ui_update_begin(ctx);
+    ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
+        fl_painter_dynamic_image((FlPainterDynamicImage) {
+            .x = 10.0f,
+            .y = 10.4f,
+            .w = 8.0f,
+            .h = 4.0f,
+            .image = tall,
+            .color = ui_color(255, 255, 255, 255),
+            .filter = FlImageFilter_Nearest,
+        });
+        fl_painter_dynamic_image((FlPainterDynamicImage) {
+            .x = 30.0f,
+            .y = 10.0f,
+            .w = 8.0f,
+            .h = 0.75f,
+            .image = tall,
+            .color = ui_color(255, 255, 255, 255),
+            .filter = FlImageFilter_Nearest,
+        });
+    }
+    ui_update_end(ctx, 1.0f / 60.0f);
+
+    FlPixelReadback buf;
+    read_frame_1080p(utest_result, ctx, &buf);
+    RETURN_IF_FAILED();
+    ASSERT_TRUE_MSG(pixel_matches_rgb(readback_rgb_at(&buf, 12, 10), 0, 255, 0),
+                    "fractionally positioned downscaled dynamic image must clamp src_y safely");
+    ASSERT_TRUE_MSG(pixel_matches_rgb(readback_rgb_at(&buf, 32, 10), 0, 255, 0),
+                    "sub-1px height dynamic image must still rasterize its visible row");
+}

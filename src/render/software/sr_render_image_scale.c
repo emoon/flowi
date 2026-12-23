@@ -155,7 +155,7 @@ static ScaleMapping scale_mapping_new(const RenderCommand* command, const TileIn
 static ScaleSourceRow scale_source_row(const ImageData* image, const ScaleMapping* mapping, const TileClip* clip,
                                        int y) {
     const float screen_y = mapping->tile_screen_y + (float)(clip->y0 + y);
-    const int src_y = (int)((screen_y - mapping->image_screen_y) * mapping->y_scale);
+    const int src_y = clamp((int)floorf((screen_y - mapping->image_screen_y) * mapping->y_scale), 0, image->height - 1);
     const int texture_stride = image->padded_width;
     const int plane_size = texture_stride * (int)image->padded_height;
 
