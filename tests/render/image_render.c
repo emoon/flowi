@@ -1250,6 +1250,15 @@ UTEST(render, painter_dynamic_image_fractional_y_and_subpixel_height) {
             .color = ui_color(255, 255, 255, 255),
             .filter = FlImageFilter_Nearest,
         });
+        fl_painter_dynamic_image((FlPainterDynamicImage) {
+            .x = 50.0f,
+            .y = 0.5f - 1.0f / 16777216.0f,
+            .w = 8.0f,
+            .h = 1.0f / 16777216.0f,
+            .image = tall,
+            .color = ui_color(255, 255, 255, 255),
+            .filter = FlImageFilter_Nearest,
+        });
     }
     ui_update_end(ctx, 1.0f / 60.0f);
 
@@ -1260,4 +1269,6 @@ UTEST(render, painter_dynamic_image_fractional_y_and_subpixel_height) {
                     "fractionally positioned downscaled dynamic image must clamp src_y safely");
     ASSERT_TRUE_MSG(pixel_matches_rgb(readback_rgb_at(&buf, 32, 10), 0, 255, 0),
                     "sub-1px height dynamic image must still rasterize its visible row");
+    ASSERT_TRUE_MSG(pixel_matches_rgb(readback_rgb_at(&buf, 52, 0), 0, 255, 0),
+                    "tiny sub-1px height with huge y_scale must clamp in float before int conversion");
 }
