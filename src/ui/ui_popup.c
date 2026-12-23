@@ -67,8 +67,7 @@ static Clay_FloatingElementConfig popup_anchored_floating(const FlUiCtx* ctx, co
 }
 
 static bool popup_matches_active_scope(const FlUiCtx* ctx, u32 anchor_widget_id) {
-    return ctx->popup_focus_scope_id == 0 || anchor_widget_id == ctx->popup_focus_scope_id
-           || ctx->current_popup_scope_id == ctx->popup_focus_scope_id;
+    return ctx->popup_focus_scope_id == 0 || anchor_widget_id == ctx->popup_focus_scope_id;
 }
 
 static void popup_mark_emitted(FlUiCtx* ctx, u32 popup_id, bool matches_active_scope) {

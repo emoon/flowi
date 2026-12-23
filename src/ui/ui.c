@@ -1030,7 +1030,8 @@ ItemState* get_or_create_key(FlUiCtx* self, u32 id) {
 
 // Mouse edges come from the state captured in ui_input_update, before input cleared the flags.
 static void update_active_id(FlUiCtx* self) {
-    if (self->mouse_pressed_this_frame && self->hot_id != 0) {
+    bool press_claims_hot = self->mouse_pressed_this_frame && self->hot_id != 0;
+    if (press_claims_hot && !self->popup_closed_this_frame) {
         self->active_id = self->hot_id;
     }
 
@@ -1040,7 +1041,8 @@ static void update_active_id(FlUiCtx* self) {
 }
 
 static bool popup_scope_unemitted(const FlUiCtx* self) {
-    return self->popup_focus_scope_id != 0 && !self->popup_focus_scope_emitted && self->modal_scope_id == 0;
+    return self->popup_focus_scope_id != 0 && !self->popup_focus_scope_emitted
+           && self->popup_focus_scope_id != self->modal_scope_id;
 }
 
 // Input processing only, no rendering.

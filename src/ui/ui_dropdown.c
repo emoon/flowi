@@ -341,10 +341,16 @@ static DropdownOutcome dropdown_draw_popup_body(const Dropdown* d, FlColor popup
     return outcome;
 }
 
+static bool dropdown_scope_closed_this_frame(const FlUiCtx* ctx, u32 button_scope_id) {
+    return ctx->popup_closed_this_frame
+           && (ctx->popup_closed_scope_id == 0 || ctx->popup_closed_scope_id == button_scope_id);
+}
+
 // Toggle on a trigger click/activation, tracking the false->true edge so a non-searchable popup requests list
 // focus on exactly the frame it opens; then honor the popup's own auto-close (click-outside, ESC), which
 // ui_popup_close_internal reports via popup_closed_this_frame.
-static DropdownOpenState dropdown_toggle(const Dropdown* d, bool was_open, FlSignal trigger, bool blocked) {
+static DropdownOpenState dropdown_toggle(const Dropdown* d, u32 button_scope_id, bool was_open, FlSignal trigger,
+                                         bool blocked) {
     if (blocked) {
         return (DropdownOpenState) { .is_open = false, .opened_this_frame = false };
     }
@@ -357,7 +363,7 @@ static DropdownOpenState dropdown_toggle(const Dropdown* d, bool was_open, FlSig
             ui_text_input_clear(d->cfg->search_state);
         }
     }
-    if (state.is_open && g_ui_ctx->popup_closed_this_frame) {
+    if (state.is_open && dropdown_scope_closed_this_frame(g_ui_ctx, button_scope_id)) {
         state.is_open = false;
     }
     return state;
@@ -416,7 +422,7 @@ void ui_dropdown_impl(FlString label, bool* is_open, const FlString* options, in
     const u32 button_scope_id = ui_layout_id_to_clay_id(d.button_id);
     const bool blocked = dropdown_blocked_by_foreign_scope(g_ui_ctx, button_scope_id);
     DropdownTrigger trigger = dropdown_draw_trigger(label, &d, blocked);
-    DropdownOpenState open = dropdown_toggle(&d, *is_open, trigger.signal, blocked);
+    DropdownOpenState open = dropdown_toggle(&d, button_scope_id, *is_open, trigger.signal, blocked);
 
     DropdownOutcome outcome
         = open.is_open ? dropdown_show_popup(&d, trigger, open.opened_this_frame) : (DropdownOutcome) { 0 };

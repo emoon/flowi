@@ -468,8 +468,31 @@ static void render_context_menu_frame(FlUiCtx* ctx, FlLayoutId menu_id, bool emi
     ui_update_end(ctx, 1.0f / 60.0f);
 }
 
+static void render_nested_popup_frame(FlUiCtx* ctx, FlLayoutId outer_id, FlLayoutId inner_id) {
+    ui_update_begin(ctx);
+    ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {
+        ui_popup(outer_id, .anchor = FlPopupAnchor_Point, .point = { 10.0f, 10.0f }, .auto_close = false,
+                 .capture_input = true) {
+            ui_popup(inner_id, .anchor = FlPopupAnchor_Point, .point = { 30.0f, 30.0f }, .auto_close = false,
+                     .capture_input = true) {
+                ui_button(FL_S("popup_nested_btn"));
+            }
+        }
+    }
+    ui_update_end(ctx, 1.0f / 60.0f);
+}
+
+static void render_modal_only_frame(FlUiCtx* ctx, u32 modal_scope) {
+    ui_update_begin(ctx);
+    fl_modal_begin_frame(modal_scope);
+    fl_modal_begin(modal_scope);
+    ui_button(FL_S("modal_ok_btn"));
+    fl_modal_end();
+    ui_update_end(ctx, 1.0f / 60.0f);
+}
+
 // Non-modal popup and menu focus scopes auto-release at frame end when their owning popup/menu is not emitted,
-// including when another unrelated popup is emitted in the same frame; modal focus scopes remain exempt.
+// including when an unrelated nested popup or modal opens; modal focus scopes remain exempt.
 UTEST(render, unemitted_non_modal_popup_and_menu_scopes_auto_release) {
     FlUiCtx* ctx = render_fixture_get();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
@@ -481,6 +504,7 @@ UTEST(render, unemitted_non_modal_popup_and_menu_scopes_auto_release) {
 
     const FlLayoutId popup_a = FL_ID("auto_release_popup_a");
     const FlLayoutId popup_b = FL_ID("auto_release_popup_b");
+    const FlLayoutId popup_c = FL_ID("auto_release_popup_c");
     const u32 scope_a = ui_layout_id_to_clay_id(popup_a);
 
     render_popup_frame(ctx, popup_a, true);
@@ -492,9 +516,9 @@ UTEST(render, unemitted_non_modal_popup_and_menu_scopes_auto_release) {
     render_popup_frame(ctx, popup_a, true);
     ASSERT_EQ_MSG(ctx->popup_focus_scope_id, scope_a, "popup A re-arms its focus scope");
 
-    render_popup_frame(ctx, popup_b, true);
+    render_nested_popup_frame(ctx, popup_b, popup_c);
     ASSERT_EQ_MSG(ctx->popup_focus_scope_id, 0u,
-                  "emitting unrelated popup B without popup A still releases stale scope A at frame end");
+                  "emitting unrelated nested popups B/C without A still releases stale scope A at frame end");
 
     const FlLayoutId menu_id = FL_ID("auto_release_menu");
     const u32 menu_scope = ui_layout_id_to_clay_id(menu_id);
@@ -507,12 +531,29 @@ UTEST(render, unemitted_non_modal_popup_and_menu_scopes_auto_release) {
     ASSERT_EQ_MSG(ctx->popup_focus_scope_id, 0u, "omitting the context menu releases its focus scope at frame end");
     ASSERT_FALSE_MSG(ui_menu_is_open_impl(menu_id), "omitting the context menu also closes shared menu state");
 
+    // Modal opening over an omitted popup releases the stale popup scope and arms the modal on the next frame.
     const u32 modal_scope = 0x4D4F4431u;
-    ui_update_begin(ctx);
-    fl_modal_begin_frame(modal_scope);
-    ui_update_end(ctx, 1.0f / 60.0f);
-    ASSERT_EQ_MSG(ctx->popup_focus_scope_id, modal_scope, "modal scope stays armed across frames without a popup");
+    render_popup_frame(ctx, popup_a, true);
+    ASSERT_EQ_MSG(ctx->popup_focus_scope_id, scope_a, "popup A owns focus before modal opens");
+    render_modal_only_frame(ctx, modal_scope);
+    ASSERT_EQ_MSG(ctx->popup_focus_scope_id, 0u,
+                  "unemitted non-modal popup releases at frame end even when a modal is active");
+    render_modal_only_frame(ctx, modal_scope);
+    ASSERT_EQ_MSG(ctx->popup_focus_scope_id, modal_scope, "modal arms focus once the stale popup scope released");
+    fl_modal_close();
 
+    // Modal opening over an omitted context menu releases both the focus scope and shared menu state.
+    ui_menu_open_impl(menu_id, (FlVec2) { 20.0f, 20.0f });
+    render_context_menu_frame(ctx, menu_id, true);
+    ASSERT_EQ_MSG(ctx->popup_focus_scope_id, menu_scope, "context menu owns focus before modal opens");
+    render_modal_only_frame(ctx, modal_scope);
+    ASSERT_EQ_MSG(ctx->popup_focus_scope_id, 0u,
+                  "unemitted context menu releases at frame end even when a modal is active");
+    ASSERT_FALSE_MSG(ui_menu_is_open_impl(menu_id), "omitted context menu closes shared menu state under a modal");
+    render_modal_only_frame(ctx, modal_scope);
+    ASSERT_EQ_MSG(ctx->popup_focus_scope_id, modal_scope, "modal arms focus after stale context menu closes");
+
+    // A modal that owns focus stays armed across frames without emitting a popup.
     ui_update_begin(ctx);
     ui_update_end(ctx, 1.0f / 60.0f);
     ASSERT_EQ_MSG(ctx->popup_focus_scope_id, modal_scope, "modal scope is exempt from popup auto-release");

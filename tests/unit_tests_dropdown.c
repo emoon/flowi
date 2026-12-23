@@ -846,16 +846,17 @@ UTEST(dropdown, ignores_clicks_under_foreign_popup_menu_or_modal) {
         fl_app_tick(app, &st, foreign_dropdown_frame);
     }
     const u32 popup_scope = ui_layout_id_to_clay_id(k_foreign_popup_id);
-    ASSERT_EQ_MSG(st.ctx->popup_focus_scope_id, popup_scope, "enclosing popup owns focus");
-    ASSERT_TRUE_MSG(foreign_dropdown_click_trigger(app, &st), "trigger inside popup was laid out");
-    ASSERT_FALSE_MSG(st.dropdown_open, "dropdown inside a foreign popup must ignore trigger clicks");
-    ASSERT_EQ_MSG(st.scope_after_dropdown, popup_scope, "enclosing popup current_popup_scope_id remains intact");
-    ASSERT_EQ_MSG(st.ctx->popup_focus_scope_id, popup_scope, "enclosing popup stays open after clicking trigger");
+    ASSERT_TRUE_CHECKS(
+        TRUE_CHECK(st.ctx->popup_focus_scope_id == popup_scope, "enclosing popup owns focus"),
+        TRUE_CHECK(foreign_dropdown_click_trigger(app, &st), "trigger inside popup was laid out"),
+        TRUE_CHECK(!st.dropdown_open, "dropdown inside a foreign popup must ignore trigger clicks"),
+        TRUE_CHECK(st.scope_after_dropdown == popup_scope, "enclosing popup current_popup_scope_id remains intact"),
+        TRUE_CHECK(st.ctx->popup_focus_scope_id == popup_scope, "enclosing popup stays open after clicking trigger"));
 
     st.dropdown_open = true;
     fl_app_tick(app, &st, foreign_dropdown_frame);
-    ASSERT_FALSE_MSG(st.dropdown_open, "programmatic open under a foreign popup is forced closed");
-    ASSERT_EQ_MSG(st.scope_after_dropdown, popup_scope, "enclosing popup scope stays intact");
+    ASSERT_TRUE_CHECKS(TRUE_CHECK(!st.dropdown_open, "programmatic open under a foreign popup is forced closed"),
+                       TRUE_CHECK(st.scope_after_dropdown == popup_scope, "enclosing popup scope stays intact"));
 
     ui_popup_close_scope(k_foreign_popup_id);
     ASSERT_EQ_MSG(st.ctx->popup_focus_scope_id, 0u, "popup scope closed before modal case");
@@ -865,14 +866,21 @@ UTEST(dropdown, ignores_clicks_under_foreign_popup_menu_or_modal) {
     for_count(i, 3) {
         fl_app_tick(app, &st, foreign_dropdown_frame);
     }
-    ASSERT_EQ_MSG(st.ctx->popup_focus_scope_id, k_foreign_modal_scope, "modal owns focus");
-    ASSERT_TRUE_MSG(foreign_dropdown_click_trigger(app, &st), "trigger inside modal was laid out");
-    ASSERT_FALSE_MSG(st.dropdown_open, "dropdown under a modal must ignore trigger clicks");
-    ASSERT_EQ_MSG(st.ctx->popup_focus_scope_id, k_foreign_modal_scope, "modal focus scope remains intact");
+    ASSERT_TRUE_CHECKS(
+        TRUE_CHECK(st.ctx->popup_focus_scope_id == k_foreign_modal_scope, "modal owns focus"),
+        TRUE_CHECK(foreign_dropdown_click_trigger(app, &st), "trigger inside modal was laid out"),
+        TRUE_CHECK(!st.dropdown_open, "dropdown under a modal must ignore trigger clicks"),
+        TRUE_CHECK(st.ctx->popup_focus_scope_id == k_foreign_modal_scope, "modal focus scope remains intact"));
+
+    st.dropdown_open = true;
+    fl_app_tick(app, &st, foreign_dropdown_frame);
+    ASSERT_TRUE_CHECKS(
+        TRUE_CHECK(!st.dropdown_open, "programmatic open under a modal is forced closed"),
+        TRUE_CHECK(st.ctx->popup_focus_scope_id == k_foreign_modal_scope, "modal focus scope stays intact"));
 
     fl_modal_close();
 
-    // 3. While a foreign context menu owns focus: trigger clicks are ignored and the menu remains open.
+    // 3. While a foreign context menu owns focus: programmatic opens and trigger clicks keep the dropdown closed.
     st.mode = ForeignScope_Menu;
     ui_menu_open_impl(k_foreign_menu_id, (FlVec2) { 220.0f, 220.0f });
     for_count(i, 3) {
@@ -882,9 +890,146 @@ UTEST(dropdown, ignores_clicks_under_foreign_popup_menu_or_modal) {
     ASSERT_TRUE_MSG(st.menu_emitted && st.ctx->popup_focus_scope_id == menu_scope, "context menu owns focus");
     st.dropdown_open = true;
     fl_app_tick(app, &st, foreign_dropdown_frame);
-    ASSERT_FALSE_MSG(st.dropdown_open, "dropdown under a foreign context menu refuses to open");
-    ASSERT_EQ_MSG(st.ctx->popup_focus_scope_id, menu_scope, "context menu keeps focus scope");
+    ASSERT_TRUE_CHECKS(
+        TRUE_CHECK(!st.dropdown_open, "dropdown under a foreign context menu refuses programmatic open"),
+        TRUE_CHECK(st.ctx->popup_focus_scope_id == menu_scope, "context menu keeps focus scope"),
+        TRUE_CHECK(foreign_dropdown_click_trigger(app, &st), "trigger outside menu was laid out"),
+        TRUE_CHECK(!st.dropdown_open, "clicking dropdown trigger under a context menu does not open it"));
 
     ui_menu_close_impl(k_foreign_menu_id);
+    fl_app_destroy(app);
+}
+
+typedef struct DropdownModalHandoffState {
+    bool dropdown_open;
+    bool modal_open;
+    bool modal_clicked;
+    int choice;
+    FlString* options;
+    int option_count;
+    FlUiCtx* ctx;
+} DropdownModalHandoffState;
+
+static void dropdown_modal_handoff_frame(void* user_data) {
+    DropdownModalHandoffState* st = (DropdownModalHandoffState*)user_data;
+    st->ctx = g_ui_ctx;
+
+    ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }, .direction = LayoutDirection_TopToBottom) {
+        if (st->modal_open) {
+            fl_modal_begin_frame(k_foreign_modal_scope);
+        }
+        FlDropdownConfig cfg = { .min_width = 140.0f };
+        ui_dropdown_impl(FL_S("HandoffPick"), &st->dropdown_open, st->options, st->option_count, &st->choice, cfg);
+        if (st->modal_open) {
+            fl_modal_begin(k_foreign_modal_scope);
+            if (ui_button(FL_S("ModalConfirm")).clicked) {
+                st->modal_clicked = true;
+            }
+            fl_modal_end();
+        }
+    }
+}
+
+// Opening a modal while a dropdown is already open suppresses the dropdown, releases its stale focus scope at frame
+// end, and hands focus to the modal so modal buttons receive input.
+UTEST(dropdown, modal_opening_over_open_dropdown_receives_input) {
+    ASSERT_TRUE_MSG(render_fixture_get() != nullptr, "render fixture creation failed");
+    FlAppSettings settings
+        = { .window_title = FL_S("dd_modal_handoff"), .width = 400, .height = 400, .headless = true };
+    FlApp* app = fl_app_create(&settings);
+    ASSERT_TRUE_MSG(app != nullptr, "fl_app_create(headless) failed");
+
+    FlString opts[2] = { FL_S("One"), FL_S("Two") };
+    DropdownModalHandoffState st = { .dropdown_open = true, .options = opts, .option_count = 2 };
+    for_count(i, 3) {
+        fl_app_tick(app, &st, dropdown_modal_handoff_frame);
+    }
+    const u32 dd_scope = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("HandoffPick"), .id = 0 });
+    ASSERT_TRUE_MSG(st.dropdown_open && st.ctx->popup_focus_scope_id == dd_scope, "dropdown owns focus initially");
+
+    st.modal_open = true;
+    fl_app_tick(app, &st, dropdown_modal_handoff_frame);
+    ASSERT_TRUE_CHECKS(
+        TRUE_CHECK(!st.dropdown_open, "dropdown closes when modal opens"),
+        TRUE_CHECK(st.ctx->popup_focus_scope_id == 0u, "stale dropdown focus scope releases at frame end"));
+
+    fl_app_tick(app, &st, dropdown_modal_handoff_frame);
+    ASSERT_EQ_MSG(st.ctx->popup_focus_scope_id, k_foreign_modal_scope, "modal arms focus scope on the next frame");
+
+    const u32 btn_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("ModalConfirm"), .id = 0 });
+    ItemState* btn = hashmap_get(&st.ctx->shared->item_state, btn_id);
+    ASSERT_TRUE_MSG(btn != nullptr && btn->state.size.x > 0.0f, "modal button was laid out");
+    i32 bx = (i32)(btn->state.pos.x + btn->state.size.x * 0.5f);
+    i32 by = (i32)(btn->state.pos.y + btn->state.size.y * 0.5f);
+    fl_app_inject_mouse_move(app, bx, by);
+    fl_app_tick(app, &st, dropdown_modal_handoff_frame);
+    fl_app_tick(app, &st, dropdown_modal_handoff_frame);
+    fl_app_inject_mouse_button(app, FlMouseButton_Left, true);
+    fl_app_tick(app, &st, dropdown_modal_handoff_frame);
+    fl_app_inject_mouse_button(app, FlMouseButton_Left, false);
+    fl_app_tick(app, &st, dropdown_modal_handoff_frame);
+    ASSERT_TRUE_MSG(st.modal_clicked, "modal button receives click input after taking over from open dropdown");
+
+    fl_modal_close();
+    fl_app_destroy(app);
+}
+
+typedef struct SameFrameDropdownHandoffState {
+    bool open_a;
+    bool open_b;
+    int choice_a;
+    int choice_b;
+    FlString* options;
+    int option_count;
+    FlUiCtx* ctx;
+} SameFrameDropdownHandoffState;
+
+static void same_frame_handoff_frame(void* user_data) {
+    SameFrameDropdownHandoffState* st = (SameFrameDropdownHandoffState*)user_data;
+    st->ctx = g_ui_ctx;
+    FlDropdownConfig cfg = { .min_width = 140.0f };
+    ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }, .direction = LayoutDirection_TopToBottom) {
+        bool was_open_a = st->open_a;
+        ui_dropdown_impl(FL_S("PickA"), &st->open_a, st->options, st->option_count, &st->choice_a, cfg);
+        if (was_open_a && !st->open_a) {
+            st->open_b = true;
+        }
+        ui_dropdown_impl(FL_S("PickB"), &st->open_b, st->options, st->option_count, &st->choice_b, cfg);
+    }
+}
+
+// Committing dropdown A closes only A's scope so a second dropdown B later in the same frame can still open.
+UTEST(dropdown, commit_handoff_allows_later_dropdown_to_open_same_frame) {
+    ASSERT_TRUE_MSG(render_fixture_get() != nullptr, "render fixture creation failed");
+    FlAppSettings settings = { .window_title = FL_S("dd_same_frame"), .width = 400, .height = 400, .headless = true };
+    FlApp* app = fl_app_create(&settings);
+    ASSERT_TRUE_MSG(app != nullptr, "fl_app_create(headless) failed");
+
+    FlString opts[3] = { FL_S("Red"), FL_S("Green"), FL_S("Blue") };
+    SameFrameDropdownHandoffState st = { .open_a = true, .choice_a = 2, .options = opts, .option_count = 3 };
+    for_count(i, 4) {
+        fl_app_tick(app, &st, same_frame_handoff_frame);
+    }
+    ASSERT_TRUE_MSG(st.open_a && !st.open_b, "dropdown A starts open and B closed");
+
+    u32 row0_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("PickA_dropdown_list"), .id = 1 });
+    ItemState* row0 = hashmap_get(&st.ctx->shared->item_state, row0_id);
+    ASSERT_TRUE_MSG(row0 != nullptr && row0->state.size.x > 0.0f, "dropdown A row 0 was laid out");
+    i32 rx = (i32)(row0->state.pos.x + row0->state.size.x * 0.5f);
+    i32 ry = (i32)(row0->state.pos.y + row0->state.size.y * 0.5f);
+    fl_app_inject_mouse_move(app, rx, ry);
+    fl_app_tick(app, &st, same_frame_handoff_frame);
+    fl_app_tick(app, &st, same_frame_handoff_frame);
+    fl_app_inject_mouse_button(app, FlMouseButton_Left, true);
+    fl_app_tick(app, &st, same_frame_handoff_frame);
+    fl_app_inject_mouse_button(app, FlMouseButton_Left, false);
+    fl_app_tick(app, &st, same_frame_handoff_frame);
+
+    const u32 scope_b = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("PickB"), .id = 0 });
+    ASSERT_TRUE_CHECKS(TRUE_CHECK(st.choice_a == 0, "clicking row 0 commits dropdown A"),
+                       TRUE_CHECK(!st.open_a, "dropdown A closed on commit"),
+                       TRUE_CHECK(st.open_b, "dropdown B opened in the same frame after A committed"),
+                       TRUE_CHECK(st.ctx->popup_focus_scope_id == scope_b, "dropdown B owns the popup focus scope"));
+
     fl_app_destroy(app);
 }
