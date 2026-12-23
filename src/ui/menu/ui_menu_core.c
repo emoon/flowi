@@ -402,6 +402,7 @@ void menu_arm_chain(FlUiCtx* ctx, u32 scope, int first_level) {
 void menu_arm_focus_scope(FlUiCtx* ctx, u32 scope) {
     ui_focus_scope_arm(ctx, scope, true);
     ctx->popup_auto_close = false;
+    ctx->popup_focus_scope_emitted = true;
 }
 
 void menu_begin_level(FlUiCtx* ctx, int level) {

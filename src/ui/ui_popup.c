@@ -66,6 +66,17 @@ static Clay_FloatingElementConfig popup_anchored_floating(const FlUiCtx* ctx, co
     };
 }
 
+static bool popup_matches_active_scope(const FlUiCtx* ctx, u32 anchor_widget_id) {
+    return ctx->popup_focus_scope_id == 0 || anchor_widget_id == ctx->popup_focus_scope_id
+           || ctx->current_popup_scope_id == ctx->popup_focus_scope_id;
+}
+
+static void popup_mark_emitted(FlUiCtx* ctx, u32 popup_id, bool matches_active_scope) {
+    if (matches_active_scope && ctx->popup_focus_scope_id == popup_id) {
+        ctx->popup_focus_scope_emitted = true;
+    }
+}
+
 void ui_popup_begin(FlLayoutId anchor_id, FlPopupConfig config) {
     FlUiCtx* ctx = g_ui_ctx;
 
@@ -73,6 +84,7 @@ void ui_popup_begin(FlLayoutId anchor_id, FlPopupConfig config) {
 
     // An already-open popup keeps its scope id; a fresh one takes the anchor's.
     u32 popup_id = ctx->popup_focus_scope_id ? ctx->popup_focus_scope_id : anchor_widget_id;
+    bool matches_active_scope = popup_matches_active_scope(ctx, anchor_widget_id);
 
     ctx->popup_stack_count++;
 
@@ -85,6 +97,8 @@ void ui_popup_begin(FlLayoutId anchor_id, FlPopupConfig config) {
         ctx->popup_needs_initial_focus = true;
         ctx->popup_auto_close = config.auto_close;
     }
+
+    popup_mark_emitted(ctx, popup_id, matches_active_scope);
 
     FlLayoutId popup_layout_id = { .name = anchor_id.name, .id = popup_id };
     u32 popup_element_id_value = ui_layout_id_to_clay_id(popup_layout_id);
@@ -191,4 +205,5 @@ void ui_focus_scope_release(FlUiCtx* ctx) {
     ctx->focused_id = ctx->saved_focused_id;
     ctx->popup_focus_scope_id = 0;
     ctx->current_popup_scope_id = 0;
+    ctx->popup_focus_scope_emitted = false;
 }

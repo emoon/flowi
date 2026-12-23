@@ -1,6 +1,7 @@
 // render smoke, inspector and layout scope tests
 
 #include "render/common.h"
+#include "ui/ui_popup.h"
 
 // The whole pipeline end to end, with no display, SDL or plugins.
 
@@ -440,4 +441,81 @@ UTEST(render, idle_frame_leaves_the_keyboard_ring_unclaimed) {
 
     ctx->focused_id = 0;
     ctx->last_focused_id = 0;
+}
+
+static void render_popup_frame(FlUiCtx* ctx, FlLayoutId id, bool emit_popup) {
+    ui_update_begin(ctx);
+    ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {
+        if (emit_popup) {
+            ui_popup(id, .anchor = FlPopupAnchor_Point, .point = { 10.0f, 10.0f }, .auto_close = false,
+                     .capture_input = true) {
+                ui_button(FL_S("popup_inner_btn"));
+            }
+        }
+    }
+    ui_update_end(ctx, 1.0f / 60.0f);
+}
+
+static void render_context_menu_frame(FlUiCtx* ctx, FlLayoutId menu_id, bool emit_menu) {
+    ui_update_begin(ctx);
+    ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {
+        if (emit_menu) {
+            ui_menu(menu_id) {
+                ui_menu_item(FL_S("Item"));
+            }
+        }
+    }
+    ui_update_end(ctx, 1.0f / 60.0f);
+}
+
+// Non-modal popup and menu focus scopes auto-release at frame end when their owning popup/menu is not emitted,
+// including when another unrelated popup is emitted in the same frame; modal focus scopes remain exempt.
+UTEST(render, unemitted_non_modal_popup_and_menu_scopes_auto_release) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+
+    ctx->layout_width = 256.0f;
+    ctx->layout_height = 256.0f;
+    Clay_SetLayoutDimensions((Clay_Dimensions) { .width = 256.0f, .height = 256.0f });
+    ui_set_scale(1.0f, 1.0f);
+
+    const FlLayoutId popup_a = FL_ID("auto_release_popup_a");
+    const FlLayoutId popup_b = FL_ID("auto_release_popup_b");
+    const u32 scope_a = ui_layout_id_to_clay_id(popup_a);
+
+    render_popup_frame(ctx, popup_a, true);
+    ASSERT_EQ_MSG(ctx->popup_focus_scope_id, scope_a, "popup A arms its focus scope");
+
+    render_popup_frame(ctx, popup_a, false);
+    ASSERT_EQ_MSG(ctx->popup_focus_scope_id, 0u, "omitting popup A auto-releases its focus scope at frame end");
+
+    render_popup_frame(ctx, popup_a, true);
+    ASSERT_EQ_MSG(ctx->popup_focus_scope_id, scope_a, "popup A re-arms its focus scope");
+
+    render_popup_frame(ctx, popup_b, true);
+    ASSERT_EQ_MSG(ctx->popup_focus_scope_id, 0u,
+                  "emitting unrelated popup B without popup A still releases stale scope A at frame end");
+
+    const FlLayoutId menu_id = FL_ID("auto_release_menu");
+    const u32 menu_scope = ui_layout_id_to_clay_id(menu_id);
+    ui_menu_open_impl(menu_id, (FlVec2) { 20.0f, 20.0f });
+    render_context_menu_frame(ctx, menu_id, true);
+    ASSERT_EQ_MSG(ctx->popup_focus_scope_id, menu_scope, "context menu arms its focus scope");
+    ASSERT_TRUE_MSG(ui_menu_is_open_impl(menu_id), "context menu is open while emitted");
+
+    render_context_menu_frame(ctx, menu_id, false);
+    ASSERT_EQ_MSG(ctx->popup_focus_scope_id, 0u, "omitting the context menu releases its focus scope at frame end");
+    ASSERT_FALSE_MSG(ui_menu_is_open_impl(menu_id), "omitting the context menu also closes shared menu state");
+
+    const u32 modal_scope = 0x4D4F4431u;
+    ui_update_begin(ctx);
+    fl_modal_begin_frame(modal_scope);
+    ui_update_end(ctx, 1.0f / 60.0f);
+    ASSERT_EQ_MSG(ctx->popup_focus_scope_id, modal_scope, "modal scope stays armed across frames without a popup");
+
+    ui_update_begin(ctx);
+    ui_update_end(ctx, 1.0f / 60.0f);
+    ASSERT_EQ_MSG(ctx->popup_focus_scope_id, modal_scope, "modal scope is exempt from popup auto-release");
+    fl_modal_close();
+    ASSERT_EQ_MSG(ctx->popup_focus_scope_id, 0u, "fl_modal_close releases the modal focus scope");
 }

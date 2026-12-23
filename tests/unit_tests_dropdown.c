@@ -1,6 +1,7 @@
 // UI dropdown tests
 
 #include "widgets/common.h"
+#include "ui/ui_popup.h"
 #include <math.h>
 
 // The dropdown popup is a virtualized ui_list of label rows. Clicking a row commits (1-based stable id to
@@ -749,5 +750,141 @@ UTEST(dropdown, keyboard_nav_reaches_and_activates_cancel_button) {
     ASSERT_FALSE_MSG(st.is_open, "activating Cancel closes the popup");
     ASSERT_EQ_MSG(st.choice, 1, "activating Cancel preserves the previous selection");
 
+    fl_app_destroy(app);
+}
+
+typedef enum ForeignScopeMode {
+    ForeignScope_Popup,
+    ForeignScope_Modal,
+    ForeignScope_Menu,
+} ForeignScopeMode;
+
+typedef struct ForeignDropdownState {
+    ForeignScopeMode mode;
+    bool dropdown_open;
+    int choice;
+    FlString* options;
+    int option_count;
+    FlUiCtx* ctx;
+    u32 scope_after_dropdown;
+    bool menu_emitted;
+} ForeignDropdownState;
+
+static const FlLayoutId k_foreign_popup_id
+    = { .name = { .data = "foreign_pop", .length = 11, .is_static = 1 }, .id = 0 };
+static const FlLayoutId k_foreign_menu_id
+    = { .name = { .data = "foreign_menu", .length = 12, .is_static = 1 }, .id = 0 };
+static const u32 k_foreign_modal_scope = 0x464D4F44u;
+
+static void foreign_dropdown_emit(ForeignDropdownState* st) {
+    FlDropdownConfig cfg = { .min_width = 140.0f };
+    ui_dropdown_impl(FL_S("ForeignPick"), &st->dropdown_open, st->options, st->option_count, &st->choice, cfg);
+    st->scope_after_dropdown = g_ui_ctx->current_popup_scope_id;
+}
+
+static void foreign_dropdown_frame(void* user_data) {
+    ForeignDropdownState* st = (ForeignDropdownState*)user_data;
+    st->ctx = g_ui_ctx;
+    st->scope_after_dropdown = 0;
+    st->menu_emitted = false;
+
+    ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }, .direction = LayoutDirection_TopToBottom) {
+        if (st->mode == ForeignScope_Popup) {
+            ui_popup(k_foreign_popup_id, .anchor = FlPopupAnchor_Point, .point = { 20.0f, 20.0f }, .auto_close = true,
+                     .capture_input = true) {
+                ui_layout_area(.sizing = { sizing_fit(), sizing_fit() }, .direction = LayoutDirection_TopToBottom) {
+                    foreign_dropdown_emit(st);
+                    ui_button(FL_S("PopupSibling"));
+                }
+            }
+        } else if (st->mode == ForeignScope_Modal) {
+            fl_modal_begin(k_foreign_modal_scope);
+            foreign_dropdown_emit(st);
+            fl_modal_end();
+        } else {
+            foreign_dropdown_emit(st);
+            ui_menu(k_foreign_menu_id) {
+                st->menu_emitted = true;
+                ui_menu_item(FL_S("MenuAction"));
+            }
+        }
+    }
+}
+
+static bool foreign_dropdown_click_trigger(FlApp* app, ForeignDropdownState* st) {
+    u32 bid = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("ForeignPick"), .id = 0 });
+    ItemState* it = hashmap_get(&st->ctx->shared->item_state, bid);
+    if (it == nullptr || it->state.size.x <= 0.0f) {
+        return false;
+    }
+    i32 bx = (i32)(it->state.pos.x + it->state.size.x * 0.5f);
+    i32 by = (i32)(it->state.pos.y + it->state.size.y * 0.5f);
+    fl_app_inject_mouse_move(app, bx, by);
+    fl_app_tick(app, st, foreign_dropdown_frame);
+    fl_app_tick(app, st, foreign_dropdown_frame);
+    fl_app_inject_mouse_button(app, FlMouseButton_Left, true);
+    fl_app_tick(app, st, foreign_dropdown_frame);
+    fl_app_inject_mouse_button(app, FlMouseButton_Left, false);
+    fl_app_tick(app, st, foreign_dropdown_frame);
+    return true;
+}
+
+// A dropdown rendered under a foreign popup, modal, or context menu ignores trigger clicks and refuses to open so it
+// never steals or corrupts the active focus scope.
+UTEST(dropdown, ignores_clicks_under_foreign_popup_menu_or_modal) {
+    ASSERT_TRUE_MSG(render_fixture_get() != nullptr, "render fixture creation failed");
+    FlAppSettings settings
+        = { .window_title = FL_S("dropdown_foreign"), .width = 400, .height = 400, .headless = true };
+    FlApp* app = fl_app_create(&settings);
+    ASSERT_TRUE_MSG(app != nullptr, "fl_app_create(headless) failed");
+
+    FlString opts[2] = { FL_S("Alpha"), FL_S("Beta") };
+    ForeignDropdownState st = { .mode = ForeignScope_Popup, .options = opts, .option_count = 2 };
+
+    // 1. Inside a foreign popup: clicking the dropdown trigger does not open it or corrupt the popup's scope.
+    for_count(i, 3) {
+        fl_app_tick(app, &st, foreign_dropdown_frame);
+    }
+    const u32 popup_scope = ui_layout_id_to_clay_id(k_foreign_popup_id);
+    ASSERT_EQ_MSG(st.ctx->popup_focus_scope_id, popup_scope, "enclosing popup owns focus");
+    ASSERT_TRUE_MSG(foreign_dropdown_click_trigger(app, &st), "trigger inside popup was laid out");
+    ASSERT_FALSE_MSG(st.dropdown_open, "dropdown inside a foreign popup must ignore trigger clicks");
+    ASSERT_EQ_MSG(st.scope_after_dropdown, popup_scope, "enclosing popup current_popup_scope_id remains intact");
+    ASSERT_EQ_MSG(st.ctx->popup_focus_scope_id, popup_scope, "enclosing popup stays open after clicking trigger");
+
+    st.dropdown_open = true;
+    fl_app_tick(app, &st, foreign_dropdown_frame);
+    ASSERT_FALSE_MSG(st.dropdown_open, "programmatic open under a foreign popup is forced closed");
+    ASSERT_EQ_MSG(st.scope_after_dropdown, popup_scope, "enclosing popup scope stays intact");
+
+    ui_popup_close_scope(k_foreign_popup_id);
+    ASSERT_EQ_MSG(st.ctx->popup_focus_scope_id, 0u, "popup scope closed before modal case");
+
+    // 2. Inside a modal: trigger clicks and programmatic opens are ignored while modal focus stays intact.
+    st.mode = ForeignScope_Modal;
+    for_count(i, 3) {
+        fl_app_tick(app, &st, foreign_dropdown_frame);
+    }
+    ASSERT_EQ_MSG(st.ctx->popup_focus_scope_id, k_foreign_modal_scope, "modal owns focus");
+    ASSERT_TRUE_MSG(foreign_dropdown_click_trigger(app, &st), "trigger inside modal was laid out");
+    ASSERT_FALSE_MSG(st.dropdown_open, "dropdown under a modal must ignore trigger clicks");
+    ASSERT_EQ_MSG(st.ctx->popup_focus_scope_id, k_foreign_modal_scope, "modal focus scope remains intact");
+
+    fl_modal_close();
+
+    // 3. While a foreign context menu owns focus: trigger clicks are ignored and the menu remains open.
+    st.mode = ForeignScope_Menu;
+    ui_menu_open_impl(k_foreign_menu_id, (FlVec2) { 220.0f, 220.0f });
+    for_count(i, 3) {
+        fl_app_tick(app, &st, foreign_dropdown_frame);
+    }
+    const u32 menu_scope = ui_layout_id_to_clay_id(k_foreign_menu_id);
+    ASSERT_TRUE_MSG(st.menu_emitted && st.ctx->popup_focus_scope_id == menu_scope, "context menu owns focus");
+    st.dropdown_open = true;
+    fl_app_tick(app, &st, foreign_dropdown_frame);
+    ASSERT_FALSE_MSG(st.dropdown_open, "dropdown under a foreign context menu refuses to open");
+    ASSERT_EQ_MSG(st.ctx->popup_focus_scope_id, menu_scope, "context menu keeps focus scope");
+
+    ui_menu_close_impl(k_foreign_menu_id);
     fl_app_destroy(app);
 }

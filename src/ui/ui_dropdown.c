@@ -139,9 +139,19 @@ static u64 dropdown_picked_id(const FlListResult* lr) {
     return picked;
 }
 
+static bool scope_is_foreign(u32 active_scope_id, u32 button_scope_id) {
+    return active_scope_id != 0 && active_scope_id != button_scope_id;
+}
+
+static bool dropdown_blocked_by_foreign_scope(const FlUiCtx* ctx, u32 button_scope_id) {
+    return scope_is_foreign(ctx->popup_focus_scope_id, button_scope_id)
+           || scope_is_foreign(ctx->current_popup_scope_id, button_scope_id)
+           || scope_is_foreign(ctx->modal_scope_id, button_scope_id);
+}
+
 // Draw the trigger and return its signal plus the popup panel colour from the resolved theme. The trigger is an
 // ordinary single-pass variant-coloured button (widget prologue).
-static DropdownTrigger dropdown_draw_trigger(FlString label, const Dropdown* d) {
+static DropdownTrigger dropdown_draw_trigger(FlString label, const Dropdown* d, bool blocked) {
     FlUiCtx* self = g_ui_ctx;
     const FlDropdownConfig* cfg = d->cfg;
     FlString current_option = d->options[d->selected_index];
@@ -158,7 +168,8 @@ static DropdownTrigger dropdown_draw_trigger(FlString label, const Dropdown* d) 
         .tab_index = cfg->widget.tab_index,
         .variant = variant,
     };
-    UiWidgetState w = ui_widget_prepare(label, button_cfg, STANDARD_WIDGET_FLAGS, variant, /*animate_text=*/false);
+    FlItemFlags flags = blocked ? (FlItemFlags)0 : STANDARD_WIDGET_FLAGS;
+    UiWidgetState w = ui_widget_prepare(label, button_cfg, flags, variant, /*animate_text=*/false);
 
     // Trigger geometry; 0 in a knob means the built-in default. A non-zero padding_v switches the trigger from the
     // fixed FlWidgetHeight_MD height to padding-driven height; padding_h only insets.
@@ -333,7 +344,10 @@ static DropdownOutcome dropdown_draw_popup_body(const Dropdown* d, FlColor popup
 // Toggle on a trigger click/activation, tracking the false->true edge so a non-searchable popup requests list
 // focus on exactly the frame it opens; then honor the popup's own auto-close (click-outside, ESC), which
 // ui_popup_close_internal reports via popup_closed_this_frame.
-static DropdownOpenState dropdown_toggle(const Dropdown* d, bool was_open, FlSignal trigger) {
+static DropdownOpenState dropdown_toggle(const Dropdown* d, bool was_open, FlSignal trigger, bool blocked) {
+    if (blocked) {
+        return (DropdownOpenState) { .is_open = false, .opened_this_frame = false };
+    }
     DropdownOpenState state = { .is_open = was_open, .opened_this_frame = false };
     if (trigger.clicked || trigger.activated) {
         state.is_open = !was_open;
@@ -399,12 +413,17 @@ void ui_dropdown_impl(FlString label, bool* is_open, const FlString* options, in
         .cfg = &cfg,
         .selected_index = *selected_index,
     };
-    DropdownTrigger trigger = dropdown_draw_trigger(label, &d);
-    DropdownOpenState open = dropdown_toggle(&d, *is_open, trigger.signal);
+    const u32 button_scope_id = ui_layout_id_to_clay_id(d.button_id);
+    const bool blocked = dropdown_blocked_by_foreign_scope(g_ui_ctx, button_scope_id);
+    DropdownTrigger trigger = dropdown_draw_trigger(label, &d, blocked);
+    DropdownOpenState open = dropdown_toggle(&d, *is_open, trigger.signal, blocked);
 
     DropdownOutcome outcome
         = open.is_open ? dropdown_show_popup(&d, trigger, open.opened_this_frame) : (DropdownOutcome) { 0 };
     // Ignore same-frame commits so opening the popup does not immediately close it.
     bool committed = !open.opened_this_frame && dropdown_commit(outcome, selected_index);
+    if (committed) {
+        ui_popup_close_scope(d.button_id);
+    }
     *is_open = open.is_open && !committed;
 }

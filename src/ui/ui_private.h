@@ -573,6 +573,7 @@ typedef struct FlUiCtx {
     u64 popup_open_frame;           // Frame when popup first opened (for click-outside handling)
     bool popup_needs_initial_focus; // Flag to auto-focus first widget in popup
     bool popup_auto_close;          // Whether current popup should auto-close on click-outside
+    bool popup_focus_scope_emitted; // True if a popup or menu for popup_focus_scope_id was emitted this frame
     bool popup_closed_this_frame;   // True if popup was closed this frame (for dropdown sync)
     u32 popup_closed_scope_id;      // Scope ID of the popup/menu closed this frame (0 if none)
 

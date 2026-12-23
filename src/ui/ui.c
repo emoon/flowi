@@ -56,6 +56,7 @@
 #include "list/ui_list.h"
 #include "ui_tree.h"
 #include "menu/ui_menu.h"
+#include "menu/ui_menu_core.h"
 #include "ui_navigation.h"
 #include "ui_popup.h"
 #include "ui_private.h"
@@ -565,6 +566,7 @@ void ui_update_begin(FlUiCtx* self) {
 
     // The stack's memory went with the arena rewind above.
     self->popup_stack_count = 0;
+    self->popup_focus_scope_emitted = false;
     self->wheel_scope_id = 0;
 
     // Scoped theme overrides are frame-local; a caller that forgets to pop must not leak the override into the
@@ -1037,8 +1039,8 @@ static void update_active_id(FlUiCtx* self) {
     }
 }
 
-static bool popup_closed_by_user_code(const FlUiCtx* self) {
-    return self->popup_focus_scope_id != 0 && self->popup_stack_count == 0 && self->modal_scope_id == 0;
+static bool popup_scope_unemitted(const FlUiCtx* self) {
+    return self->popup_focus_scope_id != 0 && !self->popup_focus_scope_emitted && self->modal_scope_id == 0;
 }
 
 // Input processing only, no rendering.
@@ -1103,10 +1105,13 @@ void ui_update_end(FlUiCtx* self, float dt) {
         retire_stale_items(self->shared);
     }
 
-    // A popup active last frame but not rendered this frame was closed by user code. Modals are exempt: they
-    // don't use popup_stack.
-    if (popup_closed_by_user_code(self)) {
-        ui_popup_close_internal(self);
+    // Release any non-modal popup or menu focus scope that was not emitted during the frame.
+    if (popup_scope_unemitted(self)) {
+        if (menu_owned_by(self, self->popup_focus_scope_id)) {
+            menu_close_internal(self);
+        } else {
+            ui_popup_close_internal(self);
+        }
     }
 
     update_virtual_keyboard(self);
