@@ -20,12 +20,12 @@ fn popup_close_scope_handles_match_mismatch_and_reset() {
     let mut app = Application::embedded(EmbeddedSettings::new(640, 360).with_scale(2.0, 2.0, 1.0))
         .expect("embedded flowi");
 
-    // Frame 1: viewport size and open popup.
+    // Frame 1: viewport size (logical px at 2x scale) and open popup.
     app.begin_frame(1.0 / 60.0);
     let vp = UiInput::viewport_size();
     assert!(
-        (vp.x - 640.0).abs() < 1e-3 && (vp.y - 360.0).abs() < 1e-3,
-        "expected viewport_size (640, 360), got ({}, {})",
+        (vp.x - 320.0).abs() < 1e-3 && (vp.y - 180.0).abs() < 1e-3,
+        "expected logical viewport_size (320, 180), got ({}, {})",
         vp.x,
         vp.y
     );

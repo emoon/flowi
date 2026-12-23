@@ -56,7 +56,7 @@ FL_API void fl_menu_header(FlString label);
 FL_API FlSignal fl_menu_region_begin_impl(FlLayoutId region_id, FlLayoutId menu_id, FlMenuRegionConfig config);
 // Ends the region started with `fl_menu_region_begin`.
 FL_API void fl_menu_region_end(void);
-// Opens the menu `menu_id` at `point`, a position on the screen.
+// Opens the menu `menu_id` at `point`, a screen position in logical pixels.
 //
 // The point is read once, so the menu stays there. It does nothing if the menu is already open.
 FL_API void fl_menu_open(FlLayoutId menu_id, FlVec2 point);

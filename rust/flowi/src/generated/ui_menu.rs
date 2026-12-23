@@ -90,7 +90,7 @@ impl Menu {
         unsafe { crate::sys::fl_menu_region_end() }
     }
 
-    /// Opens the menu `menu_id` at `point`, a position on the screen.
+    /// Opens the menu `menu_id` at `point`, a screen position in logical pixels.
     ///
     /// The point is read once, so the menu stays there. It does nothing if the menu is already open.
     #[inline]

@@ -676,7 +676,7 @@ bool ui_mouse_released(FlMouseButton button) {
 
 FlVec2 ui_mouse_delta(void) {
     const MouseState* mouse = &g_ui_ctx->input_state.mouse;
-    return (FlVec2) { mouse->delta_x, mouse->delta_y };
+    return ui_to_logical(g_ui_ctx, mouse->delta_x, mouse->delta_y);
 }
 
 bool ui_gamepad_connected(u32 slot) {
@@ -863,11 +863,12 @@ FlVec2 ui_mouse_position(FlLayoutId layout_id) {
 }
 
 FlVec2 ui_mouse_window_position(void) {
-    return (FlVec2) { g_ui_ctx->input_state.mouse.x, g_ui_ctx->input_state.mouse.y };
+    return ui_to_logical(g_ui_ctx, g_ui_ctx->input_state.mouse.x, g_ui_ctx->input_state.mouse.y);
 }
 
 FlVec2 ui_viewport_size(void) {
-    return ui_get_screen_size();
+    FlVec2 size = ui_get_screen_size();
+    return ui_to_logical(g_ui_ctx, size.x, size.y);
 }
 
 // Scroll Target registration. A plain layout area never enters item_state on its own: only ui_item_behavior

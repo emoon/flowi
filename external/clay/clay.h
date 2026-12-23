@@ -1059,7 +1059,18 @@ typedef struct Clay_PointerCaptureLayer {
     Clay_BoundingBox bounds;
 } Clay_PointerCaptureLayer;
 
+typedef struct Clay_ElementHitInfo {
+    Clay_BoundingBox boundingBox;
+    Clay_BoundingBox clipBounds;
+    int32_t rootIndex;
+    int32_t elementIndex;
+    bool found;
+    bool clipped;
+    bool offscreen;
+} Clay_ElementHitInfo;
+
 CLAY_DLL_EXPORT int32_t Clay_GetElementTreeRootIndex(uint32_t elementId);
+CLAY_DLL_EXPORT Clay_ElementHitInfo Clay_GetElementHitInfo(uint32_t elementId);
 CLAY_DLL_EXPORT int32_t Clay_CollectPointerCaptureLayers(Clay_PointerCaptureLayer *outLayers, int32_t capacity);
 CLAY_DLL_EXPORT Clay_ElementIdArray Clay_GetPointerOverIds(void);
 // Returns data representing the state of the scrolling element with the provided ID.
@@ -3487,6 +3498,73 @@ int32_t Clay_GetElementTreeRootIndex(uint32_t elementId) {
         return -1;
     }
     return Clay__int32_tArray_GetValue(&context->layoutElementTreeRootIndices, index);
+}
+
+Clay_ElementHitInfo Clay_GetElementHitInfo(uint32_t elementId) {
+    Clay_ElementHitInfo out = CLAY__DEFAULT_STRUCT;
+    out.rootIndex = -1;
+    out.elementIndex = -1;
+    Clay_Context *context = Clay_GetCurrentContext();
+    Clay_LayoutElementHashMapItem *item = Clay__GetHashMapItem(elementId);
+    if (!item || item == &Clay_LayoutElementHashMapItem_DEFAULT || item->layoutElement == NULL) {
+        return out;
+    }
+    int32_t elementIndex = (int32_t)(item->layoutElement - context->layoutElements.internalArray);
+    if (elementIndex < 0 || elementIndex >= context->layoutElements.length) {
+        return out;
+    }
+    out.boundingBox = item->boundingBox;
+    out.rootIndex = Clay__int32_tArray_GetValue(&context->layoutElementTreeRootIndices, elementIndex);
+    out.elementIndex = elementIndex;
+    out.found = true;
+    out.offscreen = Clay__ElementIsOffscreen(&item->boundingBox);
+
+    uint32_t clipId = (uint32_t)Clay__int32_tArray_GetValue(&context->layoutElementClipElementIds, elementIndex);
+    float minX = 0.0f;
+    float minY = 0.0f;
+    float maxX = 0.0f;
+    float maxY = 0.0f;
+    bool hasClip = false;
+    for (int depth = 0; clipId != 0 && depth < 32; ++depth) {
+        Clay_LayoutElementHashMapItem *clipItem = Clay__GetHashMapItem(clipId);
+        if (!clipItem || clipItem == &Clay_LayoutElementHashMapItem_DEFAULT || clipItem->layoutElement == NULL) {
+            break;
+        }
+        float cMinX = clipItem->boundingBox.x;
+        float cMinY = clipItem->boundingBox.y;
+        float cMaxX = cMinX + clipItem->boundingBox.width;
+        float cMaxY = cMinY + clipItem->boundingBox.height;
+        if (!hasClip) {
+            minX = cMinX;
+            minY = cMinY;
+            maxX = cMaxX;
+            maxY = cMaxY;
+            hasClip = true;
+        } else {
+            if (cMinX > minX) minX = cMinX;
+            if (cMinY > minY) minY = cMinY;
+            if (cMaxX < maxX) maxX = cMaxX;
+            if (cMaxY < maxY) maxY = cMaxY;
+        }
+        int32_t clipIndex = (int32_t)(clipItem->layoutElement - context->layoutElements.internalArray);
+        if (clipIndex < 0 || clipIndex >= context->layoutElements.length) {
+            break;
+        }
+        uint32_t nextClipId = (uint32_t)Clay__int32_tArray_GetValue(&context->layoutElementClipElementIds, clipIndex);
+        if (nextClipId == clipId) {
+            break;
+        }
+        clipId = nextClipId;
+    }
+
+    if (hasClip) {
+        out.clipped = true;
+        out.clipBounds.x = minX;
+        out.clipBounds.y = minY;
+        out.clipBounds.width = maxX - minX;
+        out.clipBounds.height = maxY - minY;
+    }
+    return out;
 }
 
 int32_t Clay_CollectPointerCaptureLayers(Clay_PointerCaptureLayer *outLayers, int32_t capacity) {

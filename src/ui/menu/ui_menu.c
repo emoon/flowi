@@ -597,7 +597,7 @@ FlSignal ui_menu_region_begin_impl(FlLayoutId region_id, FlLayoutId menu_id, FlM
 
     FlVec2 mouse = { ctx->input_state.mouse.x, ctx->input_state.mouse.y };
     if (ctx->mouse_buttons_pressed_this_frame[FlMouseButton_Right] && region_contains(region_id, mouse)) {
-        ui_menu_open_impl(menu_id, mouse);
+        ui_menu_open_impl(menu_id, ui_to_logical(ctx, mouse.x, mouse.y));
     }
 
     fl_layout_start(region_id);

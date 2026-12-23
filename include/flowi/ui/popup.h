@@ -51,7 +51,7 @@ typedef struct FlPopupConfig {
     bool auto_close;
     // How the popup is positioned.
     FlPopupAnchor anchor;
-    // The screen position to anchor to. It is used when `anchor` is `FlPopupAnchor_Point`.
+    // The screen position to anchor to, in logical pixels. It is used when `anchor` is `FlPopupAnchor_Point`.
     FlVec2 point;
 } FlPopupConfig;
 

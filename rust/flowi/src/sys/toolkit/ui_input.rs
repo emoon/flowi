@@ -26,9 +26,9 @@ extern "C" {
     /// This is the space the painter draws in. The rect comes from the previous frame, and `fl_input_mouse_position`
     /// returns {0, 0} if `id` has no recorded bounds from then.
     pub fn fl_input_mouse_position(id: crate::sys::LayoutId) -> crate::sys::Vec2;
-    /// Returns the mouse position in window pixels.
+    /// Returns the mouse position in the window, in logical pixels.
     pub fn fl_input_mouse_window_position() -> crate::sys::Vec2;
-    /// Returns the layout viewport size in window pixels.
+    /// Returns the layout viewport size, in logical pixels.
     pub fn fl_input_viewport_size() -> crate::sys::Vec2;
     /// Returns true if `button` went down this frame.
     pub fn fl_input_mouse_pressed(button: crate::sys::MouseButton) -> bool;
@@ -87,7 +87,7 @@ extern "C" {
     /// The value is {0, 0} when no hidden drag is active. It does not stop at the screen edge. For a drag that
     /// does, use `fl_input_mouse_delta`.
     pub fn fl_input_mouse_drag_delta() -> crate::sys::Vec2;
-    /// Returns this frame's change in mouse position, in window pixels.
+    /// Returns this frame's change in mouse position, in logical pixels.
     ///
     /// It stops at the screen edge. For a drag that does not, use `fl_input_mouse_drag_delta`.
     pub fn fl_input_mouse_delta() -> crate::sys::Vec2;

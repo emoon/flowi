@@ -32,9 +32,11 @@ static Clay_FloatingElementConfig popup_point_floating(const FlUiCtx* ctx, const
     Clay_ElementData prev = Clay_GetElementData(popup_element_id);
     float w = prev.found ? prev.boundingBox.width : 0.0f;
     float h = prev.found ? prev.boundingBox.height : 0.0f;
+    float scale_x = ui_scale_x(ctx);
+    float scale_y = ctx->ui_scale;
 
-    float px = popup_clamp_axis(config->point.x + config->offset.x, w, ctx->layout_width);
-    float py = config->point.y + config->offset.y;
+    float px = popup_clamp_axis((config->point.x + config->offset.x) * scale_x, w, ctx->layout_width);
+    float py = (config->point.y + config->offset.y) * scale_y;
 
     // Vertical flip-on-overflow: if opening downward would overflow the bottom edge and there is room above,
     // anchor the popup's bottom-left to the point so it opens upward instead. Otherwise clamp downward.
@@ -52,13 +54,13 @@ static Clay_FloatingElementConfig popup_point_floating(const FlUiCtx* ctx, const
                                           .pointerCaptureMode = capture };
 }
 
-static Clay_FloatingElementConfig popup_anchored_floating(const FlPopupConfig* config, u32 anchor_widget_id,
-                                                          Clay_PointerCaptureMode capture) {
+static Clay_FloatingElementConfig popup_anchored_floating(const FlUiCtx* ctx, const FlPopupConfig* config,
+                                                          u32 anchor_widget_id, Clay_PointerCaptureMode capture) {
     return (Clay_FloatingElementConfig) {
         .attachTo = CLAY_ATTACH_TO_ELEMENT_WITH_ID,
         .parentId = anchor_widget_id,
         .attachPoints = { .element = CLAY_ATTACH_POINT_LEFT_TOP, .parent = CLAY_ATTACH_POINT_LEFT_BOTTOM },
-        .offset = { .x = config->offset.x, .y = config->offset.y },
+        .offset = { .x = config->offset.x * ui_scale_x(ctx), .y = config->offset.y * ctx->ui_scale },
         .zIndex = config->z_index,
         .pointerCaptureMode = capture,
     };
@@ -95,8 +97,9 @@ void ui_popup_begin(FlLayoutId anchor_id, FlPopupConfig config) {
     Clay_ElementDeclaration decl = { .layout = { .sizing = { .width = { .type = CLAY__SIZING_TYPE_FIT },
                                                              .height = { .type = CLAY__SIZING_TYPE_FIT } } } };
 
-    decl.floating = config.anchor == FlPopupAnchor_Point ? popup_point_floating(ctx, &config, popup_element_id, capture)
-                                                         : popup_anchored_floating(&config, anchor_widget_id, capture);
+    decl.floating = config.anchor == FlPopupAnchor_Point
+                        ? popup_point_floating(ctx, &config, popup_element_id, capture)
+                        : popup_anchored_floating(ctx, &config, anchor_widget_id, capture);
 
     Clay__ConfigureOpenElement(decl);
 }

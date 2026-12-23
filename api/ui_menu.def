@@ -41,7 +41,7 @@ api Menu {
     [manual] [rust_doc(Menu::region_begin)] region_begin_impl(region_id: LayoutId, menu_id: LayoutId, config: MenuRegionConfig) -> Signal
     /// Ends the region started with `Menu::region_begin_impl`.
     region_end()
-    /// Opens the menu `menu_id` at `point`, a position on the screen.
+    /// Opens the menu `menu_id` at `point`, a screen position in logical pixels.
     ///
     /// The point is read once, so the menu stays there. It does nothing if the menu is already open.
     open(menu_id: LayoutId, point: Vec2)

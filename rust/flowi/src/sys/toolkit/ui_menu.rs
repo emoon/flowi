@@ -42,7 +42,7 @@ extern "C" {
     pub fn fl_menu_region_begin_impl(region_id: crate::sys::LayoutId, menu_id: crate::sys::LayoutId, config: crate::sys::MenuRegionConfig) -> crate::sys::Signal;
     /// Ends the region started with `fl_menu_region_begin_impl`.
     pub fn fl_menu_region_end();
-    /// Opens the menu `menu_id` at `point`, a position on the screen.
+    /// Opens the menu `menu_id` at `point`, a screen position in logical pixels.
     ///
     /// The point is read once, so the menu stays there. It does nothing if the menu is already open.
     pub fn fl_menu_open(menu_id: crate::sys::LayoutId, point: crate::sys::Vec2);

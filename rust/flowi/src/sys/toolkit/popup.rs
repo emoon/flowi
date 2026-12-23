@@ -53,7 +53,7 @@ pub struct PopupConfig {
     pub auto_close: bool,
     /// How the popup is positioned.
     pub anchor: crate::sys::PopupAnchor,
-    /// The screen position to anchor to. It is used when `anchor` is `PopupAnchor::Point`.
+    /// The screen position to anchor to, in logical pixels. It is used when `anchor` is `PopupAnchor::Point`.
     pub point: crate::sys::Vec2,
 }
 

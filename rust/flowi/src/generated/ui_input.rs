@@ -62,14 +62,14 @@ impl Input {
         unsafe { crate::sys::fl_input_mouse_position(id.into_sys()) }
     }
 
-    /// Returns the mouse position in window pixels.
+    /// Returns the mouse position in the window, in logical pixels.
     #[inline]
     pub fn mouse_window_position() -> crate::sys::Vec2 {
         let _frame = crate::frame_thread::frame_thread_guard("Input::mouse_window_position");
         unsafe { crate::sys::fl_input_mouse_window_position() }
     }
 
-    /// Returns the layout viewport size in window pixels.
+    /// Returns the layout viewport size, in logical pixels.
     #[inline]
     pub fn viewport_size() -> crate::sys::Vec2 {
         let _frame = crate::frame_thread::frame_thread_guard("Input::viewport_size");
@@ -192,7 +192,7 @@ impl Input {
         unsafe { crate::sys::fl_input_mouse_drag_delta() }
     }
 
-    /// Returns this frame's change in mouse position, in window pixels.
+    /// Returns this frame's change in mouse position, in logical pixels.
     ///
     /// It stops at the screen edge. For a drag that does not, use `Input::mouse_drag_delta`.
     #[inline]

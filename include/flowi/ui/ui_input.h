@@ -45,9 +45,9 @@ FL_API FlKeyModifier fl_input_keyboard_modifiers(void);
 // This is the space the painter draws in. The rect comes from the previous frame, and `fl_input_mouse_position`
 // returns {0, 0} if `id` has no recorded bounds from then.
 FL_API FlVec2 fl_input_mouse_position(FlLayoutId id);
-// Returns the mouse position in window pixels.
+// Returns the mouse position in the window, in logical pixels.
 FL_API FlVec2 fl_input_mouse_window_position(void);
-// Returns the layout viewport size in window pixels.
+// Returns the layout viewport size, in logical pixels.
 FL_API FlVec2 fl_input_viewport_size(void);
 // Returns true if `button` went down this frame.
 FL_API bool fl_input_mouse_pressed(FlMouseButton button);
@@ -106,7 +106,7 @@ FL_API void fl_input_mouse_hidden_drag_end(void);
 // The value is {0, 0} when no hidden drag is active. It does not stop at the screen edge. For a drag that
 // does, use `fl_input_mouse_delta`.
 FL_API FlVec2 fl_input_mouse_drag_delta(void);
-// Returns this frame's change in mouse position, in window pixels.
+// Returns this frame's change in mouse position, in logical pixels.
 //
 // It stops at the screen edge. For a drag that does not, use `fl_input_mouse_drag_delta`.
 FL_API FlVec2 fl_input_mouse_delta(void);

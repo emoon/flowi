@@ -11,20 +11,39 @@
 #include <core/types.h>
 #include <math.h>
 
-static void update_item_animations(ItemState* item, float hover_rate, float press_rate, float focus_rate) {
+typedef struct HitAnimRates {
+    f32 hover;
+    f32 press;
+    f32 focus;
+} HitAnimRates;
+
+typedef struct HitWinner {
+    u32 id;
+    i32 root_index;
+    i32 element_index;
+} HitWinner;
+
+typedef struct HitPassState {
+    u64 pass;
+    HitAnimRates rates;
+    HitWinner hot;
+    HitWinner hot_scroll;
+} HitPassState;
+
+static void update_item_animations(ItemState* item, HitAnimRates rates) {
     if (item->flags & FlItemFlags_hot_animation) {
         const f32 target = item->state.hot ? 1.0f : 0.0f;
-        item->state.hot_t = anim_exp_toward(item->state.hot_t, target, hover_rate);
+        item->state.hot_t = anim_exp_toward(item->state.hot_t, target, rates.hover);
     }
 
     if (item->flags & FlItemFlags_active_animation) {
         const f32 target = item->state.active ? 1.0f : 0.0f;
-        item->state.active_t = anim_exp_toward(item->state.active_t, target, press_rate);
+        item->state.active_t = anim_exp_toward(item->state.active_t, target, rates.press);
     }
 
     if (item->flags & FlItemFlags_focus_animation) {
         const f32 target = item->state.focused ? 1.0f : 0.0f;
-        item->state.focused_t = anim_exp_toward(item->state.focused_t, target, focus_rate);
+        item->state.focused_t = anim_exp_toward(item->state.focused_t, target, rates.focus);
     }
 }
 
@@ -123,45 +142,103 @@ static bool item_takes_hover(const FlUiCtx* self, const ItemState* item, u32 id,
     return !ui_hit_test_occluded(self, item->hit_layer, mouse);
 }
 
-static void item_set_interaction(FlUiCtx* self, ItemState* item, u32 id) {
+typedef struct HitItemTarget {
+    u32 id;
+    Clay_BoundingBox box;
+    HitClip clip;
+    i32 root_index;
+    i32 element_index;
+} HitItemTarget;
+
+static bool hit_winner_wins(HitWinner current, i32 root_index, i32 element_index) {
+    return current.id == 0 || root_index > current.root_index
+           || (root_index == current.root_index && element_index >= current.element_index);
+}
+
+static void hit_winner_record(HitWinner* winner, u32 id, i32 root_index, i32 element_index) {
+    if (hit_winner_wins(*winner, root_index, element_index)) {
+        *winner = (HitWinner) { .id = id, .root_index = root_index, .element_index = element_index };
+    }
+}
+
+static void item_set_interaction(const FlUiCtx* self, ItemState* item, const HitItemTarget* target,
+                                 HitPassState* state) {
     const Vec2 mouse = { self->input_state.mouse.x, self->input_state.mouse.y };
-    if (item_takes_hover(self, item, id, mouse)) {
-        self->next_hot_id = id;
+    if (item_takes_hover(self, item, target->id, mouse)) {
+        hit_winner_record(&state->hot, target->id, target->root_index, target->element_index);
         if (item->flags & FlItemFlags_scroll_target) {
-            self->next_hot_scroll_target_id = id;
+            hit_winner_record(&state->hot_scroll, target->id, target->root_index, target->element_index);
         }
     }
 
-    item->state.hot = (self->hot_id == id) ? 1 : 0;
-    item->state.active = (self->active_id == id) ? 1 : 0;
+    item->state.hot = (self->hot_id == target->id) ? 1 : 0;
+    item->state.active = (self->active_id == target->id) ? 1 : 0;
 
     item->was_focused = item->state.focused;
-    item->state.focused = (self->focused_id == id) ? 1 : 0;
+    item->state.focused = (self->focused_id == target->id) ? 1 : 0;
 }
 
-static void item_state_update(FlUiCtx* self, const Clay_RenderCommand* command, HitClip clip, const u64 pass,
-                              const float dt) {
-    const f32 hover_rate = anim_exp_ease_out_rate(ANIM_SPEED_HOVER, dt);
-    const f32 press_rate = anim_exp_ease_out_rate(ANIM_SPEED_PRESS, dt);
-    const f32 focus_rate = anim_exp_ease_out_rate(ANIM_SPEED_FOCUS, dt);
+static void item_update_resolved(FlUiCtx* self, ItemState* item, const HitItemTarget* target, HitPassState* state) {
+    item->hit_pass = state->pass;
+    item->frame = self->shared->item_epoch;
+    item->hit_layer = target->root_index;
+    item_set_geometry(self, item, &target->box, target->clip);
+    item_set_interaction(self, item, target, state);
+    update_item_animations(item, state->rates);
+}
 
+static void item_state_update(FlUiCtx* self, const Clay_RenderCommand* command, HitClip clip, HitPassState* state) {
     // Only items explicitly created as interactive (e.g. by ui_item_behavior) have an entry; skipping the rest
     // keeps text, images and other non-interactive elements out of hit testing.
     ItemState* item = hashmap_get(&self->shared->item_state, command->id);
 
     // Clay gives an element's background, image, border and clip commands the same id; the first one seen
     // carries the clip the element sits under.
-    if (item == nullptr || item->hit_pass == pass) {
+    if (item == nullptr || item->hit_pass == state->pass) {
         return;
     }
-    item->hit_pass = pass;
 
-    item->frame = self->shared->item_epoch;
-    item->hit_layer = Clay_GetElementTreeRootIndex(command->id);
-    item_set_geometry(self, item, &command->boundingBox, clip);
-    item_set_interaction(self, item, command->id);
+    const Clay_ElementHitInfo info = Clay_GetElementHitInfo(command->id);
+    const HitItemTarget target = {
+        .id = command->id,
+        .box = command->boundingBox,
+        .clip = clip,
+        .root_index = info.rootIndex,
+        .element_index = info.elementIndex,
+    };
+    item_update_resolved(self, item, &target, state);
+}
 
-    update_item_animations(item, hover_rate, press_rate, focus_rate);
+static HitClip hit_clip_from_info(const Clay_ElementHitInfo* info) {
+    if (!info->clipped) {
+        return HIT_CLIP_UNBOUNDED;
+    }
+    return (HitClip) {
+        .min_x = info->clipBounds.x,
+        .min_y = info->clipBounds.y,
+        .max_x = info->clipBounds.x + info->clipBounds.width,
+        .max_y = info->clipBounds.y + info->clipBounds.height,
+    };
+}
+
+static void update_unemitted_items(FlUiCtx* self, HitPassState* state) {
+    for_each_hashmap(&self->shared->item_state, key, item) {
+        if (item->hit_pass == state->pass) {
+            continue;
+        }
+        const Clay_ElementHitInfo info = Clay_GetElementHitInfo(*key);
+        if (!info.found || info.offscreen) {
+            continue;
+        }
+        const HitItemTarget target = {
+            .id = *key,
+            .box = info.boundingBox,
+            .clip = hit_clip_from_info(&info),
+            .root_index = info.rootIndex,
+            .element_index = info.elementIndex,
+        };
+        item_update_resolved(self, item, &target, state);
+    }
 }
 
 typedef struct HitClipStack {
@@ -202,9 +279,16 @@ static bool is_overlay_marker(Clay_RenderCommandType type) {
 }
 
 void ui_hit_test_frame(FlUiCtx* self, Clay_RenderCommandArray commands, float dt) {
-    self->next_hot_id = 0;
-    self->next_hot_scroll_target_id = 0;
-    const u64 pass = ++self->shared->hit_test_pass;
+    HitPassState state = {
+        .pass = ++self->shared->hit_test_pass,
+        .rates = {
+            .hover = anim_exp_ease_out_rate(ANIM_SPEED_HOVER, dt),
+            .press = anim_exp_ease_out_rate(ANIM_SPEED_PRESS, dt),
+            .focus = anim_exp_ease_out_rate(ANIM_SPEED_FOCUS, dt),
+        },
+        .hot = { 0, -1, -1 },
+        .hot_scroll = { 0, -1, -1 },
+    };
     capture_layers_snapshot(self);
 
     // Commands carry each element's full bounding box, not its clipped rect.
@@ -224,7 +308,7 @@ void ui_hit_test_frame(FlUiCtx* self, Clay_RenderCommandArray commands, float dt
         }
 
         const HitClip clip = hit_clip_current(&clips);
-        item_state_update(self, command, clip, pass, dt);
+        item_state_update(self, command, clip, &state);
 
         // A clip element's scissor-start carries the element's own id and box; for an element with no background
         // it is the only command it gets.
@@ -232,4 +316,8 @@ void ui_hit_test_frame(FlUiCtx* self, Clay_RenderCommandArray commands, float dt
             hit_clip_push(&clips, clip, command->boundingBox);
         }
     }
+
+    update_unemitted_items(self, &state);
+    self->next_hot_id = state.hot.id;
+    self->next_hot_scroll_target_id = state.hot_scroll.id;
 }

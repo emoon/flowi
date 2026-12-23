@@ -25,9 +25,9 @@ api Input {
     /// This is the space the painter draws in. The rect comes from the previous frame, and `Input::mouse_position`
     /// returns {0, 0} if `id` has no recorded bounds from then.
     mouse_position(id: LayoutId) -> Vec2
-    /// Returns the mouse position in window pixels.
+    /// Returns the mouse position in the window, in logical pixels.
     mouse_window_position() -> Vec2
-    /// Returns the layout viewport size in window pixels.
+    /// Returns the layout viewport size, in logical pixels.
     viewport_size() -> Vec2
     /// Returns true if `button` went down this frame.
     mouse_pressed(button: MouseButton) -> bool
@@ -86,7 +86,7 @@ api Input {
     /// The value is {0, 0} when no hidden drag is active. It does not stop at the screen edge. For a drag that
     /// does, use `Input::mouse_delta`.
     mouse_drag_delta() -> Vec2
-    /// Returns this frame's change in mouse position, in window pixels.
+    /// Returns this frame's change in mouse position, in logical pixels.
     ///
     /// It stops at the screen edge. For a drag that does not, use `Input::mouse_drag_delta`.
     mouse_delta() -> Vec2
