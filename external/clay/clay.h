@@ -3007,9 +3007,11 @@ void Clay__CalculateFinalLayout(float deltaTime, bool useStoredBoundingBoxes, bo
         Clay_BoundingBox rootClipBounds = CLAY__DEFAULT_STRUCT;
         if (root->clipElementId) {
             Clay_LayoutElementHashMapItem *clipHashMapItem = Clay__GetHashMapItem(root->clipElementId);
-            if (clipHashMapItem && !Clay__ElementIsOffscreen(&clipHashMapItem->boundingBox)) {
+            if (clipHashMapItem && clipHashMapItem != &Clay_LayoutElementHashMapItem_DEFAULT) {
                 rootHasClip = true;
                 rootClipBounds = clipHashMapItem->boundingBox;
+            }
+            if (clipHashMapItem && !Clay__ElementIsOffscreen(&clipHashMapItem->boundingBox)) {
                 // Floating elements that are attached to scrolling contents won't be correctly positioned if external scroll handling is enabled, fix here
                 if (context->externalScrollHandlingEnabled) {
                     if (clipHashMapItem->layoutElement->config.clip.horizontal) {
@@ -3392,7 +3394,7 @@ void Clay__CalculateFinalLayout(float deltaTime, bool useStoredBoundingBoxes, bo
 
             bool childHasClip = currentElementTreeNode->hasClip;
             Clay_BoundingBox childClipBounds = currentElementTreeNode->clipBounds;
-            if (!offscreen && (currentElement->config.clip.horizontal || currentElement->config.clip.vertical)) {
+            if (currentElement->config.clip.horizontal || currentElement->config.clip.vertical) {
                 if (!childHasClip) {
                     childClipBounds = currentElementBoundingBox;
                     childHasClip = true;

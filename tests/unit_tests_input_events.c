@@ -515,13 +515,16 @@ UTEST(input, gamepad_edges_hold_duration_and_axis_read_back_per_slot) {
     canvas_fixture_reset(ctx);
 }
 
-UTEST(input, hidpi_logical_window_pos_viewport_and_delta) {
-    FlUiCtx* ctx = render_fixture_get();
-    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
-    canvas_fixture_reset(ctx);
+static void expect_popup_and_input_at_scale(int* utest_result, FlUiCtx* ctx, float ui_scale, float pixel_aspect) {
+    const float scale_x = ui_scale * pixel_aspect;
+    const float scale_y = ui_scale;
+    ui_set_scale_ex(ui_scale, ui_scale, pixel_aspect);
 
-    ui_set_scale_ex(2.0f, 2.0f, 1.25f);
     ui_update_begin(ctx);
+    fl_layout_start(FL_ID("scale_anchor"));
+    fl_layout_configure((FlLayoutConfig) { .sizing = { sizing_fixed(80.0f), sizing_fixed(30.0f) } });
+    fl_layout_end();
+
     fl_popup_begin(FL_ID("hidpi_popup"), (FlPopupConfig) {
                                              .anchor = FlPopupAnchor_Point,
                                              .point = { 60.0f, 40.0f },
@@ -533,16 +536,32 @@ UTEST(input, hidpi_logical_window_pos_viewport_and_delta) {
     fl_layout_configure((FlLayoutConfig) { .sizing = { sizing_fixed(50.0f), sizing_fixed(20.0f) } });
     fl_layout_end();
     fl_popup_end();
+
+    fl_popup_begin(FL_ID("scale_anchor"), (FlPopupConfig) {
+                                              .anchor = FlPopupAnchor_Element,
+                                              .offset = { 12.0f, 6.0f },
+                                              .z_index = 100,
+                                          });
+    ui_item_behavior(FL_ID("hidpi_anchored_card"), FlItemFlags_clickable, (FlWidgetConfig) { 0 });
+    fl_layout_start(FL_ID("hidpi_anchored_card"));
+    fl_layout_configure((FlLayoutConfig) { .sizing = { sizing_fixed(50.0f), sizing_fixed(20.0f) } });
+    fl_layout_end();
+    fl_popup_end();
     ui_update_end(ctx, 1.0f / 60.0f);
 
-    FlElementState card = ui_get_element_state(FL_ID("hidpi_popup_card"));
-    EXPECT_TRUE(card.found);
-    EXPECT_NEAR(64.0f * 2.5f, card.pos.x, 1e-2f);
-    EXPECT_NEAR(48.0f * 2.0f, card.pos.y, 1e-2f);
+    FlElementState point_card = ui_get_element_state(FL_ID("hidpi_popup_card"));
+    EXPECT_TRUE(point_card.found);
+    EXPECT_NEAR(64.0f * scale_x, point_card.pos.x, 1e-2f);
+    EXPECT_NEAR(48.0f * scale_y, point_card.pos.y, 1e-2f);
+
+    FlElementState anchored_card = ui_get_element_state(FL_ID("hidpi_anchored_card"));
+    EXPECT_TRUE(anchored_card.found);
+    EXPECT_NEAR(12.0f * scale_x, anchored_card.pos.x, 1e-2f);
+    EXPECT_NEAR(36.0f * scale_y, anchored_card.pos.y, 1e-2f);
 
     FlVec2 vp = fl_input_viewport_size();
-    EXPECT_NEAR(1920.0f / 2.5f, vp.x, 1e-2f);
-    EXPECT_NEAR(1080.0f / 2.0f, vp.y, 1e-2f);
+    EXPECT_NEAR(1920.0f / scale_x, vp.x, 1e-2f);
+    EXPECT_NEAR(1080.0f / scale_y, vp.y, 1e-2f);
 
     MouseState* mouse = &ctx->input_state.mouse;
     mouse->x = 100.0f;
@@ -550,18 +569,65 @@ UTEST(input, hidpi_logical_window_pos_viewport_and_delta) {
     ui_input_update(ctx, 1.0 / 60.0);
 
     FlVec2 pos1 = fl_input_mouse_window_position();
-    EXPECT_NEAR(100.0f / 2.5f, pos1.x, 1e-2f);
-    EXPECT_NEAR(80.0f / 2.0f, pos1.y, 1e-2f);
+    EXPECT_NEAR(100.0f / scale_x, pos1.x, 1e-2f);
+    EXPECT_NEAR(80.0f / scale_y, pos1.y, 1e-2f);
 
     mouse->x = 150.0f;
     mouse->y = 110.0f;
     ui_input_update(ctx, 1.0 / 60.0);
 
     FlVec2 delta = fl_input_mouse_delta();
-    EXPECT_NEAR(50.0f / 2.5f, delta.x, 1e-2f);
-    EXPECT_NEAR(30.0f / 2.0f, delta.y, 1e-2f);
+    EXPECT_NEAR(50.0f / scale_x, delta.x, 1e-2f);
+    EXPECT_NEAR(30.0f / scale_y, delta.y, 1e-2f);
+}
+
+UTEST(input, hidpi_logical_window_pos_viewport_and_delta) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    canvas_fixture_reset(ctx);
+
+    expect_popup_and_input_at_scale(utest_result, ctx, 1.0f, 1.0f);
+    expect_popup_and_input_at_scale(utest_result, ctx, 2.0f, 1.25f);
 
     ui_set_scale_ex(1.0f, 1.0f, 1.0f);
+    canvas_fixture_reset(ctx);
+}
+
+UTEST(input, offscreen_clip_retains_scissor_for_onscreen_transparent_child) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    canvas_fixture_reset(ctx);
+
+    for_count(frame, 3) {
+        ctx->input_state.mouse.x = 50.0f;
+        ctx->input_state.mouse.y = 50.0f;
+        ui_input_update(ctx, 1.0 / 60.0);
+        ui_update_begin(ctx);
+
+        fl_layout_start(FL_ID("offscreen_clip"));
+        fl_layout_configure((FlLayoutConfig) {
+            .sizing = { sizing_fixed(100.0f), sizing_fixed(100.0f) },
+            .clip = { .horizontal = true, .vertical = true, .manual_scroll = true },
+            .placed = { .enabled = true, .offset = { -200.0f, -200.0f } },
+        });
+
+        ui_item_behavior(FL_ID("escaped_child"), FlItemFlags_clickable, (FlWidgetConfig) { 0 });
+        fl_layout_start(FL_ID("escaped_child"));
+        fl_layout_configure((FlLayoutConfig) {
+            .sizing = { sizing_fixed(100.0f), sizing_fixed(100.0f) },
+            .placed = { .enabled = true, .offset = { 200.0f, 200.0f } },
+        });
+        fl_layout_end();
+
+        fl_layout_end();
+        ui_update_end(ctx, 1.0f / 60.0f);
+    }
+
+    FlElementState child = ui_get_element_state(FL_ID("escaped_child"));
+    EXPECT_TRUE(child.found);
+    EXPECT_FALSE_MSG(child.visible, "child of offscreen clip container must remain clipped");
+    EXPECT_FALSE_MSG(child.hot, "child of offscreen clip container must not steal hover");
+
     canvas_fixture_reset(ctx);
 }
 
