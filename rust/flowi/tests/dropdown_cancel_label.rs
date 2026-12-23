@@ -75,6 +75,9 @@ fn headless_dropdown_cancel_label() {
         "a cancel row labelled \"{LONG_CANCEL}\" should lay out wider than the C default \"Cancel\" \
          ({long_width} vs {default_width} px); an equal width means the `cancel_label` bytes never reached C"
     );
+
+    drop(app);
+    flowi::Popup::close_scope(flowi::LayoutId::from("stale_scope_after_teardown"));
 }
 
 #[test]
@@ -82,9 +85,4 @@ fn default_config_shows_cancel_at_declared_min_width() {
     let config = DropdownConfig::default();
     assert!(config.show_cancel);
     assert_eq!(config.min_width, 200.0);
-}
-
-#[test]
-fn close_scope_is_noop_without_live_application() {
-    flowi::Popup::close_scope(flowi::LayoutId::from("stale_scope_after_teardown"));
 }

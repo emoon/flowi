@@ -249,15 +249,18 @@ impl Popup {
     pub fn close_scope(anchor_id: impl Into<LayoutId>) {
         let anchor_id = anchor_id.into();
         let owner = frame_thread_guard("Popup::close_scope");
-        if !owner.is_some_and(|o| o.has_ui_ctx) {
+        // SAFETY: `fl_frame_is_open` reads only a thread-local pointer with no preconditions.
+        let has_ctx = owner.is_some_and(|o| o.has_ui_ctx) || unsafe { sys::fl_frame_is_open() };
+        if !has_ctx {
             return;
         }
         let raw_id = sys::LayoutId {
             name: sys::RawStr::borrow(&anchor_id.name),
             id: anchor_id.seed,
         };
-        // SAFETY: `owner` proves a live UI context on this thread and serializes access to it,
-        // and `fl_popup_close_scope` only hashes `raw_id.name` synchronously without retaining the
+        // SAFETY: `has_ctx` proves a live UI context on this thread (either owned by the live
+        // `Application` locked by `owner` or a C-driven frame open on this thread), and
+        // `fl_popup_close_scope` only hashes `raw_id.name` synchronously without retaining the
         // pointer.
         unsafe { sys::fl_popup_close_scope(raw_id) }
     }
