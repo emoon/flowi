@@ -47,8 +47,9 @@ impl Localize {
     #[inline]
     pub fn fmt(sid: impl AsRef<str>, args: &[crate::sys::FmtArg]) -> String {
         let sid = sid.as_ref();
+        let args_size = u32::try_from(args.len()).expect("slice length exceeds u32::MAX");
         let _frame = crate::frame_thread::frame_thread_guard("Localize::fmt");
-        unsafe { let ret = crate::sys::fl_localize_fmt(crate::sys::RawStr::borrow(sid), args.as_ptr(), args.len() as u32); ret.into_string() }
+        unsafe { let ret = crate::sys::fl_localize_fmt(crate::sys::RawStr::borrow(sid), args.as_ptr(), args_size); ret.into_string() }
     }
 
     /// Looks up `sid`, picks the plural form that `count` selects, and fills in its placeholders.
@@ -61,8 +62,9 @@ impl Localize {
     #[inline]
     pub fn plural(sid: impl AsRef<str>, count: i64, args: &[crate::sys::FmtArg]) -> String {
         let sid = sid.as_ref();
+        let args_size = u32::try_from(args.len()).expect("slice length exceeds u32::MAX");
         let _frame = crate::frame_thread::frame_thread_guard("Localize::plural");
-        unsafe { let ret = crate::sys::fl_localize_plural(crate::sys::RawStr::borrow(sid), count, args.as_ptr(), args.len() as u32); ret.into_string() }
+        unsafe { let ret = crate::sys::fl_localize_plural(crate::sys::RawStr::borrow(sid), count, args.as_ptr(), args_size); ret.into_string() }
     }
 }
 

@@ -247,7 +247,7 @@ impl Popup {
     /// # Panics
     /// Panics when called off the thread that owns the live [`Application`](crate::Application).
     #[inline]
-    pub fn close_scope(anchor_id: impl Into<LayoutId>) {
+    pub fn close_scope<'a>(anchor_id: impl Into<LayoutId<'a>>) {
         let anchor_id = anchor_id.into();
         let owner = frame_thread_guard("Popup::close_scope");
         // SAFETY: `fl_frame_is_open` reads only a thread-local pointer with no preconditions.
@@ -309,11 +309,11 @@ impl Drop for ModalScope {
 /// content yourself.
 pub struct Modal;
 
-fn modal_scope_is_empty(scope_id: &LayoutId) -> bool {
+fn modal_scope_is_empty(scope_id: &LayoutId<'_>) -> bool {
     scope_id.name.is_empty() && scope_id.seed == 0
 }
 
-fn modal_scope_is_valid(scope_id: &LayoutId) -> bool {
+fn modal_scope_is_valid(scope_id: &LayoutId<'_>) -> bool {
     !modal_scope_is_empty(scope_id)
         && crate::element_id(&scope_id.name, scope_id.seed) != crate::ElementId::INVALID
 }
@@ -327,7 +327,7 @@ impl Modal {
     /// # Panics
     /// Panics unless an active UI frame is open on the calling thread.
     #[inline]
-    pub fn begin_frame(scope_id: impl Into<LayoutId>) {
+    pub fn begin_frame<'a>(scope_id: impl Into<LayoutId<'a>>) {
         let scope_id = scope_id.into();
         let _frame = open_frame_guard("Modal::begin_frame");
         if modal_scope_is_empty(&scope_id) {
@@ -350,7 +350,7 @@ impl Modal {
     /// # Panics
     /// Panics unless an active UI frame is open on the calling thread.
     #[inline]
-    pub fn begin(scope_id: impl Into<LayoutId>) -> ModalScope {
+    pub fn begin<'a>(scope_id: impl Into<LayoutId<'a>>) -> ModalScope {
         let scope_id = scope_id.into();
         let _frame = open_frame_guard("Modal::begin");
         if !modal_scope_is_valid(&scope_id) {

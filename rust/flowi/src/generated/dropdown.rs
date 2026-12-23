@@ -23,12 +23,13 @@ impl Dropdown {
     #[inline]
     pub fn new(label: impl AsRef<str>, is_open: &mut bool, options: &[impl AsRef<str>], selected_index: &mut i32, config: crate::generated::widget_config::DropdownConfig<'_>) {
         let label = label.as_ref();
+        let Ok(options_size) = u32::try_from(options.len()) else { return; };
         let options: Vec<&str> = options.iter().map(|s| s.as_ref()).collect();
         let _frame = crate::frame_thread::frame_thread_guard("Dropdown::new");
         unsafe {
-            let options_frame = crate::sys::fl_frame_str_array(options.len() as u32);
-            for (i, s) in options.iter().enumerate() { *options_frame.add(i) = crate::sys::fl_frame_str(s.as_ptr() as *const core::ffi::c_char, s.len()); }
-            crate::sys::fl_dropdown_impl({ let s = label; crate::sys::fl_frame_str(s.as_ptr() as *const core::ffi::c_char, s.len()) }, is_open as *mut bool, options_frame, options.len() as u32, selected_index as *mut i32, config.to_sys())
+            let options_frame = crate::sys::fl_frame_str_array(options_size);
+            for (i, s) in options.iter().take(options_size as usize).enumerate() { *options_frame.add(i) = crate::sys::fl_frame_str(s.as_ptr() as *const core::ffi::c_char, s.len()); }
+            crate::sys::fl_dropdown_impl({ let s = label; crate::sys::fl_frame_str(s.as_ptr() as *const core::ffi::c_char, s.len()) }, is_open as *mut bool, options_frame, options_size, selected_index as *mut i32, config.to_sys())
         }
     }
 }

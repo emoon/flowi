@@ -44,8 +44,9 @@ impl Painter {
     /// earlier ones. An empty batch draws nothing.
     #[inline]
     pub fn rects(rects: &[crate::sys::ColoredRect]) {
+        let Ok(rects_size) = u32::try_from(rects.len()) else { return; };
         let _frame = crate::frame_thread::frame_thread_guard("Painter::rects");
-        unsafe { crate::sys::fl_painter_rects(rects.as_ptr(), rects.len() as u32) }
+        unsafe { crate::sys::fl_painter_rects(rects.as_ptr(), rects_size) }
     }
 
     /// Draws a filled rectangle with rounded corners of the same `radius`.
@@ -152,8 +153,9 @@ impl Painter {
     #[inline]
     pub fn text_spans(x: f32, y: f32, text: impl AsRef<str>, style: crate::sys::TextStyle, spans: &[crate::sys::TextSpan]) {
         let text = text.as_ref();
+        let Ok(spans_size) = u32::try_from(spans.len()) else { return; };
         let _frame = crate::frame_thread::frame_thread_guard("Painter::text_spans");
-        unsafe { crate::sys::fl_painter_text_spans(x, y, { let s = text; crate::sys::fl_frame_str(s.as_ptr() as *const core::ffi::c_char, s.len()) }, style, spans.as_ptr(), spans.len() as u32) }
+        unsafe { crate::sys::fl_painter_text_spans(x, y, { let s = text; crate::sys::fl_frame_str(s.as_ptr() as *const core::ffi::c_char, s.len()) }, style, spans.as_ptr(), spans_size) }
     }
 
     /// Draws an image into a destination rectangle and returns true if it was drawn.
@@ -232,8 +234,9 @@ impl Painter {
     /// stroke and of the fill.
     #[inline]
     pub fn polyline(points: &[crate::sys::PolyPoint], style: crate::sys::PolylineStyle) {
+        let Ok(points_size) = u32::try_from(points.len()) else { return; };
         let _frame = crate::frame_thread::frame_thread_guard("Painter::polyline");
-        unsafe { crate::sys::fl_painter_polyline(points.as_ptr(), points.len() as u32, style) }
+        unsafe { crate::sys::fl_painter_polyline(points.as_ptr(), points_size, style) }
     }
 
     /// Draws a row of bars that start at `baseline_y`, in one draw.
@@ -242,8 +245,9 @@ impl Painter {
     /// does.
     #[inline]
     pub fn bars(baseline_y: f32, bars: &[crate::sys::Bar], color: crate::sys::Color) {
+        let Ok(bars_size) = u32::try_from(bars.len()) else { return; };
         let _frame = crate::frame_thread::frame_thread_guard("Painter::bars");
-        unsafe { crate::sys::fl_painter_bars(baseline_y, bars.as_ptr(), bars.len() as u32, color) }
+        unsafe { crate::sys::fl_painter_bars(baseline_y, bars.as_ptr(), bars_size, color) }
     }
 
     /// Draws part of an image into a destination rectangle and returns true if it was drawn.

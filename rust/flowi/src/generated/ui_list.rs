@@ -37,8 +37,8 @@ impl List {
     /// Call this once when a popup holding the list opens. Each call takes focus from whatever has it, so do
     /// not call it every frame.
     #[inline]
-    pub fn request_focus(id: impl Into<crate::LayoutId>, cursor_id: u64) {
-        let id: crate::LayoutId = id.into();
+    pub fn request_focus<'id>(id: impl Into<crate::LayoutId<'id>>, cursor_id: u64) {
+        let id: crate::LayoutId<'_> = id.into();
         let _frame = crate::frame_thread::frame_thread_guard("List::request_focus");
         unsafe { crate::sys::fl_list_request_focus(id.into_sys(), cursor_id) }
     }

@@ -59,4 +59,34 @@ fn seeded_tuple_ids_disambiguate_repeated_names() {
         "gap between lanes should be clear, got {:?}",
         px(cx, gap_y)
     );
+
+    #[cfg(feature = "allocation-probe")]
+    assert_borrowed_layout_ids_do_not_allocate(&mut app);
+}
+
+#[cfg(feature = "allocation-probe")]
+fn assert_borrowed_layout_ids_do_not_allocate(app: &mut Application) {
+    use flowi::{allocation_probe, element_state, Item, ItemFlags, Layout, Modal, UiInput};
+
+    let owned_name = String::from("zero_alloc_owned");
+    let mut state = ();
+    assert!(app.tick(&mut state, |_: &mut ()| {
+        allocation_probe::assert_no_alloc("borrowed LayoutId frame calls", || {
+            col! { "root", width: fixed!(OW), height: fixed!(OH) {
+                for idx in 0..N {
+                    col! { ("lane", idx), width: fixed!(CW), height: fixed!(CH) {
+                        let _ = Item::behavior(("lane_item", idx as i32), ItemFlags::CLICKABLE);
+                        UiInput::scroll_target((owned_name.as_str(), idx as u32));
+                    }}
+                }
+                Layout::start(&owned_name);
+                Layout::end();
+                let _ = element_state("root");
+                let _ = element_state(("lane", 0usize));
+                Modal::begin_frame("probe_modal");
+                let _modal = Modal::begin("probe_modal");
+            }}
+        });
+        Modal::close();
+    }));
 }

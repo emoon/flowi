@@ -23,8 +23,10 @@ impl Mesh {
     /// three, if the render backend has no 3D support, or if the backend cannot hold another mesh.
     #[inline]
     pub fn create(vertices: &[crate::sys::MeshVertex], indices: &[u16]) -> crate::sys::MeshHandle {
+        let vertices_size = u32::try_from(vertices.len()).expect("slice length exceeds u32::MAX");
+        let indices_size = u32::try_from(indices.len()).expect("slice length exceeds u32::MAX");
         let _frame = crate::frame_thread::frame_thread_guard("Mesh::create");
-        unsafe { crate::sys::fl_mesh_create(vertices.as_ptr(), vertices.len() as u32, indices.as_ptr(), indices.len() as u32) }
+        unsafe { crate::sys::fl_mesh_create(vertices.as_ptr(), vertices_size, indices.as_ptr(), indices_size) }
     }
 
     /// Creates a line mesh and returns its handle.
@@ -36,8 +38,10 @@ impl Mesh {
     /// backend has no 3D support, or if the backend cannot hold another mesh.
     #[inline]
     pub fn create_lines(vertices: &[crate::sys::MeshVertex], indices: &[u16]) -> crate::sys::MeshHandle {
+        let vertices_size = u32::try_from(vertices.len()).expect("slice length exceeds u32::MAX");
+        let indices_size = u32::try_from(indices.len()).expect("slice length exceeds u32::MAX");
         let _frame = crate::frame_thread::frame_thread_guard("Mesh::create_lines");
-        unsafe { crate::sys::fl_mesh_create_lines(vertices.as_ptr(), vertices.len() as u32, indices.as_ptr(), indices.len() as u32) }
+        unsafe { crate::sys::fl_mesh_create_lines(vertices.as_ptr(), vertices_size, indices.as_ptr(), indices_size) }
     }
 
     /// Destroys a mesh and frees its buffers.
@@ -68,8 +72,8 @@ impl Viewport3d {
     /// one frame behind after a resize. The size is also (0, 0) if another `Viewport3d::begin` is still open, or
     /// if the app already has 8 live viewports. Call `Viewport3d::end` when you have made your draws.
     #[inline]
-    pub fn begin(id: impl Into<crate::LayoutId>) -> crate::sys::Vec2 {
-        let id: crate::LayoutId = id.into();
+    pub fn begin<'id>(id: impl Into<crate::LayoutId<'id>>) -> crate::sys::Vec2 {
+        let id: crate::LayoutId<'_> = id.into();
         let _frame = crate::frame_thread::frame_thread_guard("Viewport3d::begin");
         unsafe { crate::sys::fl_viewport3d_begin(id.into_sys()) }
     }
@@ -81,8 +85,9 @@ impl Viewport3d {
     /// logs an error.
     #[inline]
     pub fn set_view_projection(matrix: &[f32]) {
+        let Ok(matrix_size) = u32::try_from(matrix.len()) else { return; };
         let _frame = crate::frame_thread::frame_thread_guard("Viewport3d::set_view_projection");
-        unsafe { crate::sys::fl_viewport3d_set_view_projection(matrix.as_ptr(), matrix.len() as u32) }
+        unsafe { crate::sys::fl_viewport3d_set_view_projection(matrix.as_ptr(), matrix_size) }
     }
 
     /// Draws a triangle mesh with depth testing.

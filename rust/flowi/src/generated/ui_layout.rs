@@ -17,8 +17,8 @@ impl Layout {
     ///
     /// Each id must be unique within a frame. Close the container with `Layout::end`.
     #[inline]
-    pub fn start(id: impl Into<crate::LayoutId>) {
-        let id: crate::LayoutId = id.into();
+    pub fn start<'id>(id: impl Into<crate::LayoutId<'id>>) {
+        let id: crate::LayoutId<'_> = id.into();
         let _frame = crate::frame_thread::frame_thread_guard("Layout::start");
         unsafe { crate::sys::fl_layout_start(id.into_sys()) }
     }

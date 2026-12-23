@@ -228,8 +228,8 @@ impl Popup {
     /// Everything you draw until `Popup::end` is part of the popup. In Rust the call returns a guard that ends the
     /// scope when it drops.
     #[inline]
-    pub fn begin(anchor_id: impl Into<crate::LayoutId>, config: crate::generated::popup::PopupConfig) -> PopupScope {
-        let anchor_id: crate::LayoutId = anchor_id.into();
+    pub fn begin<'id>(anchor_id: impl Into<crate::LayoutId<'id>>, config: crate::generated::popup::PopupConfig) -> PopupScope {
+        let anchor_id: crate::LayoutId<'_> = anchor_id.into();
         let _frame = crate::frame_thread::frame_thread_guard("Popup::begin");
         unsafe { crate::sys::fl_popup_begin(anchor_id.into_sys(), config.to_sys()) };
         PopupScope { _priv: () }
@@ -269,8 +269,8 @@ impl Popup {
     /// or `TooltipAnchor::Cursor`, the tooltip renders immediately (or after `TooltipConfig.delay` if non-zero) with
     /// `anchor_id` as its own layout id, measuring multi-line text and flipping or clamping inside the viewport.
     #[inline]
-    pub fn tooltip(anchor_id: impl Into<crate::LayoutId>, text: impl AsRef<str>, config: crate::generated::popup::TooltipConfig) {
-        let anchor_id: crate::LayoutId = anchor_id.into();
+    pub fn tooltip<'id>(anchor_id: impl Into<crate::LayoutId<'id>>, text: impl AsRef<str>, config: crate::generated::popup::TooltipConfig) {
+        let anchor_id: crate::LayoutId<'_> = anchor_id.into();
         let text = text.as_ref();
         let _frame = crate::frame_thread::frame_thread_guard("Popup::tooltip");
         unsafe { crate::sys::fl_popup_tooltip(anchor_id.into_sys(), { let s = text; crate::sys::fl_frame_str(s.as_ptr() as *const core::ffi::c_char, s.len()) }, config.to_sys()) }

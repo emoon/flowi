@@ -16,8 +16,8 @@ impl Floating {
     ///
     /// Each id must be unique within a frame. Close the element with `Layout::end`.
     #[inline]
-    pub fn start(id: impl Into<crate::LayoutId>) {
-        let id: crate::LayoutId = id.into();
+    pub fn start<'id>(id: impl Into<crate::LayoutId<'id>>) {
+        let id: crate::LayoutId<'_> = id.into();
         let _frame = crate::frame_thread::frame_thread_guard("Floating::start");
         unsafe { crate::sys::fl_floating_start(id.into_sys()) }
     }

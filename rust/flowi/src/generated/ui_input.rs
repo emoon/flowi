@@ -18,8 +18,8 @@ impl Input {
     /// Call it once per frame, inside the layout scope of the area. Read the wheel over the area with
     /// `Input::mouse_wheel_delta`.
     #[inline]
-    pub fn scroll_target(id: impl Into<crate::LayoutId>) {
-        let id: crate::LayoutId = id.into();
+    pub fn scroll_target<'id>(id: impl Into<crate::LayoutId<'id>>) {
+        let id: crate::LayoutId<'_> = id.into();
         let _frame = crate::frame_thread::frame_thread_guard("Input::scroll_target");
         unsafe { crate::sys::fl_input_scroll_target(id.into_sys()) }
     }
@@ -29,8 +29,8 @@ impl Input {
     /// Only the topmost hot scroll target gets the delta, so an area behind another one reads {0, 0}. The value is
     /// a per-frame delta. If you want an offset, add the deltas up yourself.
     #[inline]
-    pub fn mouse_wheel_delta(id: impl Into<crate::LayoutId>) -> crate::sys::Vec2 {
-        let id: crate::LayoutId = id.into();
+    pub fn mouse_wheel_delta<'id>(id: impl Into<crate::LayoutId<'id>>) -> crate::sys::Vec2 {
+        let id: crate::LayoutId<'_> = id.into();
         let _frame = crate::frame_thread::frame_thread_guard("Input::mouse_wheel_delta");
         unsafe { crate::sys::fl_input_mouse_wheel_delta(id.into_sys()) }
     }
@@ -56,8 +56,8 @@ impl Input {
     /// This is the space the painter draws in. The rect comes from the previous frame, and `Input::mouse_position`
     /// returns {0, 0} if `id` has no recorded bounds from then.
     #[inline]
-    pub fn mouse_position(id: impl Into<crate::LayoutId>) -> crate::sys::Vec2 {
-        let id: crate::LayoutId = id.into();
+    pub fn mouse_position<'id>(id: impl Into<crate::LayoutId<'id>>) -> crate::sys::Vec2 {
+        let id: crate::LayoutId<'_> = id.into();
         let _frame = crate::frame_thread::frame_thread_guard("Input::mouse_position");
         unsafe { crate::sys::fl_input_mouse_position(id.into_sys()) }
     }
@@ -136,8 +136,8 @@ impl Input {
     /// If the element was not laid out, `ElementState.found` is false. In C the rect is in physical pixels, so
     /// divide it by `Input::get_scale` to get logical pixels. The Rust binding already does that.
     #[inline]
-    pub fn get_element_state(id: impl Into<crate::LayoutId>) -> crate::sys::ElementState {
-        let id: crate::LayoutId = id.into();
+    pub fn get_element_state<'id>(id: impl Into<crate::LayoutId<'id>>) -> crate::sys::ElementState {
+        let id: crate::LayoutId<'_> = id.into();
         let _frame = crate::frame_thread::frame_thread_guard("Input::get_element_state");
         unsafe { crate::sys::fl_input_get_element_state(id.into_sys()) }
     }

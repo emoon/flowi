@@ -41,6 +41,7 @@ mod vfs;
 #[cfg(feature = "allocation-probe")]
 pub use crate::sys::allocation_probe;
 pub use crate::sys::allocator::HeapAllocator;
+use std::borrow::Cow;
 use std::os::raw::c_char;
 
 /// The toolkit's value types: a colour, a polygon point, a 2D vector.
@@ -1028,11 +1029,14 @@ impl Default for TextInput {
 }
 
 /// The identity of a layout element: a name plus an integer seed. The name is hashed with the seed to derive
-/// the element's internal id, so the same name with different seeds yields
-/// distinct elements. The id owns a copy of the name, so temporaries are fine and an id may be kept past its
-/// frame; a per-frame copy is made each time the id is handed to an entry point. It is accepted
-/// by every id-taking entry point ([`Layout::start`], [`Floating::start`], [`Scroll::area_begin`],
-/// [`UiInput::scroll_target`], [`UiInput::mouse_wheel_delta`]) through `impl Into<LayoutId>`.
+/// the element's internal id, so the same name with different seeds yields distinct elements. Borrowed inputs
+/// (`&str`, `&String`, `(&str, seed)`) borrow the caller's bytes with zero heap allocation; an owned `String`
+/// moves into the id so a `LayoutId<'static>` may be kept past its frame. Frame-retaining entry points copy
+/// the name into the C frame arena at the call, while synchronous hashing entry points
+/// ([`LayoutId::hashed_id`], [`Popup::close_scope`], [`Modal::begin_frame`], [`Modal::begin`]) borrow the
+/// bytes without copying. It is accepted by every id-taking entry point ([`Layout::start`],
+/// [`Floating::start`], [`Scroll::area_begin`], [`UiInput::scroll_target`], [`UiInput::mouse_wheel_delta`])
+/// through `impl Into<LayoutId<'_>>`.
 ///
 /// Construct it implicitly at the call site, without naming the type:
 /// - A bare string is seed 0, the common case: Layout::start("toolbar").
@@ -1044,15 +1048,16 @@ impl Default for TextInput {
 /// duplicate-id assert in debug builds. The seed disambiguates them without formatting a unique name per
 /// sibling. To disambiguate across more than one axis (e.g. track × clip), pack the indices into the single
 /// i32 seed yourself: `("clip", (track << 16) | clip)`.
-pub struct LayoutId {
-    name: Box<str>,
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct LayoutId<'a> {
+    name: Cow<'a, str>,
     seed: i32,
 }
 
-impl LayoutId {
-    fn new(name: &str, seed: i32) -> Self {
+impl<'a> LayoutId<'a> {
+    fn borrowed(name: &'a str, seed: i32) -> Self {
         LayoutId {
-            name: name.into(),
+            name: Cow::Borrowed(name),
             seed,
         }
     }
@@ -1062,7 +1067,7 @@ impl LayoutId {
     /// pointer. Consuming self keeps the generated wrappers' `id.into().into_sys()` shape.
     pub(crate) fn into_sys(self) -> sys::LayoutId {
         sys::LayoutId {
-            // SAFETY: the pointer/length pair describes the owned name's live bytes. fl_frame_str copies
+            // SAFETY: the pointer/length pair describes the live name bytes. fl_frame_str copies
             // them before returning, so the borrow only has to outlive this call; the copy is valid for the
             // rest of the current frame, which is as long as the core keeps it. It asserts an active frame,
             // and the id-taking entry points only run inside one.
@@ -1074,46 +1079,46 @@ impl LayoutId {
     }
 }
 
-impl From<&str> for LayoutId {
-    fn from(name: &str) -> Self {
-        LayoutId::new(name, 0)
+impl<'a> From<&'a str> for LayoutId<'a> {
+    fn from(name: &'a str) -> Self {
+        LayoutId::borrowed(name, 0)
     }
 }
 
-impl From<&String> for LayoutId {
-    fn from(name: &String) -> Self {
-        LayoutId::new(name, 0)
+impl<'a> From<&'a String> for LayoutId<'a> {
+    fn from(name: &'a String) -> Self {
+        LayoutId::borrowed(name.as_str(), 0)
     }
 }
 
-impl From<String> for LayoutId {
+impl<'a> From<String> for LayoutId<'a> {
     fn from(name: String) -> Self {
         LayoutId {
-            name: name.into_boxed_str(),
+            name: Cow::Owned(name),
             seed: 0,
         }
     }
 }
 
-impl From<(&str, usize)> for LayoutId {
-    fn from((name, seed): (&str, usize)) -> Self {
-        LayoutId::new(name, seed as i32)
+impl<'a> From<(&'a str, usize)> for LayoutId<'a> {
+    fn from((name, seed): (&'a str, usize)) -> Self {
+        LayoutId::borrowed(name, seed as i32)
     }
 }
 
-impl From<(&str, i32)> for LayoutId {
-    fn from((name, seed): (&str, i32)) -> Self {
-        LayoutId::new(name, seed)
+impl<'a> From<(&'a str, i32)> for LayoutId<'a> {
+    fn from((name, seed): (&'a str, i32)) -> Self {
+        LayoutId::borrowed(name, seed)
     }
 }
 
-impl From<(&str, u32)> for LayoutId {
-    fn from((name, seed): (&str, u32)) -> Self {
-        LayoutId::new(name, seed as i32)
+impl<'a> From<(&'a str, u32)> for LayoutId<'a> {
+    fn from((name, seed): (&'a str, u32)) -> Self {
+        LayoutId::borrowed(name, seed as i32)
     }
 }
 
-impl LayoutId {
+impl LayoutId<'_> {
     /// Resolve this id (name + seed) to the [`ElementId`] the core keys its state under. It is the hash the
     /// element is laid out under, so an id you hash here equals the [`hot_element`] result when that element
     /// is hot. The hash is one-way; hash your own candidate ids and key a `{ElementId -> object}` map on the
@@ -1124,8 +1129,7 @@ impl LayoutId {
         element_id(&self.name, self.seed)
     }
 
-    /// The name this id was built from, read from the copy the id owns, so it stays valid for as long as the
-    /// LayoutId lives, even past the frame it was built in.
+    /// The name this id was built from, borrowed or owned, valid for as long as the `LayoutId` lives.
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -1229,8 +1233,8 @@ pub struct ElementState {
 ///
 /// # Panics
 /// Panics when called off the thread that owns the live [`Application`].
-pub fn element_state(id: impl Into<LayoutId>) -> ElementState {
-    let id: LayoutId = id.into();
+pub fn element_state<'a>(id: impl Into<LayoutId<'a>>) -> ElementState {
+    let id: LayoutId<'_> = id.into();
     let _frame = frame_thread::frame_thread_guard("element_state");
     // SAFETY: into_sys copies the LayoutId's name into the live frame arena just before this call, so it is
     // live for it; the query reads it and returns a Copy struct; _frame keeps the call to the frame
@@ -1417,8 +1421,8 @@ pub fn consume_nav_right() {
 /// # Panics
 /// Panics when called off the thread that owns the live [`Application`].
 #[inline]
-pub fn set_focus(id: impl Into<LayoutId>) {
-    let id: LayoutId = id.into();
+pub fn set_focus<'a>(id: impl Into<LayoutId<'a>>) {
+    let id: LayoutId<'_> = id.into();
     let _frame = frame_thread::frame_thread_guard("set_focus");
     // SAFETY: into_sys copies the LayoutId's name into the live frame arena just before this call, so it is
     // live for it; the core hashes it and stores the resulting integer id.
@@ -1579,9 +1583,12 @@ impl Menu {
     ///
     /// # Panics
     /// Panics when called off the thread that owns the live [`Application`].
-    pub fn region_begin(region_id: impl Into<LayoutId>, menu_id: impl Into<LayoutId>) -> Signal {
-        let region_id: LayoutId = region_id.into();
-        let menu_id: LayoutId = menu_id.into();
+    pub fn region_begin<'a, 'b>(
+        region_id: impl Into<LayoutId<'a>>,
+        menu_id: impl Into<LayoutId<'b>>,
+    ) -> Signal {
+        let region_id: LayoutId<'_> = region_id.into();
+        let menu_id: LayoutId<'_> = menu_id.into();
         let _frame = frame_thread::frame_thread_guard("Menu::region_begin");
         // SAFETY: into_sys copies both LayoutId names into the live frame arena just before this call, so they
         // are live for it; the config is a Copy struct of scalars; _frame keeps the call to the frame
@@ -1720,28 +1727,35 @@ pub use application::{
 
 #[cfg(test)]
 mod tests {
+    fn assert_generated_signatures(files: &[(&str, &str)], forbidden: &str, expected: &str) {
+        for &(name, src) in files {
+            for line in src.lines().filter(|l| l.contains("pub fn ")) {
+                assert!(
+                    !line.contains(forbidden),
+                    "{name}: generated signature exposes forbidden ABI token `{forbidden}`: {line}"
+                );
+            }
+            assert!(
+                src.contains(expected),
+                "{name}: expected lowered parameter token `{expected}`"
+            );
+        }
+    }
+
     /// No generated façade signature may take a slice of the raw RawStr ABI mirror: it has no safe
     /// constructor, so a caller could not build such a parameter. The generator lowers string arrays to
     /// `&[impl AsRef<str>]` and packs the mirror out of the frame arena internally.
     #[test]
     fn no_generated_signature_takes_a_raw_str_slice() {
-        // The three string-array slots.
-        for (name, src) in [
-            ("dropdown", include_str!("generated/dropdown.rs")),
-            ("tab_bar", include_str!("generated/tab_bar.rs")),
-            ("radio_group", include_str!("generated/radio_group.rs")),
-        ] {
-            for line in src.lines().filter(|l| l.contains("pub fn ")) {
-                assert!(
-                    !line.contains("RawStr]"),
-                    "{name}: generated signature exposes the raw RawStr mirror: {line}"
-                );
-            }
-            assert!(
-                src.contains("impl AsRef<str>]"),
-                "{name}: expected a string-array parameter lowered to &[impl AsRef<str>]"
-            );
-        }
+        assert_generated_signatures(
+            &[
+                ("dropdown", include_str!("generated/dropdown.rs")),
+                ("tab_bar", include_str!("generated/tab_bar.rs")),
+                ("radio_group", include_str!("generated/radio_group.rs")),
+            ],
+            "RawStr]",
+            "impl AsRef<str>]",
+        );
     }
 
     /// No generated façade signature may take the raw WidgetConfig ABI mirror: its id_override is a
@@ -1750,23 +1764,15 @@ mod tests {
     /// packs at the call.
     #[test]
     fn no_generated_signature_takes_the_raw_widget_config() {
-        // Every def whose slots take a WidgetConfig.
-        for (name, src) in [
-            ("button", include_str!("generated/button.rs")),
-            ("chip", include_str!("generated/chip.rs")),
-            ("pill", include_str!("generated/pill.rs")),
-        ] {
-            for line in src.lines().filter(|l| l.contains("pub fn ")) {
-                assert!(
-                    !line.contains("crate::sys::WidgetConfig"),
-                    "{name}: generated signature exposes the raw WidgetConfig mirror: {line}"
-                );
-            }
-            assert!(
-                src.contains("widget_config::WidgetConfig<'_>"),
-                "{name}: expected the config parameter lowered to the safe mirror"
-            );
-        }
+        assert_generated_signatures(
+            &[
+                ("button", include_str!("generated/button.rs")),
+                ("chip", include_str!("generated/chip.rs")),
+                ("pill", include_str!("generated/pill.rs")),
+            ],
+            "crate::sys::WidgetConfig",
+            "widget_config::WidgetConfig<'_>",
+        );
     }
 
     /// The C rule read back through the wrapper, including its two corners.
@@ -1855,6 +1861,58 @@ mod tests {
                 std::panic::catch_unwind(|| Image::from_pixels(&pixels, width, height, format));
             assert!(result.is_err(), "{name}: should have been rejected");
         }
+    }
+
+    #[test]
+    fn layout_id_borrows_without_copying() {
+        use std::borrow::Cow;
+
+        let local = String::from("borrowed_layout_id");
+        let ptr = local.as_ptr();
+
+        let from_str = crate::LayoutId::from(local.as_str());
+        assert!(matches!(from_str.name, Cow::Borrowed(_)));
+        assert!(std::ptr::eq(from_str.name().as_ptr(), ptr));
+        assert_eq!(from_str.seed(), 0);
+
+        let from_ref_string = crate::LayoutId::from(&local);
+        assert!(matches!(from_ref_string.name, Cow::Borrowed(_)));
+        assert!(std::ptr::eq(from_ref_string.name().as_ptr(), ptr));
+
+        let from_usize = crate::LayoutId::from((local.as_str(), 4usize));
+        assert!(matches!(from_usize.name, Cow::Borrowed(_)));
+        assert!(std::ptr::eq(from_usize.name().as_ptr(), ptr));
+        assert_eq!(from_usize.seed(), 4);
+
+        let from_i32 = crate::LayoutId::from((local.as_str(), -3i32));
+        assert!(matches!(from_i32.name, Cow::Borrowed(_)));
+        assert!(std::ptr::eq(from_i32.name().as_ptr(), ptr));
+        assert_eq!(from_i32.seed(), -3);
+
+        let from_u32 = crate::LayoutId::from((local.as_str(), 9u32));
+        assert!(matches!(from_u32.name, Cow::Borrowed(_)));
+        assert!(std::ptr::eq(from_u32.name().as_ptr(), ptr));
+        assert_eq!(from_u32.seed(), 9);
+
+        let from_owned: crate::LayoutId<'static> = crate::LayoutId::from(local);
+        assert!(matches!(from_owned.name, Cow::Owned(_)));
+        assert!(std::ptr::eq(from_owned.name().as_ptr(), ptr));
+        assert_eq!(from_owned.seed(), 0);
+    }
+
+    #[cfg(feature = "allocation-probe")]
+    #[test]
+    fn layout_id_borrowed_conversions_do_not_allocate() {
+        let owned = String::from("probe_layout_id");
+        crate::allocation_probe::assert_no_alloc("LayoutId borrowed conversions", || {
+            let a = crate::LayoutId::from("static_id");
+            let b = crate::LayoutId::from(owned.as_str());
+            let c = crate::LayoutId::from(&owned);
+            let d = crate::LayoutId::from((owned.as_str(), 1usize));
+            let e = crate::LayoutId::from((owned.as_str(), 2i32));
+            let f = crate::LayoutId::from((owned.as_str(), 3u32));
+            std::hint::black_box((a, b, c, d, e, f));
+        });
     }
 
     /// The two formats the raw upload path does not accept have no byte width to validate against, so they

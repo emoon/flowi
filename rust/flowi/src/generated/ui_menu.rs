@@ -18,8 +18,8 @@ impl Menu {
     /// Call `Menu::end` only if this returned true. A click outside the menu closes it. Escape closes the innermost
     /// open submenu, or the menu if no submenu is open.
     #[inline]
-    pub fn begin(menu_id: impl Into<crate::LayoutId>, config: crate::generated::menu::MenuConfig) -> bool {
-        let menu_id: crate::LayoutId = menu_id.into();
+    pub fn begin<'id>(menu_id: impl Into<crate::LayoutId<'id>>, config: crate::generated::menu::MenuConfig) -> bool {
+        let menu_id: crate::LayoutId<'_> = menu_id.into();
         let _frame = crate::frame_thread::frame_thread_guard("Menu::begin");
         unsafe { crate::sys::fl_menu_begin_impl(menu_id.into_sys(), config.to_sys()) }
     }
@@ -94,8 +94,8 @@ impl Menu {
     ///
     /// The point is read once, so the menu stays there. It does nothing if the menu is already open.
     #[inline]
-    pub fn open(menu_id: impl Into<crate::LayoutId>, point: crate::sys::Vec2) {
-        let menu_id: crate::LayoutId = menu_id.into();
+    pub fn open<'id>(menu_id: impl Into<crate::LayoutId<'id>>, point: crate::sys::Vec2) {
+        let menu_id: crate::LayoutId<'_> = menu_id.into();
         let _frame = crate::frame_thread::frame_thread_guard("Menu::open");
         unsafe { crate::sys::fl_menu_open(menu_id.into_sys(), point) }
     }
@@ -104,16 +104,16 @@ impl Menu {
     ///
     /// It does nothing if the menu is not open.
     #[inline]
-    pub fn close(menu_id: impl Into<crate::LayoutId>) {
-        let menu_id: crate::LayoutId = menu_id.into();
+    pub fn close<'id>(menu_id: impl Into<crate::LayoutId<'id>>) {
+        let menu_id: crate::LayoutId<'_> = menu_id.into();
         let _frame = crate::frame_thread::frame_thread_guard("Menu::close");
         unsafe { crate::sys::fl_menu_close(menu_id.into_sys()) }
     }
 
     /// Returns true if the menu `menu_id` is open.
     #[inline]
-    pub fn is_open(menu_id: impl Into<crate::LayoutId>) -> bool {
-        let menu_id: crate::LayoutId = menu_id.into();
+    pub fn is_open<'id>(menu_id: impl Into<crate::LayoutId<'id>>) -> bool {
+        let menu_id: crate::LayoutId<'_> = menu_id.into();
         let _frame = crate::frame_thread::frame_thread_guard("Menu::is_open");
         unsafe { crate::sys::fl_menu_is_open(menu_id.into_sys()) }
     }
@@ -155,8 +155,8 @@ impl Menubar {
     ///
     /// Always call `Menubar::end` after it.
     #[inline]
-    pub fn begin(bar_id: impl Into<crate::LayoutId>, config: crate::generated::menu::MenuBarConfig) {
-        let bar_id: crate::LayoutId = bar_id.into();
+    pub fn begin<'id>(bar_id: impl Into<crate::LayoutId<'id>>, config: crate::generated::menu::MenuBarConfig) {
+        let bar_id: crate::LayoutId<'_> = bar_id.into();
         let _frame = crate::frame_thread::frame_thread_guard("Menubar::begin");
         unsafe { crate::sys::fl_menubar_begin_impl(bar_id.into_sys(), config.to_sys()) }
     }
@@ -172,8 +172,8 @@ impl Menubar {
     ///
     /// It also returns true after Escape closed a dropdown and the keyboard focus stayed on the bar.
     #[inline]
-    pub fn is_open(bar_id: impl Into<crate::LayoutId>) -> bool {
-        let bar_id: crate::LayoutId = bar_id.into();
+    pub fn is_open<'id>(bar_id: impl Into<crate::LayoutId<'id>>) -> bool {
+        let bar_id: crate::LayoutId<'_> = bar_id.into();
         let _frame = crate::frame_thread::frame_thread_guard("Menubar::is_open");
         unsafe { crate::sys::fl_menubar_is_open(bar_id.into_sys()) }
     }

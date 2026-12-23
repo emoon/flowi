@@ -21,14 +21,14 @@ impl Tree {
     ///
     /// Panics if `rows` holds more than `u32::MAX` rows, or when called off the thread that owns the live
     /// [`Application`](crate::Application).
-    pub fn begin(
-        id: impl Into<LayoutId>,
+    pub fn begin<'a>(
+        id: impl Into<LayoutId<'a>>,
         rows: &[TreeRow],
         set: Option<&mut SelectionSet>,
         config: TreeConfig<'_>,
     ) -> ListRange {
         let count = u32::try_from(rows.len()).expect("a Tree holds at most u32::MAX rows");
-        let id: LayoutId = id.into();
+        let id: LayoutId<'_> = id.into();
         let _frame = frame_thread_guard("Tree::begin");
         let labels = if config.list.labels.len() == rows.len() {
             frame_labels(config.list.labels)
@@ -65,8 +65,8 @@ impl Tree {
     ///
     /// Panics if `expanded` holds more than `u32::MAX` nodes, or when called off the thread that owns the
     /// live [`Application`](crate::Application).
-    pub fn begin_virtual(
-        id: impl Into<LayoutId>,
+    pub fn begin_virtual<'a>(
+        id: impl Into<LayoutId<'a>>,
         root_count: u32,
         expanded: &[TreeExpanded],
         set: Option<&mut SelectionSet>,
@@ -74,7 +74,7 @@ impl Tree {
     ) -> ListRange {
         let count =
             u32::try_from(expanded.len()).expect("a Tree holds at most u32::MAX expanded nodes");
-        let id: LayoutId = id.into();
+        let id: LayoutId<'_> = id.into();
         let _frame = frame_thread_guard("Tree::begin_virtual");
         // SAFETY: frame_copy copies expanded into the frame arena, which outlives the Tree's begin..end
         // scope and Tree::row_at calls later in the frame. The set pointer is null or the handle of the &mut

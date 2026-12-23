@@ -25,8 +25,8 @@ struct Probe {
     round_tripped_name: String,
     round_tripped_seed: i32,
     ticks: u32,
-    escaped: Option<LayoutId>,
-    kept: Option<LayoutId>,
+    escaped: Option<LayoutId<'static>>,
+    kept: Option<LayoutId<'static>>,
     stale_found: Option<bool>,
 }
 

@@ -16,8 +16,8 @@ impl Item {
     /// `id` is the id you lay the area out under. Read the fields of the `Signal` that match the flags, such as
     /// `Signal.clicked` or `Signal.drag_delta`.
     #[inline]
-    pub fn behavior(id: impl Into<crate::LayoutId>, flags: crate::sys::ItemFlags) -> crate::sys::Signal {
-        let id: crate::LayoutId = id.into();
+    pub fn behavior<'id>(id: impl Into<crate::LayoutId<'id>>, flags: crate::sys::ItemFlags) -> crate::sys::Signal {
+        let id: crate::LayoutId<'_> = id.into();
         let _frame = crate::frame_thread::frame_thread_guard("Item::behavior");
         unsafe { crate::sys::fl_item_behavior(id.into_sys(), flags) }
     }

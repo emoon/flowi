@@ -27,8 +27,8 @@ impl AsRef<str> for ReentrantLabel {
 /// Calls a guarded entry point from inside `into`.
 struct ReentrantId;
 
-impl From<ReentrantId> for LayoutId {
-    fn from(_: ReentrantId) -> LayoutId {
+impl From<ReentrantId> for LayoutId<'static> {
+    fn from(_: ReentrantId) -> LayoutId<'static> {
         let _ = Cursor::get_visible();
         CONVERSIONS.fetch_add(1, Ordering::SeqCst);
         "reentrant_id".into()

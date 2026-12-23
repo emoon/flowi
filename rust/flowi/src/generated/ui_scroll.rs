@@ -17,8 +17,8 @@ impl Scroll {
     ///
     /// Each id must be unique within a frame. Close the area with `Scroll::area_end`.
     #[inline]
-    pub fn area_begin(id: impl Into<crate::LayoutId>, config: crate::sys::ScrollAreaConfig) {
-        let id: crate::LayoutId = id.into();
+    pub fn area_begin<'id>(id: impl Into<crate::LayoutId<'id>>, config: crate::sys::ScrollAreaConfig) {
+        let id: crate::LayoutId<'_> = id.into();
         let _frame = crate::frame_thread::frame_thread_guard("Scroll::area_begin");
         unsafe { crate::sys::fl_scroll_area_begin(id.into_sys(), config) }
     }

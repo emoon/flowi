@@ -45,6 +45,23 @@ where
         Self { host, policy }
     }
 
+    /// Constructs a raw [`crate::abi::WidgetsV1`] vtable backed by a pinned `adapter` pointer.
+    ///
+    /// # Safety
+    /// `adapter` must have write-capable provenance (not derived from a shared reference),
+    /// remain live and pinned at the same address for as long as the returned vtable (or any
+    /// copy of it) is used, and have exclusive mutable access during every slot call.
+    /// Callers must invoke slots serialized, non-reentrantly, and on the owning thread
+    /// with valid borrowed arguments.
+    pub const unsafe fn vtable_from_ptr(adapter: *mut Self) -> crate::abi::WidgetsV1 {
+        crate::abi::WidgetsV1 {
+            ctx: adapter.cast::<core::ffi::c_void>(),
+            checkbox: Self::trampoline_checkbox,
+            slider_float: Self::trampoline_slider_float,
+            slider_int: Self::trampoline_slider_int,
+        }
+    }
+
     /// Runs `f` with a live [`crate::abi::WidgetsV1`] vtable backed by `self`.
     ///
     /// # Safety
@@ -52,12 +69,8 @@ where
     /// invoke its slots serialized, non-reentrantly, and on the same thread as `with_vtable`,
     /// passing `ctx` paired with this vtable and valid borrowed `RawStr` views and enums.
     pub unsafe fn with_vtable<R>(&mut self, f: impl FnOnce(&crate::abi::WidgetsV1) -> R) -> R {
-        let vtable = crate::abi::WidgetsV1 {
-            ctx: (self as *mut Self).cast::<core::ffi::c_void>(),
-            checkbox: Self::trampoline_checkbox,
-            slider_float: Self::trampoline_slider_float,
-            slider_int: Self::trampoline_slider_int,
-        };
+        // SAFETY: `self` stays live and pinned at this address for the duration of `f`; caller upholds serialized single-thread access.
+        let vtable = unsafe { Self::vtable_from_ptr(self as *mut Self) };
         f(&vtable)
     }
 
@@ -71,7 +84,7 @@ where
         fallback: R,
         call: impl FnOnce(&mut H) -> R,
     ) -> R {
-        if ctx.is_null() {
+        if ctx.is_null() || !ctx.cast::<Self>().is_aligned() {
             return fallback;
         }
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -120,13 +133,11 @@ where
             }
         };
         let _fl_call = |_fl_host: &mut H| {
-            _fl_host.checkbox({ 
-                // SAFETY: caller contract guarantees `label` bytes are readable and valid for this call; invalid UTF-8 yields "".
-                unsafe { label.as_str() }
-            }, checked, { 
-                // SAFETY: caller contract guarantees nested `RawStr` views in `config` are valid for this call.
-                unsafe { PluginCheckboxConfig::from_raw(config) }
-            })
+            // SAFETY: caller contract guarantees `label` bytes are readable and valid for this call; invalid UTF-8 yields "".
+            let label = unsafe { label.as_str() };
+            // SAFETY: caller contract guarantees nested `RawStr` views in `config` are valid for this call.
+            let config = unsafe { PluginCheckboxConfig::from_raw(config) };
+            _fl_host.checkbox(label, checked, config)
         };
         // SAFETY: forwarded from `trampoline_checkbox`'s contract (`_fl_ctx` matches `Self::with_vtable`).
         unsafe { Self::dispatch(_fl_ctx, "checkbox", _fl_fallback, _fl_call) }
@@ -146,13 +157,11 @@ where
             }
         };
         let _fl_call = |_fl_host: &mut H| {
-            _fl_host.slider_float({ 
-                // SAFETY: caller contract guarantees `label` bytes are readable and valid for this call; invalid UTF-8 yields "".
-                unsafe { label.as_str() }
-            }, value, min, max, { 
-                // SAFETY: caller contract guarantees nested `RawStr` views in `config` are valid for this call.
-                unsafe { PluginSliderConfig::from_raw(config) }
-            })
+            // SAFETY: caller contract guarantees `label` bytes are readable and valid for this call; invalid UTF-8 yields "".
+            let label = unsafe { label.as_str() };
+            // SAFETY: caller contract guarantees nested `RawStr` views in `config` are valid for this call.
+            let config = unsafe { PluginSliderConfig::from_raw(config) };
+            _fl_host.slider_float(label, value, min, max, config)
         };
         // SAFETY: forwarded from `trampoline_slider_float`'s contract (`_fl_ctx` matches `Self::with_vtable`).
         unsafe { Self::dispatch(_fl_ctx, "slider_float", _fl_fallback, _fl_call) }
@@ -172,13 +181,11 @@ where
             }
         };
         let _fl_call = |_fl_host: &mut H| {
-            _fl_host.slider_int({ 
-                // SAFETY: caller contract guarantees `label` bytes are readable and valid for this call; invalid UTF-8 yields "".
-                unsafe { label.as_str() }
-            }, value, min, max, { 
-                // SAFETY: caller contract guarantees nested `RawStr` views in `config` are valid for this call.
-                unsafe { PluginSliderConfig::from_raw(config) }
-            })
+            // SAFETY: caller contract guarantees `label` bytes are readable and valid for this call; invalid UTF-8 yields "".
+            let label = unsafe { label.as_str() };
+            // SAFETY: caller contract guarantees nested `RawStr` views in `config` are valid for this call.
+            let config = unsafe { PluginSliderConfig::from_raw(config) };
+            _fl_host.slider_int(label, value, min, max, config)
         };
         // SAFETY: forwarded from `trampoline_slider_int`'s contract (`_fl_ctx` matches `Self::with_vtable`).
         unsafe { Self::dispatch(_fl_ctx, "slider_int", _fl_fallback, _fl_call) }

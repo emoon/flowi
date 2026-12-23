@@ -14,24 +14,30 @@ use crate::{
     LayoutPadding, TextConfig, TextVAlign, WidgetConfig,
 };
 
+fn run_container<R>(config: LayoutConfig, body: impl FnOnce() -> R) -> R {
+    Layout::configure(config);
+    let _end = LayoutEndGuard::new();
+    body()
+}
+
 /// Run `body` inside a layout container identified by `id`.
 ///
 /// The container closes when `body` returns, including on an early return or an
 /// unwind.
-pub fn container<R>(id: impl Into<LayoutId>, config: LayoutConfig, body: impl FnOnce() -> R) -> R {
+pub fn container<'a, R>(
+    id: impl Into<LayoutId<'a>>,
+    config: LayoutConfig,
+    body: impl FnOnce() -> R,
+) -> R {
     Layout::start(id);
-    Layout::configure(config);
-    let _end = LayoutEndGuard::new();
-    body()
+    run_container(config, body)
 }
 
 /// Run `body` inside an anonymous layout container, for the containers that are
 /// pure structure and never need to be looked up by id.
 pub fn container_auto<R>(config: LayoutConfig, body: impl FnOnce() -> R) -> R {
     Layout::start_auto();
-    Layout::configure(config);
-    let _end = LayoutEndGuard::new();
-    body()
+    run_container(config, body)
 }
 
 /// Padding given per edge, in left, right, top, bottom order. This is the

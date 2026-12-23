@@ -22,15 +22,15 @@ impl List {
     ///
     /// Panics if `ordered_ids` holds more than `u32::MAX` ids, or when called off the thread that owns the live
     /// [`Application`](crate::Application).
-    pub fn begin(
-        id: impl Into<LayoutId>,
+    pub fn begin<'a>(
+        id: impl Into<LayoutId<'a>>,
         ordered_ids: &[u64],
         set: Option<&mut SelectionSet>,
         config: ListConfig<'_>,
     ) -> ListRange {
         let set_ptr = set_handle(set);
         let count = u32::try_from(ordered_ids.len()).expect("a List holds at most u32::MAX ids");
-        let id: LayoutId = id.into();
+        let id: LayoutId<'_> = id.into();
         let _frame = frame_thread_guard("List::begin");
         let labels = if config.labels.len() == ordered_ids.len() {
             frame_labels(config.labels)
@@ -99,15 +99,15 @@ impl List {
     ///
     /// Panics if `items` holds more than `u32::MAX` rows, or when called off the thread that owns the live
     /// [`Application`](crate::Application).
-    pub fn show(
-        id: impl Into<LayoutId>,
+    pub fn show<'a>(
+        id: impl Into<LayoutId<'a>>,
         items: &[ListItem<'_>],
         set: Option<&mut SelectionSet>,
         opts: ListOpts,
     ) -> ListResult {
         let count = u32::try_from(items.len()).expect("a List holds at most u32::MAX items");
         let set_ptr = set_handle(set);
-        let id: LayoutId = id.into();
+        let id: LayoutId<'_> = id.into();
         let _frame = frame_thread_guard("List::show");
         let sys_items: Vec<sys::ListItem> = items
             .iter()

@@ -21,12 +21,13 @@ impl RadioGroup {
     #[allow(clippy::new_ret_no_self)]
     #[inline]
     pub fn new(options: &[impl AsRef<str>], selected_index: &mut i32, config: crate::generated::widget_config::RadioConfig<'_>) -> crate::sys::Signal {
+        let options_size = u32::try_from(options.len()).expect("slice length exceeds u32::MAX");
         let options: Vec<&str> = options.iter().map(|s| s.as_ref()).collect();
         let _frame = crate::frame_thread::frame_thread_guard("RadioGroup::new");
         unsafe {
-            let options_frame = crate::sys::fl_frame_str_array(options.len() as u32);
-            for (i, s) in options.iter().enumerate() { *options_frame.add(i) = crate::sys::fl_frame_str(s.as_ptr() as *const core::ffi::c_char, s.len()); }
-            crate::sys::fl_radio_group_impl(options_frame, options.len() as u32, selected_index as *mut i32, config.to_sys())
+            let options_frame = crate::sys::fl_frame_str_array(options_size);
+            for (i, s) in options.iter().take(options_size as usize).enumerate() { *options_frame.add(i) = crate::sys::fl_frame_str(s.as_ptr() as *const core::ffi::c_char, s.len()); }
+            crate::sys::fl_radio_group_impl(options_frame, options_size, selected_index as *mut i32, config.to_sys())
         }
     }
 }
