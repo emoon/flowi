@@ -140,8 +140,8 @@ static f32 positive_or(f32 value, f32 fallback) {
 }
 
 static FlLayoutId scrollbar_layout_id(const FlScrollbarConfig* cfg, const float* value) {
-    if (cfg->widget.id_override.length > 0) {
-        return (FlLayoutId) { .name = cfg->widget.id_override };
+    if (cfg->widget.id_override.length > 0 || cfg->widget.id_index != 0) {
+        return resolve_widget_id(FL_S("_scrollbar"), cfg->widget.id_override, cfg->widget.id_index);
     }
     // Auto-generate the ID from the bound value pointer, a stable per-instance key.
     return ID_INT("_scrollbar", (int)(uintptr_t)value);

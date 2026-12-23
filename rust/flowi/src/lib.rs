@@ -169,8 +169,7 @@ pub use crate::sys::DropRelationship;
 /// begin/configure/body/end container calls, hiding the config struct: [`layout!`] (general, explicit
 /// direction), [`row!`] / [`col!`] (direction presets), [`scroll!`] (a scroll area), and [`floating!`] (a
 /// floating element). These macros are the primary layout API; the raw [`Layout::start`] /
-/// [`Layout::configure`] / [`Layout::end`] trio covers what the macros do not take (e.g. an
-/// Element-anchored floating element, which needs a hashed parent_id).
+/// [`Layout::configure`] / [`Layout::end`] trio covers configs built dynamically at runtime.
 ///
 /// Sizing for the width / height fields is given by the sub-macros [`fixed!`], [`grow!`], [`percent!`], and
 /// [`fit!`]. The remaining LayoutConfig fields have their own sub-macros: [`clip!`] (clipping + manual
@@ -402,6 +401,7 @@ pub fn natural_cmp_bytes(a: &[u8], b: &[u8]) -> std::cmp::Ordering {
 pub use crate::sys::DockSide;
 /// The fill/close flags [`Painter::polyline`] takes.
 pub use crate::sys::PolylineFlags;
+pub use frame_thread::{Modal, ModalScope};
 pub use generated::background::Background;
 pub use generated::button::Button;
 pub use generated::cell::Cell;
@@ -420,7 +420,6 @@ pub use generated::icon::Icon;
 pub use generated::image::Image;
 pub use generated::item_behavior::Item;
 pub use generated::link::Link;
-pub use generated::modal::Modal;
 pub use generated::painter::Painter;
 pub use generated::pill::Pill;
 pub use generated::popup::{Popup, PopupScope};

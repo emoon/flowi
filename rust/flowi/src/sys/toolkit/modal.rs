@@ -3,21 +3,22 @@
 // A modal scope that blocks input to everything outside it and takes focus.
 //
 // While the dialog is visible, call `fl_modal_begin_frame` first in each frame, before any widgets are drawn. Then
-// call `fl_modal_begin`, draw the dialog content, and call `fl_modal_end`. When the dialog closes, call `fl_modal_close`.
+// call `fl_modal_begin`, draw the dialog content, and end the scope with `fl_modal_end` (in Rust the returned guard also
+// ends it on drop). When the dialog closes, call `fl_modal_close`.
 //
 // `fl_popup_message_box` is a ready-made confirm dialog. Use this API when you draw the dialog content yourself.
 extern "C" {
     /// Blocks input to the widgets outside the modal.
     ///
-    /// On the first frame it remembers the focused widget so `fl_modal_close` can give focus back. A `scope_id` of 0
-    /// does nothing.
-    pub fn fl_modal_begin_frame(scope_id: u32);
+    /// On the first frame it remembers the focused widget so `fl_modal_close` can give focus back. An empty
+    /// `scope_id` with a zero seed does nothing.
+    pub fn fl_modal_begin_frame(scope_id: crate::sys::LayoutId);
     /// Starts the modal content, so the widgets you draw next receive input.
     ///
-    /// It also does what `fl_modal_begin_frame` does. Use the same `scope_id` for both. A `scope_id` of 0 does
-    /// nothing.
-    pub fn fl_modal_begin(scope_id: u32);
-    /// Ends the modal content.
+    /// It also does what `fl_modal_begin_frame` does. Use the same `scope_id` for both. An empty `scope_id` with
+    /// a zero seed does nothing. In Rust the call returns a guard that ends the scope when it drops.
+    pub fn fl_modal_begin(scope_id: crate::sys::LayoutId);
+    /// Ends the modal content started with `fl_modal_begin`.
     ///
     /// The modal stays open until `fl_modal_close`.
     pub fn fl_modal_end();

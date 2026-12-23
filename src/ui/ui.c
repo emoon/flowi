@@ -74,6 +74,7 @@
 // The process-global UI context: non-null between ui_create and ui_destroy. Nothing else checks it.
 FlUiCtx* g_ui_ctx;
 static thread_local FlUiCtx* s_thread_open_ctx = nullptr;
+static thread_local u64 s_next_frame_epoch = 0;
 
 static bool is_ascii_quick(const char* data, i32 len) {
     for (i32 i = 0; i < len; i++) {
@@ -553,6 +554,11 @@ void ui_update_begin(FlUiCtx* self) {
     fl_arena_rewind(self->render_frame_allocator_state);
 
     // The frame arenas now hold this frame's storage, so fl_frame_str is legal from here until ui_update_end.
+    s_next_frame_epoch++;
+    if (s_next_frame_epoch == 0) {
+        s_next_frame_epoch = 1;
+    }
+    self->frame_epoch = s_next_frame_epoch;
     self->frame_open = true;
     s_thread_open_ctx = self;
 
@@ -789,28 +795,37 @@ float ui_get_delta_time(void) {
     return g_ui_ctx->delta_time;
 }
 
-void fl_modal_begin_frame(u32 scope_id) {
-    if (scope_id == 0) {
-        return;
+static u32 modal_arm_scope(FlLayoutId scope_id) {
+    if (scope_id.name.length == 0 && scope_id.id == 0) {
+        return 0;
+    }
+
+    u32 id = ui_layout_id_to_clay_id(scope_id);
+    if (id == 0) {
+        return 0;
     }
 
     // Marks the modal active, which also prevents popup cleanup in ui_update_end.
-    g_ui_ctx->modal_scope_id = scope_id;
+    g_ui_ctx->modal_scope_id = id;
 
-    if (ui_focus_scope_arm(g_ui_ctx, scope_id, false)) {
+    if (ui_focus_scope_arm(g_ui_ctx, id, false)) {
         g_ui_ctx->popup_needs_initial_focus = true;
     }
+    return id;
 }
 
-void fl_modal_begin(u32 scope_id) {
-    if (scope_id == 0) {
+void fl_modal_begin_frame(FlLayoutId scope_id) {
+    (void)modal_arm_scope(scope_id);
+}
+
+void fl_modal_begin(FlLayoutId scope_id) {
+    u32 id = modal_arm_scope(scope_id);
+    if (id == 0) {
         return;
     }
 
-    fl_modal_begin_frame(scope_id);
-
     // Plus the current popup scope, so widgets rendered inside the modal are scoped to it.
-    g_ui_ctx->current_popup_scope_id = scope_id;
+    g_ui_ctx->current_popup_scope_id = id;
 }
 
 void fl_modal_end(void) {
@@ -1129,6 +1144,10 @@ void ui_update_end(FlUiCtx* self, float dt) {
 
 bool fl_frame_is_open(void) {
     return s_thread_open_ctx != nullptr;
+}
+
+u64 fl_frame_epoch(void) {
+    return s_thread_open_ctx != nullptr ? s_thread_open_ctx->frame_epoch : 0;
 }
 
 void ui_text(FlString string) {

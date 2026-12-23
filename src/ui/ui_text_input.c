@@ -13,6 +13,7 @@
 #include "ui_tokens.h"
 #include "ui_variant_helpers.h"
 #include "ui_virtual_keyboard.h"
+#include "ui_widget_internal.h"
 #include <math.h>
 
 // Everything this file measures or positions ends up in screen coordinates, reached by two different
@@ -347,11 +348,6 @@ static void open_virtual_keyboard(const TextField* f, FlString label) {
     ctx->vk_target_text_input = f->state;
 }
 
-static FlLayoutId field_id(FlString label, const FlTextInputConfig* cfg) {
-    const FlString name = cfg->widget.id_override.length > 0 ? cfg->widget.id_override : label;
-    return (FlLayoutId) { .name = name, .id = 0 };
-}
-
 // Per-frame work of a focused field: the virtual keyboard on the frame focus arrives, then the keyboard.
 static void update_focused(const TextField* f, FlString label, FlSignal* signal) {
     FlTextInputState* state = f->state;
@@ -440,7 +436,7 @@ FlSignal ui_text_input(FlString label, FlTextInputState* state, FlTextInputConfi
     }
 
     const TextField field = { .state = state, .ctx = ctx, .cfg = &cfg };
-    const FlLayoutId input_id = field_id(label, &cfg);
+    const FlLayoutId input_id = resolve_widget_id(label, cfg.widget.id_override, cfg.widget.id_index);
 
     apply_focus_request(state, input_id);
     FlItemFlags flags = FlItemFlags_clickable | FlItemFlags_focusable | FlItemFlags_hot_animation | FlItemFlags_focus_animation;

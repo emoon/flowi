@@ -160,3 +160,4 @@ FlString* fl_frame_str_array(uint32_t count);
 
 // Returns true when the calling thread owns the current UI context with an active frame open.
 bool fl_frame_is_open(void);
+u64 fl_frame_epoch(void);

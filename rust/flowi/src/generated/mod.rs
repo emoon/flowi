@@ -25,7 +25,6 @@ pub mod list_clipper;
 pub mod list_uniform;
 pub mod localization;
 pub mod menu;
-pub mod modal;
 pub mod painter;
 pub mod pill;
 pub mod popup;

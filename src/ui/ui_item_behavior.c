@@ -9,9 +9,9 @@
 // One behavior function for every widget family, controlled by flags. Declared in ui.h for use by
 // custom widgets (like text input).
 
-FlLayoutId resolve_widget_id(FlString fallback, FlString id_override) {
+FlLayoutId resolve_widget_id(FlString fallback, FlString id_override, i32 id_index) {
     FlString id_string = id_override.length > 0 ? id_override : fallback;
-    return (FlLayoutId) { .name = id_string, .id = 0 };
+    return (FlLayoutId) { .name = id_string, .id = id_index };
 }
 
 u32 ui_layout_id_to_clay_id(FlLayoutId layout_id) {

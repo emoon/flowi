@@ -91,7 +91,7 @@ pub struct FloatingConfig {
     pub parent_attach: crate::sys::FloatingAttachPoint,
     /// The id of the element to attach to, as `fl_input_hashed_id` returns it. It is used when `attach_to` is
     /// `FloatingAttachTo::Element`.
-    pub parent_id: u32,
+    pub parent_id: crate::sys::ElementId,
     /// The size of the element (fits the content by default).
     pub sizing: crate::sys::LayoutSizing,
     /// Whether the element is clipped to the clip rectangle of the element it is attached to

@@ -1,6 +1,7 @@
 // UI dropdown tests
 
 #include "widgets/common.h"
+#include "ui/list/list_uniform.h"
 #include "ui/ui_popup.h"
 #include <math.h>
 
@@ -774,7 +775,8 @@ static const FlLayoutId k_foreign_popup_id
     = { .name = { .data = "foreign_pop", .length = 11, .is_static = 1 }, .id = 0 };
 static const FlLayoutId k_foreign_menu_id
     = { .name = { .data = "foreign_menu", .length = 12, .is_static = 1 }, .id = 0 };
-static const u32 k_foreign_modal_scope = 0x464D4F44u;
+static const FlLayoutId k_foreign_modal_scope
+    = { .name = { .data = "foreign_modal", .length = 13, .is_static = 1 }, .id = 0 };
 
 static void foreign_dropdown_emit(ForeignDropdownState* st) {
     FlDropdownConfig cfg = { .min_width = 140.0f };
@@ -862,21 +864,20 @@ UTEST(dropdown, ignores_clicks_under_foreign_popup_menu_or_modal) {
     ASSERT_EQ_MSG(st.ctx->popup_focus_scope_id, 0u, "popup scope closed before modal case");
 
     // 2. Inside a modal: trigger clicks and programmatic opens are ignored while modal focus stays intact.
+    const u32 modal_scope = ui_layout_id_to_clay_id(k_foreign_modal_scope);
     st.mode = ForeignScope_Modal;
     for_count(i, 3) {
         fl_app_tick(app, &st, foreign_dropdown_frame);
     }
-    ASSERT_EQ_MSG(st.ctx->popup_focus_scope_id, k_foreign_modal_scope, "modal owns focus");
+    ASSERT_EQ_MSG(st.ctx->popup_focus_scope_id, modal_scope, "modal owns focus");
     ASSERT_TRUE_MSG(foreign_dropdown_click_trigger(app, &st), "trigger inside modal was laid out");
-    ASSERT_TRUE_CHECKS(
-        TRUE_CHECK(!st.dropdown_open, "dropdown under a modal must ignore trigger clicks"),
-        TRUE_CHECK(st.ctx->popup_focus_scope_id == k_foreign_modal_scope, "modal focus scope remains intact"));
+    ASSERT_TRUE_CHECKS(TRUE_CHECK(!st.dropdown_open, "dropdown under a modal must ignore trigger clicks"),
+                       TRUE_CHECK(st.ctx->popup_focus_scope_id == modal_scope, "modal focus scope remains intact"));
 
     st.dropdown_open = true;
     fl_app_tick(app, &st, foreign_dropdown_frame);
-    ASSERT_TRUE_CHECKS(
-        TRUE_CHECK(!st.dropdown_open, "programmatic open under a modal is forced closed"),
-        TRUE_CHECK(st.ctx->popup_focus_scope_id == k_foreign_modal_scope, "modal focus scope stays intact"));
+    ASSERT_TRUE_CHECKS(TRUE_CHECK(!st.dropdown_open, "programmatic open under a modal is forced closed"),
+                       TRUE_CHECK(st.ctx->popup_focus_scope_id == modal_scope, "modal focus scope stays intact"));
 
     fl_modal_close();
 
@@ -954,7 +955,8 @@ UTEST(dropdown, modal_opening_over_open_dropdown_receives_input) {
         TRUE_CHECK(st.ctx->popup_focus_scope_id == 0u, "stale dropdown focus scope releases at frame end"));
 
     fl_app_tick(app, &st, dropdown_modal_handoff_frame);
-    ASSERT_EQ_MSG(st.ctx->popup_focus_scope_id, k_foreign_modal_scope, "modal arms focus scope on the next frame");
+    ASSERT_EQ_MSG(st.ctx->popup_focus_scope_id, ui_layout_id_to_clay_id(k_foreign_modal_scope),
+                  "modal arms focus scope on the next frame");
 
     const u32 btn_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("ModalConfirm"), .id = 0 });
     ItemState* btn = hashmap_get(&st.ctx->shared->item_state, btn_id);
@@ -1030,6 +1032,206 @@ UTEST(dropdown, commit_handoff_allows_later_dropdown_to_open_same_frame) {
                        TRUE_CHECK(!st.open_a, "dropdown A closed on commit"),
                        TRUE_CHECK(st.open_b, "dropdown B opened in the same frame after A committed"),
                        TRUE_CHECK(st.ctx->popup_focus_scope_id == scope_b, "dropdown B owns the popup focus scope"));
+
+    fl_app_destroy(app);
+}
+
+typedef struct IndexedDropdownState {
+    bool open_a;
+    bool open_b;
+    int choice_a;
+    int choice_b;
+    bool searchable;
+    bool show_cancel;
+    int max_visible_rows;
+    FlTextInputState search;
+    FlString* options;
+    int option_count;
+    FlUiCtx* ctx;
+} IndexedDropdownState;
+
+static void indexed_dropdown_frame(void* user_data) {
+    IndexedDropdownState* st = (IndexedDropdownState*)user_data;
+    st->ctx = g_ui_ctx;
+    FlDropdownConfig cfg_a = {
+        .show_cancel = st->show_cancel,
+        .min_width = 160.0f,
+        .max_visible_rows = st->max_visible_rows,
+        .searchable = st->searchable,
+        .search_state = st->searchable ? &st->search : nullptr,
+        .widget = { .id_index = 1 },
+    };
+    FlDropdownConfig cfg_b = cfg_a;
+    cfg_b.widget.id_index = 2;
+    cfg_b.searchable = false;
+    cfg_b.search_state = nullptr;
+
+    ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }, .direction = LayoutDirection_TopToBottom) {
+        ui_dropdown_impl(FL_S("IdxPick"), &st->open_a, st->options, st->option_count, &st->choice_a, cfg_a);
+        ui_dropdown_impl(FL_S("IdxPick"), &st->open_b, st->options, st->option_count, &st->choice_b, cfg_b);
+    }
+}
+
+typedef struct MixedDropdownState {
+    bool open_indexed;
+    bool open_suffixed;
+    int choice_indexed;
+    int choice_suffixed;
+    FlString* options;
+    int option_count;
+    FlUiCtx* ctx;
+} MixedDropdownState;
+
+static void mixed_dropdown_frame(void* user_data) {
+    MixedDropdownState* st = (MixedDropdownState*)user_data;
+    st->ctx = g_ui_ctx;
+    FlDropdownConfig cfg_idx = { .min_width = 160.0f, .max_visible_rows = 3, .widget = { .id_index = 1 } };
+    FlDropdownConfig cfg_zero = { .min_width = 160.0f, .max_visible_rows = 3 };
+    ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }, .direction = LayoutDirection_TopToBottom) {
+        ui_dropdown_impl(FL_S("channel"), &st->open_indexed, st->options, st->option_count, &st->choice_indexed,
+                         cfg_idx);
+        ui_dropdown_impl(FL_S("channel_1"), &st->open_suffixed, st->options, st->option_count, &st->choice_suffixed,
+                         cfg_zero);
+    }
+}
+
+static void indexed_dropdown_key_tap(FlApp* app, IndexedDropdownState* st, FlKey key) {
+    fl_app_inject_key(app, key, true);
+    fl_app_tick(app, st, indexed_dropdown_frame);
+    fl_app_inject_key(app, key, false);
+    fl_app_tick(app, st, indexed_dropdown_frame);
+}
+
+static void indexed_dropdown_ticks(FlApp* app, IndexedDropdownState* st, int count) {
+    for_count(i, count) {
+        fl_app_tick(app, st, indexed_dropdown_frame);
+    }
+}
+
+static bool indexed_dropdown_open_a(FlApp* app, IndexedDropdownState* st) {
+    const u32 bid = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("IdxPick"), .id = 1 });
+    ItemState* it = hashmap_get(&st->ctx->shared->item_state, bid);
+    if (it == nullptr || it->state.size.x <= 0.0f) {
+        return false;
+    }
+    fl_app_inject_mouse_move(app, (i32)(it->state.pos.x + it->state.size.x * 0.5f),
+                             (i32)(it->state.pos.y + it->state.size.y * 0.5f));
+    indexed_dropdown_ticks(app, st, 2);
+    fl_app_inject_mouse_button(app, FlMouseButton_Left, true);
+    fl_app_tick(app, st, indexed_dropdown_frame);
+    fl_app_inject_mouse_button(app, FlMouseButton_Left, false);
+    fl_app_tick(app, st, indexed_dropdown_frame);
+    fl_app_inject_mouse_move(app, 5, 5);
+    indexed_dropdown_ticks(app, st, 3);
+    return st->open_a;
+}
+
+// Indexed dropdowns keep keyboard list focus/commit, searchable input<->list<->Cancel hand-off, and independent
+// list scroll state when sharing a label with distinct id_index values.
+UTEST(dropdown, indexed_dropdown_keyboard_commit_search_handoff_and_scroll_isolation) {
+    ASSERT_TRUE_MSG(render_fixture_get() != nullptr, "render fixture creation failed");
+    FlAppSettings settings = { .window_title = FL_S("dd_indexed"), .width = 400, .height = 400, .headless = true };
+    FlApp* app = fl_app_create(&settings);
+    ASSERT_TRUE_MSG(app != nullptr, "fl_app_create(headless) failed");
+
+    FlString opts[12] = { FL_S("O0"), FL_S("O1"), FL_S("O2"), FL_S("O3"), FL_S("O4"),  FL_S("O5"),
+                          FL_S("O6"), FL_S("O7"), FL_S("O8"), FL_S("O9"), FL_S("O10"), FL_S("O11") };
+    IndexedDropdownState st = { .choice_a = 1, .options = opts, .option_count = 3, .show_cancel = true };
+    const u32 list_a_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("IdxPick_dropdown_list#1"), .id = 0 });
+    const u32 search_a_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("IdxPick_dropdown_search"), .id = 1 });
+    const u32 cancel_a_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("IdxPick_cancel"), .id = 1 });
+
+    // 1. Non-searchable indexed dropdown opens with list focus and commits Down+Enter.
+    indexed_dropdown_ticks(app, &st, 3);
+    ASSERT_TRUE_MSG(indexed_dropdown_open_a(app, &st), "clicking indexed trigger A opens popup");
+    ASSERT_EQ_MSG((u64)st.ctx->focused_id, (u64)list_a_id, "indexed dropdown focuses its seeded list");
+    indexed_dropdown_key_tap(app, &st, FlKey_Down);
+    indexed_dropdown_key_tap(app, &st, FlKey_Enter);
+    ASSERT_TRUE_CHECKS(TRUE_CHECK(st.choice_a == 2, "Down+Enter commits next option on indexed dropdown"),
+                       TRUE_CHECK(!st.open_a, "Enter closes indexed dropdown"));
+
+    // 2. Searchable indexed dropdown hands focus search -> list -> Cancel -> list.
+    st.searchable = true;
+    st.choice_a = 2;
+    ASSERT_TRUE_MSG(indexed_dropdown_open_a(app, &st), "clicking searchable indexed trigger A opens popup");
+    ASSERT_EQ_MSG((u64)st.ctx->focused_id, (u64)search_a_id, "searchable indexed dropdown starts focus in search");
+    indexed_dropdown_key_tap(app, &st, FlKey_Down);
+    const u32 focus_after_search = st.ctx->focused_id;
+    indexed_dropdown_key_tap(app, &st, FlKey_Down);
+    indexed_dropdown_key_tap(app, &st, FlKey_Down);
+    indexed_dropdown_key_tap(app, &st, FlKey_Down);
+    const u32 focus_on_cancel = st.ctx->focused_id;
+    indexed_dropdown_key_tap(app, &st, FlKey_Up);
+    const u32 focus_back_in_list = st.ctx->focused_id;
+    ASSERT_TRUE_CHECKS(TRUE_CHECK(focus_after_search == list_a_id, "Down moves focus from search to indexed list"),
+                       TRUE_CHECK(focus_on_cancel == cancel_a_id, "Down past last row moves focus to indexed Cancel"),
+                       TRUE_CHECK(focus_back_in_list == list_a_id, "Up from Cancel returns focus to indexed list"));
+    st.open_a = false;
+    indexed_dropdown_ticks(app, &st, 2);
+
+    // 3. Same-label indexed dropdowns keep independent list scroll state.
+    st.searchable = false;
+    st.show_cancel = false;
+    st.option_count = 12;
+    st.max_visible_rows = 3;
+    st.choice_a = 0;
+    st.choice_b = 0;
+    st.open_a = true;
+    indexed_dropdown_ticks(app, &st, 3);
+    ItemState* list_a = hashmap_get(&st.ctx->shared->item_state, list_a_id);
+    ASSERT_TRUE_MSG(list_a != nullptr && list_a->state.size.y > 0.0f, "dropdown A list laid out");
+    fl_app_inject_mouse_move(app, (i32)(list_a->state.pos.x + 10.0f), (i32)(list_a->state.pos.y + 10.0f));
+    indexed_dropdown_ticks(app, &st, 2);
+    fl_app_inject_wheel(app, 0.0f, -10.0f);
+    indexed_dropdown_ticks(app, &st, 10);
+    const f64 scroll_a = list_uniform_scroll_offset(st.ctx->list_uniform_ctx, FL_S("IdxPick_dropdown_list#1"));
+    st.open_a = false;
+    indexed_dropdown_ticks(app, &st, 2);
+    st.open_b = true;
+    indexed_dropdown_ticks(app, &st, 3);
+    const f64 scroll_b = list_uniform_scroll_offset(st.ctx->list_uniform_ctx, FL_S("IdxPick_dropdown_list#2"));
+    ASSERT_TRUE_CHECKS(TRUE_CHECK(scroll_a > 1.0, "dropdown A list scrolled on wheel input"),
+                       TRUE_CHECK(scroll_b == 0.0, "dropdown B list starts unscrolled (does not share scroll state)"));
+
+    fl_app_destroy(app);
+}
+
+// Mixed zero and non-zero indices ("channel", 1) and ("channel_1", 0) keep distinct list scroll state.
+UTEST(dropdown, mixed_zero_and_indexed_dropdowns_isolate_scroll) {
+    ASSERT_TRUE_MSG(render_fixture_get() != nullptr, "render fixture creation failed");
+    FlAppSettings settings = { .window_title = FL_S("dd_mixed"), .width = 400, .height = 400, .headless = true };
+    FlApp* app = fl_app_create(&settings);
+    ASSERT_TRUE_MSG(app != nullptr, "fl_app_create(headless) failed");
+
+    FlString opts[12] = { FL_S("O0"), FL_S("O1"), FL_S("O2"), FL_S("O3"), FL_S("O4"),  FL_S("O5"),
+                          FL_S("O6"), FL_S("O7"), FL_S("O8"), FL_S("O9"), FL_S("O10"), FL_S("O11") };
+    MixedDropdownState mix = { .open_indexed = true, .options = opts, .option_count = 12 };
+    for_count(i, 3) {
+        fl_app_tick(app, &mix, mixed_dropdown_frame);
+    }
+    const u32 mix_a_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("channel_dropdown_list#1"), .id = 0 });
+    ItemState* mix_a = hashmap_get(&mix.ctx->shared->item_state, mix_a_id);
+    ASSERT_TRUE_MSG(mix_a != nullptr && mix_a->state.size.y > 0.0f, "mixed indexed dropdown list laid out");
+    fl_app_inject_mouse_move(app, (i32)(mix_a->state.pos.x + 10.0f), (i32)(mix_a->state.pos.y + 10.0f));
+    for_count(i, 2) {
+        fl_app_tick(app, &mix, mixed_dropdown_frame);
+    }
+    fl_app_inject_wheel(app, 0.0f, -10.0f);
+    for_count(i, 10) {
+        fl_app_tick(app, &mix, mixed_dropdown_frame);
+    }
+    const f64 mix_scroll_a = list_uniform_scroll_offset(mix.ctx->list_uniform_ctx, FL_S("channel_dropdown_list#1"));
+    mix.open_indexed = false;
+    for_count(i, 2) {
+        fl_app_tick(app, &mix, mixed_dropdown_frame);
+    }
+    mix.open_suffixed = true;
+    for_count(i, 3) {
+        fl_app_tick(app, &mix, mixed_dropdown_frame);
+    }
+    const f64 mix_scroll_b = list_uniform_scroll_offset(mix.ctx->list_uniform_ctx, FL_S("channel_1_dropdown_list"));
+    ASSERT_TRUE_CHECKS(TRUE_CHECK(mix_scroll_a > 1.0, "(\"channel\", 1) scrolled on wheel input"),
+                       TRUE_CHECK(mix_scroll_b == 0.0, "(\"channel_1\", 0) does not share scroll state"));
 
     fl_app_destroy(app);
 }

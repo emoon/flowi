@@ -45,13 +45,25 @@ typedef struct DropdownSearch {
 typedef struct Dropdown {
     FlLayoutId button_id;
     FlLayoutId list_id;
-    FlString cancel_id_str;
+    FlLayoutId cancel_id;
     u32 cancel_clay_id;
     const FlString* options;
     int option_count;
     const FlDropdownConfig* cfg;
     int selected_index;
 } Dropdown;
+
+static FlLayoutId dropdown_child_id(FlLayoutId base, const char* suffix) {
+    return (FlLayoutId) { .name = fl_format_frame_string("%S%s", base.name, suffix), .id = base.id };
+}
+
+// Build a seed-0 list layout id that stays injective across `(base.name, base.id)` pairs:
+// zero-index dropdowns end with `_dropdown_list`, while non-zero indices append `#<id>`.
+static FlLayoutId dropdown_list_id(FlLayoutId base) {
+    FlString name = base.id != 0 ? fl_format_frame_string("%S_dropdown_list#%d", base.name, base.id)
+                                 : fl_format_frame_string("%S_dropdown_list", base.name);
+    return (FlLayoutId) { .name = name, .id = 0 };
+}
 
 typedef struct DropdownTrigger {
     FlSignal signal;
@@ -158,16 +170,8 @@ static DropdownTrigger dropdown_draw_trigger(FlString label, const Dropdown* d, 
     FlString button_text = label.length > 0 ? fl_format_frame_string("%S: %S", label, current_option) : current_option;
 
     FlWidgetVariant variant = FlWidgetVariant_Outline;
-    FlWidgetConfig button_cfg = {
-        .id_override = d->button_id.name,
-        .theme_override = cfg->widget.theme_override,
-        .color = cfg->widget.color,
-        .text_color = cfg->widget.text_color,
-        .focusable = cfg->widget.focusable,
-        .auto_focus = cfg->widget.auto_focus,
-        .tab_index = cfg->widget.tab_index,
-        .variant = variant,
-    };
+    FlWidgetConfig button_cfg = cfg->widget;
+    button_cfg.variant = variant;
     FlItemFlags flags = blocked ? (FlItemFlags)0 : STANDARD_WIDGET_FLAGS;
     UiWidgetState w = ui_widget_prepare(label, button_cfg, flags, variant, /*animate_text=*/false);
 
@@ -204,13 +208,13 @@ static DropdownSearch dropdown_draw_search(const Dropdown* d, float min_width) {
     if (!dropdown_has_search(d)) {
         return search;
     }
-    FlString search_id_str = fl_format_frame_string("%S_dropdown_search", d->button_id.name);
-    search.clay_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = search_id_str, .id = 0 });
-    FlSignal signal = ui_text_input(search_id_str, d->cfg->search_state,
+    FlLayoutId search_id = dropdown_child_id(d->button_id, "_dropdown_search");
+    search.clay_id = ui_layout_id_to_clay_id(search_id);
+    FlSignal signal = ui_text_input(search_id.name, d->cfg->search_state,
                                     (FlTextInputConfig) {
                                         .placeholder = FL_S("Search..."),
                                         .min_width = min_width,
-                                        .widget = { .focusable = FlFocusable_Yes },
+                                        .widget = { .id_index = search_id.id, .focusable = FlFocusable_Yes },
                                     });
     search.focused = signal.focused;
     search.query = ui_text_input_get_text(d->cfg->search_state);
@@ -310,7 +314,8 @@ static bool dropdown_draw_cancel(const Dropdown* d) {
     FlString cancel_label = d->cfg->cancel_label.length > 0 ? d->cfg->cancel_label : FL_S("Cancel");
 
     FlSignal cancel_signal = ui_button_impl(cancel_label, (FlWidgetConfig) {
-                                                              .id_override = d->cancel_id_str,
+                                                              .id_override = d->cancel_id.name,
+                                                              .id_index = d->cancel_id.id,
                                                               .focusable = FlFocusable_Yes,
                                                               .variant = FlWidgetVariant_Ghost,
                                                           });
@@ -321,8 +326,7 @@ static bool dropdown_draw_cancel(const Dropdown* d) {
 static DropdownOutcome dropdown_draw_popup_body(const Dropdown* d, FlColor popup_bg, bool opened_this_frame) {
     float min_width = d->cfg->min_width > 0.0f ? d->cfg->min_width : 200.0f;
 
-    FlString panel_id_str = fl_format_frame_string("%S_dropdown_panel", d->button_id.name);
-    FlLayoutId panel_id = (FlLayoutId) { .name = panel_id_str, .id = 0 };
+    FlLayoutId panel_id = dropdown_child_id(d->button_id, "_dropdown_panel");
 
     DropdownOutcome outcome = { 0 };
     ui_layout_area_id(panel_id, .sizing = { sizing_fit(min_width, 9999), sizing_fit() },
@@ -406,14 +410,13 @@ void ui_dropdown_impl(FlString label, bool* is_open, const FlString* options, in
     dropdown_clamp_selection(selected_index, option_count);
 
     // The button id must match the popup anchor.
-    FlLayoutId button_id = resolve_widget_id(label, cfg.widget.id_override);
-    FlString list_id_str = fl_format_frame_string("%S_dropdown_list", button_id.name);
-    FlString cancel_id_str = fl_format_frame_string("%S_cancel", button_id.name);
+    FlLayoutId button_id = resolve_widget_id(label, cfg.widget.id_override, cfg.widget.id_index);
+    FlLayoutId cancel_id = dropdown_child_id(button_id, "_cancel");
     const Dropdown d = {
         .button_id = button_id,
-        .list_id = (FlLayoutId) { .name = list_id_str, .id = 0 },
-        .cancel_id_str = cancel_id_str,
-        .cancel_clay_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = cancel_id_str, .id = 0 }),
+        .list_id = dropdown_list_id(button_id),
+        .cancel_id = cancel_id,
+        .cancel_clay_id = ui_layout_id_to_clay_id(cancel_id),
         .options = options,
         .option_count = option_count,
         .cfg = &cfg,

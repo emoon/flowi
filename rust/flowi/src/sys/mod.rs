@@ -488,6 +488,9 @@ extern "C" {
 
     /// True when a native UI context is current and inside an open frame.
     pub(crate) fn fl_frame_is_open() -> bool;
+
+    /// Non-zero monotonic epoch of the open native UI frame on the calling thread, or 0 when closed.
+    pub(crate) fn fl_frame_epoch() -> u64;
 }
 
 #[cfg(test)]

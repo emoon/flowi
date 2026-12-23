@@ -12,6 +12,7 @@
 //! `Menu::region_begin` and the free element-state, nav and focus functions) do the same. Each runs
 //! the caller's own conversions first, then takes the guard, then converts into the C types.
 
+use std::marker::PhantomData;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread::{self, ThreadId};
 
@@ -263,5 +264,140 @@ impl Popup {
         // `fl_popup_close_scope` only hashes `raw_id.name` synchronously without retaining the
         // pointer.
         unsafe { sys::fl_popup_close_scope(raw_id) }
+    }
+}
+
+/// RAII scope guard returned by [`Modal::begin`]. The modal content scope closes when this guard
+/// drops (running `fl_modal_end` if the guard is armed and still in the opening frame); bind it
+/// (`let _guard = Modal::begin(...)`) so it lives for the duration of the modal content. Close it
+/// explicitly instead by passing it to [`Modal::end`].
+#[must_use = "the scope closes when this guard drops; bind it for the duration of the scoped content"]
+pub struct ModalScope {
+    frame_epoch: u64,
+    _not_send: PhantomData<*const ()>,
+}
+
+impl Drop for ModalScope {
+    fn drop(&mut self) {
+        if self.frame_epoch == 0 {
+            return;
+        }
+        // SAFETY: `fl_frame_epoch` reads calling-thread-local state only, so an expired token
+        // discards itself without racing or panicking against another thread's Application.
+        if unsafe { sys::fl_frame_epoch() } != self.frame_epoch {
+            return;
+        }
+        let _frame = frame_thread_guard("Modal::end");
+        // SAFETY: `fl_frame_epoch` reads calling-thread-local state only.
+        if unsafe { sys::fl_frame_epoch() } != self.frame_epoch {
+            return;
+        }
+        // SAFETY: `_frame` holds the frame lock and `fl_frame_epoch()` confirmed the same native
+        // UI frame that opened this scope is still open on this thread.
+        unsafe { sys::fl_modal_end() };
+    }
+}
+
+/// A modal scope that blocks input to everything outside it and takes focus.
+///
+/// While the dialog is visible, call [`Modal::begin_frame`] first in each frame, before any
+/// widgets are drawn. Then call [`Modal::begin`], draw the dialog content, and let the returned
+/// [`ModalScope`] drop (or pass it to [`Modal::end`]). When the dialog closes, call
+/// [`Modal::close`].
+///
+/// [`Popup::message_box`] is a ready-made confirm dialog. Use this API when you draw the dialog
+/// content yourself.
+pub struct Modal;
+
+fn modal_scope_is_empty(scope_id: &LayoutId) -> bool {
+    scope_id.name.is_empty() && scope_id.seed == 0
+}
+
+fn modal_scope_is_valid(scope_id: &LayoutId) -> bool {
+    !modal_scope_is_empty(scope_id)
+        && crate::element_id(&scope_id.name, scope_id.seed) != crate::ElementId::INVALID
+}
+
+impl Modal {
+    /// Blocks input to the widgets outside the modal.
+    ///
+    /// On the first frame it remembers the focused widget so [`Modal::close`] can give focus back.
+    /// An empty `scope_id` with a zero seed does nothing.
+    ///
+    /// # Panics
+    /// Panics unless an active UI frame is open on the calling thread.
+    #[inline]
+    pub fn begin_frame(scope_id: impl Into<LayoutId>) {
+        let scope_id = scope_id.into();
+        let _frame = open_frame_guard("Modal::begin_frame");
+        if modal_scope_is_empty(&scope_id) {
+            return;
+        }
+        let raw_id = sys::LayoutId {
+            name: sys::RawStr::borrow(&scope_id.name),
+            id: scope_id.seed,
+        };
+        // SAFETY: `_frame` verified an active native UI frame on this thread, and
+        // `fl_modal_begin_frame` hashes `raw_id.name` synchronously without retaining the pointer.
+        unsafe { sys::fl_modal_begin_frame(raw_id) }
+    }
+
+    /// Starts the modal content, so the widgets you draw next receive input.
+    ///
+    /// It also does what [`Modal::begin_frame`] does. Use the same `scope_id` for both. An empty
+    /// `scope_id` with a zero seed does nothing and returns an unarmed [`ModalScope`].
+    ///
+    /// # Panics
+    /// Panics unless an active UI frame is open on the calling thread.
+    #[inline]
+    pub fn begin(scope_id: impl Into<LayoutId>) -> ModalScope {
+        let scope_id = scope_id.into();
+        let _frame = open_frame_guard("Modal::begin");
+        if !modal_scope_is_valid(&scope_id) {
+            return ModalScope {
+                frame_epoch: 0,
+                _not_send: PhantomData,
+            };
+        }
+        let raw_id = sys::LayoutId {
+            name: sys::RawStr::borrow(&scope_id.name),
+            id: scope_id.seed,
+        };
+        // SAFETY: `_frame` verified an active native UI frame on this thread, and
+        // `fl_modal_begin` hashes `raw_id.name` synchronously without retaining the pointer.
+        unsafe { sys::fl_modal_begin(raw_id) };
+        // SAFETY: `fl_frame_epoch` reads calling-thread-local state only.
+        let frame_epoch = unsafe { sys::fl_frame_epoch() };
+        ModalScope {
+            frame_epoch,
+            _not_send: PhantomData,
+        }
+    }
+
+    /// Ends the modal content started with [`Modal::begin`].
+    ///
+    /// The modal stays open until [`Modal::close`].
+    #[inline]
+    pub fn end(scope: ModalScope) {
+        drop(scope);
+    }
+
+    /// Closes the modal and gives focus back to the widget that had it before the modal opened.
+    ///
+    /// Is a no-op when no [`Application`](crate::Application) UI context is live.
+    ///
+    /// # Panics
+    /// Panics when called off the thread that owns the live [`Application`](crate::Application).
+    #[inline]
+    pub fn close() {
+        let owner = frame_thread_guard("Modal::close");
+        // SAFETY: `fl_frame_is_open` reads calling-thread-local state only.
+        let has_ctx = owner.is_some_and(|o| o.has_ui_ctx) || unsafe { sys::fl_frame_is_open() };
+        if !has_ctx {
+            return;
+        }
+        // SAFETY: `has_ctx` proves a live UI context on this thread (either owned by the live
+        // `Application` locked by `owner` or a C-driven frame open on this thread).
+        unsafe { sys::fl_modal_close() };
     }
 }

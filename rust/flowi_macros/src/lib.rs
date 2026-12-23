@@ -2,8 +2,7 @@
 //! begin/configure/body/end container calls, hiding the config struct.
 //!
 //! These macros are the primary layout API; the raw Layout::start /
-//! Layout::configure / Layout::end trio covers what they do not take
-//! (Element-anchored floating, which needs a hashed parent_id).
+//! Layout::configure / Layout::end trio covers configs built dynamically at runtime.
 //!
 //! The container macros share one surface: [`layout`] (general, explicit direction),
 //! [`row`] / [`col`] (direction presets), [`placed`] (offset child), [`scroll`] (a scroll area) and
@@ -77,13 +76,11 @@ pub fn placed(input: TokenStream) -> TokenStream {
 ///
 /// Fields: width / height (sizing), offset (`[x, y]`), z_index, attach
 /// (a FloatingAttachTo), pointer_capture (a FloatingPointerCapture),
-/// and element_attach / parent_attach (each a FloatingAttachPoint). When
-/// attach is omitted it defaults to FloatingAttachTo::Root (absolute
-/// positioning). pointer_capture defaults to Capture and both attach points
-/// to LeftTop.
-///
-/// parent_id (for attach: FloatingAttachTo::Element) is not a field; use the raw
-/// Floating::start / Floating::configure / Layout::end calls to set it.
+/// element_attach / parent_attach (each a FloatingAttachPoint), parent_id
+/// (an ElementId, used when attach is FloatingAttachTo::Element), and clip_to
+/// (a FloatingClipTo). When attach is omitted it defaults to
+/// FloatingAttachTo::Root (absolute positioning). pointer_capture defaults to
+/// Capture, both attach points to LeftTop, and parent_id to ElementId::INVALID.
 #[proc_macro]
 pub fn floating(input: TokenStream) -> TokenStream {
     expand(input, |c: Container| c.expand_floating())

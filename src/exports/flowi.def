@@ -113,6 +113,7 @@ EXPORTS
     fl_font_style_set
     fl_format_frame_string
     fl_frame_delta_time
+    fl_frame_epoch
     fl_frame_is_open
     fl_frame_screen_size
     fl_frame_set_alpha

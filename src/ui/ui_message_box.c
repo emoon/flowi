@@ -9,8 +9,8 @@
 // Dim full-screen scrim, semi-transparent so the background stays faintly visible behind the dialog.
 #define UI_MESSAGE_BOX_SCRIM_COLOR ((FlColor) { 0, 0, 0, 160 })
 
-// Fixed scope id for the modal focus/input-blocking machinery; the bytes spell 'msgb'.
-#define UI_MESSAGE_BOX_SCOPE_ID 0x6D736762u
+// Fixed scope id for the modal focus/input-blocking machinery.
+#define UI_MESSAGE_BOX_SCOPE_ID ((FlLayoutId) { .name = FL_S("##msgbox_scope"), .id = 0 })
 
 // Fixed internal element ids; the buttons carry these via id_override.
 #define UI_MESSAGE_BOX_BACKDROP_ID "##msgbox_backdrop"
@@ -33,9 +33,9 @@ static void message_box_button_row(const FlMessageBoxConfig* cfg, MessageBoxSign
     ui_layout_area(.sizing = { sizing_grow(), sizing_fit() }, .direction = LayoutDirection_LeftToRight,
                    .child_gap = FlSpacing_SM, .child_alignment = ui_align(Right, Center)) {
         if (message_box_has_cancel(cfg)) {
-            signals->cancel = ui_button_impl(cfg->cancel_label,
-                                             (FlWidgetConfig) { .id_override = FL_S(UI_MESSAGE_BOX_CANCEL_ID),
-                                                                .variant = FlWidgetVariant_Outline });
+            signals->cancel
+                = ui_button_impl(cfg->cancel_label, (FlWidgetConfig) { .id_override = FL_S(UI_MESSAGE_BOX_CANCEL_ID),
+                                                                       .variant = FlWidgetVariant_Outline });
         }
         signals->ok = ui_button_impl(confirm_label, (FlWidgetConfig) { .id_override = FL_S(UI_MESSAGE_BOX_OK_ID),
                                                                        .variant = FlWidgetVariant_Solid });
@@ -98,7 +98,7 @@ static FlDialogResult message_box_dismissal(const FlMessageBoxConfig* cfg, const
 // A closed dialog is a no-op; if the app cleared `*open` itself, close the modal scope still armed from the
 // previous frame.
 static void message_box_close_stale_scope(const FlUiCtx* ctx) {
-    if (ctx->popup_focus_scope_id == UI_MESSAGE_BOX_SCOPE_ID) {
+    if (ctx->popup_focus_scope_id == ui_layout_id_to_clay_id(UI_MESSAGE_BOX_SCOPE_ID)) {
         fl_modal_close();
     }
 }

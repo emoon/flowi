@@ -77,8 +77,8 @@ UTEST(localization, widget_identity_is_the_raw_sid) {
     ASSERT_TRUE_MSG(fl_inspector_hit_test_name(FL_S("SID_settings_title"), &hit),
                     "the element is still named by the raw SID after its text was translated");
 
-    const u32 sid_id = ui_layout_id_to_clay_id(resolve_widget_id(FL_S("SID_settings_title"), string_empty()));
-    const u32 translated_id = ui_layout_id_to_clay_id(resolve_widget_id(FL_S("Settings"), string_empty()));
+    const u32 sid_id = ui_layout_id_to_clay_id(resolve_widget_id(FL_S("SID_settings_title"), string_empty(), 0));
+    const u32 translated_id = ui_layout_id_to_clay_id(resolve_widget_id(FL_S("Settings"), string_empty(), 0));
     ASSERT_NE_MSG(sid_id, translated_id, "the id must not follow the display text");
     ASSERT_EQ_MSG(sid_id, hit.id, "the emitted element carries the raw SID's id, not the translation's");
 
@@ -497,9 +497,9 @@ static void localization_interactive_emit(FlUiCtx* ctx) {
 
     ui_update_begin(ctx);
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
-        ui_layout_area_id(resolve_widget_id(FL_S("SID_settings_title"), string_empty()),
+        ui_layout_area_id(resolve_widget_id(FL_S("SID_settings_title"), string_empty(), 0),
                           .sizing = { sizing_fixed(200), sizing_fixed(40) }, .color = ui_color(40, 200, 60, 255)) {
-            ui_item_behavior(resolve_widget_id(FL_S("SID_settings_title"), string_empty()),
+            ui_item_behavior(resolve_widget_id(FL_S("SID_settings_title"), string_empty(), 0),
                              FlItemFlags_clickable | FlItemFlags_focusable, (FlWidgetConfig) { 0 });
             ui_text(FL_S("SID_settings_title"));
         }
@@ -512,7 +512,7 @@ UTEST(localization, hover_and_focus_survive_a_language_switch) {
     FlUiCtx* ctx = localization_fixture(&mount, FL_S("manifest.json"));
     ASSERT_TRUE_MSG(ctx != nullptr, "localization fixture creation failed");
 
-    const u32 sid_id = ui_layout_id_to_clay_id(resolve_widget_id(FL_S("SID_settings_title"), string_empty()));
+    const u32 sid_id = ui_layout_id_to_clay_id(resolve_widget_id(FL_S("SID_settings_title"), string_empty(), 0));
     ctx->input_state.mouse.x = 100.0f;
     ctx->input_state.mouse.y = 20.0f;
 

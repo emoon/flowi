@@ -20,7 +20,7 @@ const FlItemFlags STANDARD_WIDGET_FLAGS = FlItemFlags_clickable | FlItemFlags_fo
 
 UiWidgetState ui_widget_begin(FlString label, FlWidgetConfig cfg, FlItemFlags flags) {
     UiWidgetState w = { 0 };
-    w.id = resolve_widget_id(label, cfg.id_override);
+    w.id = resolve_widget_id(label, cfg.id_override, cfg.id_index);
     w.signal = ui_item_behavior(w.id, flags, cfg);
     w.item = get_item_state(w.id);
 

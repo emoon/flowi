@@ -63,6 +63,7 @@ impl PanelHost {
     fn lower_widget<'a>(cfg: PluginWidgetConfig<'_>, scoped_id: &'a str) -> WidgetConfig<'a> {
         WidgetConfig {
             id_override: scoped_id,
+            id_index: 0,
             color: cfg.color,
             text_color: cfg.text_color,
             variant: Self::decode_variant(cfg.variant),

@@ -63,6 +63,11 @@ typedef enum FlFocusable {
 typedef struct FlWidgetConfig {
     // The id to use instead of the one the widget would otherwise get (empty uses the normal id).
     FlString id_override;
+    // A number mixed into the widget's id, to tell apart widgets that share a name or label (0 uses the name alone).
+    //
+    // Radio groups and tab bars derive item ids from their selection pointer and ignore this field. Scrollbars fall
+    // back to their value pointer when `id_override` is empty and `id_index` is 0.
+    int32_t id_index;
     // The widget's color. When set, it is used instead of the theme color.
     //
     // Not every widget reads it. A link and a tab bar, for example, take only `FlWidgetConfig.text_color`.

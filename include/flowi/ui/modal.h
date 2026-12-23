@@ -3,7 +3,7 @@
 #pragma once
 
 #include <flowi/fl_api.h>
-#include <stdint.h>
+#include <flowi/ui/layout.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -12,20 +12,21 @@ extern "C" {
 // A modal scope that blocks input to everything outside it and takes focus.
 //
 // While the dialog is visible, call `fl_modal_begin_frame` first in each frame, before any widgets are drawn. Then
-// call `fl_modal_begin`, draw the dialog content, and call `fl_modal_end`. When the dialog closes, call `fl_modal_close`.
+// call `fl_modal_begin`, draw the dialog content, and end the scope with `fl_modal_end` (in Rust the returned guard also
+// ends it on drop). When the dialog closes, call `fl_modal_close`.
 //
 // `fl_popup_message_box` is a ready-made confirm dialog. Use this API when you draw the dialog content yourself.
 // Blocks input to the widgets outside the modal.
 //
-// On the first frame it remembers the focused widget so `fl_modal_close` can give focus back. A `scope_id` of 0
-// does nothing.
-FL_API void fl_modal_begin_frame(uint32_t scope_id);
+// On the first frame it remembers the focused widget so `fl_modal_close` can give focus back. An empty
+// `scope_id` with a zero seed does nothing.
+FL_API void fl_modal_begin_frame(FlLayoutId scope_id);
 // Starts the modal content, so the widgets you draw next receive input.
 //
-// It also does what `fl_modal_begin_frame` does. Use the same `scope_id` for both. A `scope_id` of 0 does
-// nothing.
-FL_API void fl_modal_begin(uint32_t scope_id);
-// Ends the modal content.
+// It also does what `fl_modal_begin_frame` does. Use the same `scope_id` for both. An empty `scope_id` with
+// a zero seed does nothing. In Rust the call returns a guard that ends the scope when it drops.
+FL_API void fl_modal_begin(FlLayoutId scope_id);
+// Ends the modal content started with `fl_modal_begin`.
 //
 // The modal stays open until `fl_modal_close`.
 FL_API void fl_modal_end(void);

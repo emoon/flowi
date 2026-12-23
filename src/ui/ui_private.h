@@ -581,6 +581,7 @@ typedef struct FlUiCtx {
     // frame's storage. fl_frame_str asserts on it, so a host that drives the UI layer directly (no fl_app window
     // loop) satisfies the same precondition an fl_app frame callback does.
     bool frame_open;
+    u64 frame_epoch;
 
     // Modal tracking (separate from popup stack)
     u32 modal_scope_id; // Non-zero = modal dialog is active (prevents popup cleanup)

@@ -6,7 +6,7 @@
 // The active panel: one panel id per workspace, moved by a press inside a tile, and the keyboard-ring blur that
 // goes with every change of it (ui/dock/dock_workspace.{h,c}).
 
-#define DOCK_ACTIVE_MODAL_SCOPE 0xD0C4A1u
+#define DOCK_ACTIVE_MODAL_SCOPE FL_ID("dock_active_modal")
 
 // Two single-panel leaves side by side, each body holding one focusable widget. text_input swaps the right body's
 // button for a text input, the one widget family that claims the keyboard ring on its own click.

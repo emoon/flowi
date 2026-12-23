@@ -19,6 +19,11 @@
 pub struct WidgetConfig<'a> {
     /// The id to use instead of the one the widget would otherwise get (empty uses the normal id).
     pub id_override: &'a str,
+    /// A number mixed into the widget's id, to tell apart widgets that share a name or label (0 uses the name alone).
+    ///
+    /// Radio groups and tab bars derive item ids from their selection pointer and ignore this field. Scrollbars fall
+    /// back to their value pointer when `id_override` is empty and `id_index` is 0.
+    pub id_index: i32,
     /// The widget's color. When set, it is used instead of the theme color.
     ///
     /// Not every widget reads it. A link and a tab bar, for example, take only `WidgetConfig.text_color`.
@@ -56,6 +61,7 @@ impl Default for WidgetConfig<'_> {
         let zero: crate::sys::WidgetConfig = unsafe { core::mem::zeroed() };
         WidgetConfig {
             id_override: "",
+            id_index: zero.id_index,
             color: zero.color,
             text_color: zero.text_color,
             variant: zero.variant,
@@ -81,6 +87,7 @@ impl WidgetConfig<'_> {
         unsafe {
             crate::sys::WidgetConfig {
                 id_override: { let s = self.id_override; crate::sys::fl_frame_str(s.as_ptr() as *const core::ffi::c_char, s.len()) },
+                id_index: self.id_index,
                 color: self.color,
                 text_color: self.text_color,
                 variant: self.variant,

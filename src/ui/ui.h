@@ -344,8 +344,8 @@ void ui_background_set_blend(ImageHandle prev, ImageHandle current, u8 t);
 // fl_modal_begin_frame / fl_modal_begin / fl_modal_end / fl_modal_close are public fl_* symbols
 // defined in ui.c against the generated <flowi/ui/modal.h> prototypes.
 // Usage (call begin_frame at frame start, begin/end around the body, close to dismiss):
-//   if (dialog_is_visible) fl_modal_begin_frame(MY_DIALOG_SCOPE_ID);
-//   fl_modal_begin(MY_DIALOG_SCOPE_ID); /* render modal widgets */ fl_modal_end();
+//   if (dialog_is_visible) fl_modal_begin_frame(FL_ID("my_dialog"));
+//   fl_modal_begin(FL_ID("my_dialog")); /* render modal widgets */ fl_modal_end();
 //   fl_modal_close();
 
 // Check if any modal is currently active (blocking input).

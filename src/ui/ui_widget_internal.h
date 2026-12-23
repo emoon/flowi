@@ -45,8 +45,8 @@ typedef struct UiWidgetState {
     FlWidgetColors colors; // variant bg/text/border with hover/press/focus applied; zeroed by ui_widget_begin
 } UiWidgetState;
 
-// Resolve a widget's layout id from its config override or fallback label. (body in ui_item_behavior.c)
-FlLayoutId resolve_widget_id(FlString fallback, FlString id_override);
+// Resolve a widget's layout id from its config override/index or fallback label. (body in ui_item_behavior.c)
+FlLayoutId resolve_widget_id(FlString fallback, FlString id_override, i32 id_index);
 
 // Look up a widget's persisted per-item state by layout id; nullptr when no item state exists for the id.
 // (body in ui_item_behavior.c)

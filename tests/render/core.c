@@ -2,6 +2,8 @@
 
 #include "render/common.h"
 #include "ui/ui_popup.h"
+#include "ui/ui_text_input.h"
+#include "ui/ui_widget_internal.h"
 
 // The whole pipeline end to end, with no display, SDL or plugins.
 
@@ -241,8 +243,8 @@ UTEST(render, modal_begin_frame_keeps_armed_scope) {
     FlUiCtx* ctx = render_fixture_get();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
 
-    const u32 held_scope = 0x68656C64u;  // 'held'
-    const u32 modal_scope = 0x6D6F6461u; // 'moda'
+    const u32 held_scope = 0x68656C64u; // 'held'
+    const FlLayoutId modal_scope = FL_ID("render_modal_held");
     ctx->popup_focus_scope_id = held_scope;
     ctx->saved_focused_id = 0x1111u;
     ctx->focused_id = 0x2222u;
@@ -263,7 +265,8 @@ UTEST(render, modal_scope) {
     FlUiCtx* ctx = render_fixture_get(); // also makes the fixture context current (g_ui_ctx), which these fl_* read
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
 
-    const u32 scope_id = 0x6D6F6461u; // 'moda'
+    const FlLayoutId scope_id = FL_ID("render_modal_scope");
+    const u32 scope_hash = ui_layout_id_to_clay_id(scope_id);
     const u32 prior_focus = 0xABCD1234u;
 
     // A non-zero popup_focus_scope_id would make fl_modal_begin_frame skip the save.
@@ -281,7 +284,7 @@ UTEST(render, modal_scope) {
     ctx->focused_id = prior_focus;
     fl_modal_begin_frame(scope_id);
     ASSERT_EQ_MSG(ctx->saved_focused_id, prior_focus, "fl_modal_begin_frame must save the pre-modal focus on open");
-    ASSERT_EQ_MSG(ctx->popup_focus_scope_id, scope_id, "fl_modal_begin_frame must arm the modal focus scope");
+    ASSERT_EQ_MSG(ctx->popup_focus_scope_id, scope_hash, "fl_modal_begin_frame must arm the modal focus scope");
 
     fl_modal_begin(scope_id);
     ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }, .color = ui_color(40, 40, 48, 255)) {}
@@ -482,7 +485,7 @@ static void render_nested_popup_frame(FlUiCtx* ctx, FlLayoutId outer_id, FlLayou
     ui_update_end(ctx, 1.0f / 60.0f);
 }
 
-static void render_modal_only_frame(FlUiCtx* ctx, u32 modal_scope) {
+static void render_modal_only_frame(FlUiCtx* ctx, FlLayoutId modal_scope) {
     ui_update_begin(ctx);
     fl_modal_begin_frame(modal_scope);
     fl_modal_begin(modal_scope);
@@ -532,14 +535,15 @@ UTEST(render, unemitted_non_modal_popup_and_menu_scopes_auto_release) {
     ASSERT_FALSE_MSG(ui_menu_is_open_impl(menu_id), "omitting the context menu also closes shared menu state");
 
     // Modal opening over an omitted popup releases the stale popup scope and arms the modal on the next frame.
-    const u32 modal_scope = 0x4D4F4431u;
+    const FlLayoutId modal_scope = FL_ID("auto_release_modal");
+    const u32 modal_scope_hash = ui_layout_id_to_clay_id(modal_scope);
     render_popup_frame(ctx, popup_a, true);
     ASSERT_EQ_MSG(ctx->popup_focus_scope_id, scope_a, "popup A owns focus before modal opens");
     render_modal_only_frame(ctx, modal_scope);
     ASSERT_EQ_MSG(ctx->popup_focus_scope_id, 0u,
                   "unemitted non-modal popup releases at frame end even when a modal is active");
     render_modal_only_frame(ctx, modal_scope);
-    ASSERT_EQ_MSG(ctx->popup_focus_scope_id, modal_scope, "modal arms focus once the stale popup scope released");
+    ASSERT_EQ_MSG(ctx->popup_focus_scope_id, modal_scope_hash, "modal arms focus once the stale popup scope released");
     fl_modal_close();
 
     // Modal opening over an omitted context menu releases both the focus scope and shared menu state.
@@ -551,12 +555,85 @@ UTEST(render, unemitted_non_modal_popup_and_menu_scopes_auto_release) {
                   "unemitted context menu releases at frame end even when a modal is active");
     ASSERT_FALSE_MSG(ui_menu_is_open_impl(menu_id), "omitted context menu closes shared menu state under a modal");
     render_modal_only_frame(ctx, modal_scope);
-    ASSERT_EQ_MSG(ctx->popup_focus_scope_id, modal_scope, "modal arms focus after stale context menu closes");
+    ASSERT_EQ_MSG(ctx->popup_focus_scope_id, modal_scope_hash, "modal arms focus after stale context menu closes");
 
     // A modal that owns focus stays armed across frames without emitting a popup.
     ui_update_begin(ctx);
     ui_update_end(ctx, 1.0f / 60.0f);
-    ASSERT_EQ_MSG(ctx->popup_focus_scope_id, modal_scope, "modal scope is exempt from popup auto-release");
+    ASSERT_EQ_MSG(ctx->popup_focus_scope_id, modal_scope_hash, "modal scope is exempt from popup auto-release");
     fl_modal_close();
     ASSERT_EQ_MSG(ctx->popup_focus_scope_id, 0u, "fl_modal_close releases the modal focus scope");
+}
+
+UTEST(render, modal_empty_layout_id_is_noop) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+
+    ctx->popup_focus_scope_id = 0;
+    ctx->current_popup_scope_id = 0;
+    ctx->modal_scope_id = 0;
+
+    const FlLayoutId empty = { 0 };
+    fl_modal_begin_frame(empty);
+    fl_modal_begin(empty);
+    ASSERT_TRUE_MSG(ctx->modal_scope_id == 0u && ctx->popup_focus_scope_id == 0u && ctx->current_popup_scope_id == 0u,
+                    "empty FlLayoutId must not arm any modal scope");
+}
+
+static void assert_id_pair_laid_out(int* utest_result, FlLayoutId a, FlLayoutId b, const char* kind) {
+    const u32 ha = ui_layout_id_to_clay_id(a);
+    const u32 hb = ui_layout_id_to_clay_id(b);
+    ASSERT_NE_MSG(ha, hb, kind);
+    Clay_ElementData da = Clay_GetElementData((Clay_ElementId) { .id = ha });
+    Clay_ElementData db = Clay_GetElementData((Clay_ElementId) { .id = hb });
+    ASSERT_TRUE_MSG(da.found && db.found, kind);
+}
+
+UTEST(render, widget_config_id_index_disambiguates_colliding_labels) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+
+    ctx->layout_width = 400.0f;
+    ctx->layout_height = 400.0f;
+    Clay_SetLayoutDimensions((Clay_Dimensions) { .width = 400.0f, .height = 400.0f });
+
+    const FlLayoutId resolved = resolve_widget_id(FL_S("Apply"), string_empty(), 7);
+    ASSERT_TRUE_MSG(resolved.id == 7 && resolved.name.length == 5, "resolve_widget_id preserves name and id_index");
+
+    bool checked_a = false;
+    bool checked_b = false;
+    FlTextInputState ti_a = { 0 };
+    FlTextInputState ti_b = { 0 };
+    float sb_a = 0.0f;
+    float sb_b = 0.0f;
+    bool dd_open_a = false;
+    bool dd_open_b = false;
+    int dd_sel_a = 0;
+    int dd_sel_b = 0;
+    FlString opts[2] = { FL_S("One"), FL_S("Two") };
+
+    ui_update_begin(ctx);
+    ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }, .direction = LayoutDirection_TopToBottom) {
+        ui_button_impl(FL_S("Apply"), (FlWidgetConfig) { .id_index = 1 });
+        ui_button_impl(FL_S("Apply"), (FlWidgetConfig) { .id_index = 2 });
+        ui_checkbox_impl(FL_S("Flag"), &checked_a, (FlCheckboxConfig) { .widget = { .id_index = 1 } });
+        ui_checkbox_impl(FL_S("Flag"), &checked_b, (FlCheckboxConfig) { .widget = { .id_index = 2 } });
+        ui_text_input(FL_S("Name"), &ti_a, (FlTextInputConfig) { .widget = { .id_index = 1 } });
+        ui_text_input(FL_S("Name"), &ti_b, (FlTextInputConfig) { .widget = { .id_index = 2 } });
+        ui_scrollbar_impl(
+            &sb_a, (FlScrollbarConfig) { .max = 100.0f, .widget = { .id_override = FL_S("sb"), .id_index = 1 } });
+        ui_scrollbar_impl(
+            &sb_b, (FlScrollbarConfig) { .max = 100.0f, .widget = { .id_override = FL_S("sb"), .id_index = 2 } });
+        ui_dropdown_impl(FL_S("Mode"), &dd_open_a, opts, 2, &dd_sel_a,
+                         (FlDropdownConfig) { .widget = { .id_index = 1 } });
+        ui_dropdown_impl(FL_S("Mode"), &dd_open_b, opts, 2, &dd_sel_b,
+                         (FlDropdownConfig) { .widget = { .id_index = 2 } });
+    }
+    ui_update_end(ctx, 1.0f / 60.0f);
+
+    assert_id_pair_laid_out(utest_result, FL_ID_INT("Apply", 1), FL_ID_INT("Apply", 2), "buttons");
+    assert_id_pair_laid_out(utest_result, FL_ID_INT("Flag", 1), FL_ID_INT("Flag", 2), "checkboxes");
+    assert_id_pair_laid_out(utest_result, FL_ID_INT("Name", 1), FL_ID_INT("Name", 2), "text inputs");
+    assert_id_pair_laid_out(utest_result, FL_ID_INT("sb", 1), FL_ID_INT("sb", 2), "scrollbars");
+    assert_id_pair_laid_out(utest_result, FL_ID_INT("Mode", 1), FL_ID_INT("Mode", 2), "dropdowns");
 }

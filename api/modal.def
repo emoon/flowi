@@ -1,25 +1,26 @@
 /// A modal scope that blocks input to everything outside it and takes focus.
 ///
 /// While the dialog is visible, call `Modal::begin_frame` first in each frame, before any widgets are drawn. Then
-/// call `Modal::begin`, draw the dialog content, and call `Modal::end`. When the dialog closes, call `Modal::close`.
+/// call `Modal::begin`, draw the dialog content, and end the scope with `Modal::end` (in Rust the returned guard also
+/// ends it on drop). When the dialog closes, call `Modal::close`.
 ///
 /// `Popup::message_box` is a ready-made confirm dialog. Use this API when you draw the dialog content yourself.
 #[frame_context]
 api Modal {
     /// Blocks input to the widgets outside the modal.
     ///
-    /// On the first frame it remembers the focused widget so `Modal::close` can give focus back. A `scope_id` of 0
-    /// does nothing.
-    begin_frame(scope_id: u32)
+    /// On the first frame it remembers the focused widget so `Modal::close` can give focus back. An empty
+    /// `scope_id` with a zero seed does nothing.
+    [manual] begin_frame(scope_id: LayoutId)
     /// Starts the modal content, so the widgets you draw next receive input.
     ///
-    /// It also does what `Modal::begin_frame` does. Use the same `scope_id` for both. A `scope_id` of 0 does
-    /// nothing.
-    begin(scope_id: u32)
-    /// Ends the modal content.
+    /// It also does what `Modal::begin_frame` does. Use the same `scope_id` for both. An empty `scope_id` with
+    /// a zero seed does nothing. In Rust the call returns a guard that ends the scope when it drops.
+    [manual] [scope_begin] begin(scope_id: LayoutId)
+    /// Ends the modal content started with `Modal::begin`.
     ///
     /// The modal stays open until `Modal::close`.
-    end()
+    [manual] [scope_end] end()
     /// Closes the modal and gives focus back to the widget that had it before the modal opened.
-    close()
+    [manual] close()
 }

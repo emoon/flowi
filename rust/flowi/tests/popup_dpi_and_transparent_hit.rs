@@ -7,11 +7,11 @@
 use std::sync::Mutex;
 
 use flowi::{
-    element_state, fixed, Application, Color, EmbeddedSettings, Floating, FloatingAttachPoint,
-    FloatingAttachTo, FloatingClipTo, FloatingConfig, FloatingPointerCapture, InputEvent, Item,
-    ItemFlags, Layout, LayoutClip, LayoutConfig, LayoutDirection, LayoutId, LayoutSizing, Menu,
-    MenuConfig, MouseButton, MouseButtonData, MouseEventKind, MouseMoveData, Popup, PopupAnchor,
-    PopupConfig, SafeMouseEvent, UiInput, Vec2,
+    element_state, fixed, Application, Color, ElementId, EmbeddedSettings, Floating,
+    FloatingAttachPoint, FloatingAttachTo, FloatingClipTo, FloatingConfig, FloatingPointerCapture,
+    InputEvent, Item, ItemFlags, Layout, LayoutClip, LayoutConfig, LayoutDirection, LayoutId,
+    LayoutSizing, Menu, MenuConfig, MouseButton, MouseButtonData, MouseEventKind, MouseMoveData,
+    Popup, PopupAnchor, PopupConfig, SafeMouseEvent, UiInput, Vec2,
 };
 
 static APP_LOCK: Mutex<()> = Mutex::new(());
@@ -498,7 +498,7 @@ fn draw_floating_clip_scene() -> (flowi::Signal, flowi::Signal) {
         offset: Vec2::ZERO,
         element_attach: FloatingAttachPoint::LeftTop,
         parent_attach: FloatingAttachPoint::LeftTop,
-        parent_id: 0,
+        parent_id: ElementId::INVALID,
         sizing: LayoutSizing::new(fixed!(100.0), fixed!(100.0)),
         clip_to: FloatingClipTo::AttachedParent,
     });

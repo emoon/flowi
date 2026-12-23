@@ -57,7 +57,7 @@ int32_t localization_emit(FlUiCtx* ctx, FlString id_source, FlString label, Snap
     ui_update_begin(ctx);
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
         // The background colour makes the area emit a render command, which the inspector reads.
-        ui_layout_area_id(resolve_widget_id(id_source, string_empty()),
+        ui_layout_area_id(resolve_widget_id(id_source, string_empty(), 0),
                           .sizing = { sizing_fixed(200), sizing_fixed(40) }, .color = ui_color(40, 200, 60, 255)) {
             ui_text(label);
         }

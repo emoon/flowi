@@ -4,6 +4,7 @@
 
 #include <stdint.h>
 #include <flowi/core/math_data.h>
+#include <flowi/ui/element_id.h>
 #include <flowi/ui/layout.h>
 
 #ifdef __cplusplus
@@ -71,7 +72,7 @@ typedef struct FlFloatingConfig {
     FlFloatingAttachPoint parent_attach;
     // The id of the element to attach to, as `fl_input_hashed_id` returns it. It is used when `attach_to` is
     // `FlFloatingAttachTo_Element`.
-    uint32_t parent_id;
+    FlElementId parent_id;
     // The size of the element (fits the content by default).
     FlLayoutSizing sizing;
     // Whether the element is clipped to the clip rectangle of the element it is attached to

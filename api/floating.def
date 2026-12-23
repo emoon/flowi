@@ -60,7 +60,7 @@ struct FloatingConfig {
     parent_attach: FloatingAttachPoint,
     /// The id of the element to attach to, as `Input::hashed_id` returns it. It is used when `attach_to` is
     /// `FloatingAttachTo::Element`.
-    parent_id: u32,
+    parent_id: ElementId,
     /// The size of the element (fits the content by default).
     sizing: LayoutSizing,
     /// Whether the element is clipped to the clip rectangle of the element it is attached to

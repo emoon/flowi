@@ -3,6 +3,7 @@
 /// Shared settings for a widget.
 #[attributes(Copy)]
 struct PluginWidgetConfig from WidgetConfig {
+    omit id_index
     omit theme_override
     /// The look of the widget's background and border (`WidgetVariant` discriminant; unknown values use Solid).
     variant: u32
