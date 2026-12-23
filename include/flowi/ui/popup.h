@@ -22,6 +22,16 @@ typedef enum FlPopupAnchor {
     FlPopupAnchor_Point = 1,
 } FlPopupAnchor;
 
+// How a tooltip is positioned.
+typedef enum FlTooltipAnchor {
+    // Below the element given to `fl_popup_tooltip` as `anchor_id`, after the pointer dwells on it.
+    FlTooltipAnchor_Element = 0,
+    // Immediately at `FlTooltipConfig.point`, flipped and clamped inside the viewport.
+    FlTooltipAnchor_Point = 1,
+    // Immediately at the current cursor position, flipped and clamped inside the viewport.
+    FlTooltipAnchor_Cursor = 2,
+} FlTooltipAnchor;
+
 // How a dialog was dismissed.
 //
 // This is returned by `fl_popup_message_box`. It holds a value for one frame only, on the frame the dialog closes.
@@ -59,12 +69,22 @@ typedef struct FlPopupConfig {
 //
 // Pass it to `fl_popup_tooltip`. Each field falls back to its default when left at 0.
 typedef struct FlTooltipConfig {
-    // The time in seconds the pointer must rest on the anchor before the tooltip shows (0 uses 0.5).
+    // The time in seconds the pointer must rest before the tooltip shows.
+    //
+    // For `FlTooltipAnchor_Element`, 0 uses 0.5 seconds. For `FlTooltipAnchor_Point` and `FlTooltipAnchor_Cursor`,
+    // 0 shows immediately.
     float delay;
-    // The offset from the anchor's bottom-left corner, in logical pixels (0, 0 uses 0, 4).
+    // The offset from the anchor in logical pixels.
+    //
+    // For `FlTooltipAnchor_Element`, (0, 0) uses (0, 4). For `FlTooltipAnchor_Point` and `FlTooltipAnchor_Cursor`,
+    // (0, 0) uses (12, 16).
     FlVec2 offset;
     // The render order. Higher draws on top (0 uses 1000, above popups).
     int16_t z_index;
+    // How the tooltip is anchored (`FlTooltipAnchor_Element` by default).
+    FlTooltipAnchor anchor;
+    // The screen position to anchor to, in logical pixels. Used when `anchor` is `FlTooltipAnchor_Point`.
+    FlVec2 point;
 } FlTooltipConfig;
 
 // The settings for a message box.
@@ -102,10 +122,12 @@ FL_API FlElementId fl_popup_active_scope_id(void);
 //
 // Modal scopes are left to their owner and ignored by this call.
 FL_API void fl_popup_close_scope(FlLayoutId anchor_id);
-// Shows `text` in a tooltip when the pointer rests on the anchor.
+// Shows `text` in a tooltip.
 //
-// Call it after you have drawn the element with `anchor_id`. See `FlTooltipConfig.delay` for the time before it
-// shows.
+// With `FlTooltipAnchor_Element` (the default), call it after drawing the element with `anchor_id`; the tooltip
+// shows below that element after the pointer rests on it for `FlTooltipConfig.delay`. With `FlTooltipAnchor_Point`
+// or `FlTooltipAnchor_Cursor`, the tooltip renders immediately (or after `FlTooltipConfig.delay` if non-zero) with
+// `anchor_id` as its own layout id, measuring multi-line text and flipping or clamping inside the viewport.
 FL_API void fl_popup_tooltip(FlLayoutId anchor_id, FlString text, FlTooltipConfig config);
 // Shows a modal message box and returns how the user dismissed it.
 //

@@ -1,5 +1,6 @@
 #include "ui.h"
 #include "animation.h"
+#include "app/app.h"
 #include <core/arena.h>
 #include <platform/input_types.h>
 #include <core/core.h>
@@ -71,6 +72,7 @@
 
 // The process-global UI context: non-null between ui_create and ui_destroy. Nothing else checks it.
 FlUiCtx* g_ui_ctx;
+static thread_local FlUiCtx* s_thread_open_ctx = nullptr;
 
 static bool is_ascii_quick(const char* data, i32 len) {
     for (i32 i = 0; i < len; i++) {
@@ -274,6 +276,7 @@ FlUiCtx* ui_create(FlArena* arena, UiShared* shared) {
     // g_ui_ctx and Clay's current context always name the same window; ui_make_current / ui_destroy swap and
     // clear them as a pair.
     g_ui_ctx = ctx;
+    s_thread_open_ctx = nullptr;
 
     ctx->list_uniform_ctx = list_uniform_create(arena);
 
@@ -316,6 +319,9 @@ static void unbind_context(FlUiCtx* ctx) {
     if (g_ui_ctx == ctx) {
         g_ui_ctx = nullptr;
     }
+    if (s_thread_open_ctx == ctx) {
+        s_thread_open_ctx = nullptr;
+    }
 }
 
 void ui_destroy(FlUiCtx* ctx) {
@@ -340,6 +346,7 @@ void ui_destroy(FlUiCtx* ctx) {
 // context so layout/input/render-command emission all target this window's tree. Called before a window emits.
 void ui_make_current(FlUiCtx* ctx) {
     g_ui_ctx = ctx;
+    s_thread_open_ctx = ctx->frame_open ? ctx : nullptr;
     Clay_SetCurrentContext(ctx->clay_ctx);
 }
 
@@ -546,6 +553,7 @@ void ui_update_begin(FlUiCtx* self) {
 
     // The frame arenas now hold this frame's storage, so fl_frame_str is legal from here until ui_update_end.
     self->frame_open = true;
+    s_thread_open_ctx = self;
 
     painter_begin_frame(self->painter, (PainterFrame) { .font_cache = self->shared->font_cache,
                                                         .ui_scale = self->ui_scale,
@@ -1107,6 +1115,13 @@ void ui_update_end(FlUiCtx* self, float dt) {
 
     // Frame strings are not legal to mint once the frame closes.
     self->frame_open = false;
+    if (s_thread_open_ctx == self) {
+        s_thread_open_ctx = nullptr;
+    }
+}
+
+bool fl_frame_is_open(void) {
+    return s_thread_open_ctx != nullptr;
 }
 
 void ui_text(FlString string) {

@@ -6,6 +6,8 @@
 extern "C" {
     /// Draws a button with a text label and returns its `Signal`.
     pub fn fl_button_impl(label: crate::sys::RawStr, config: crate::sys::WidgetConfig) -> crate::sys::Signal;
+    /// Draws a styled button with optional compact dimensions, toggle selection, disabled state, and accent dot.
+    pub fn fl_button_styled_impl(label: crate::sys::RawStr, config: crate::sys::ButtonConfig) -> crate::sys::Signal;
     /// Draws a button with an image to the left of the label and returns its `Signal`.
     ///
     /// The button has a fixed size of 400 by 100 logical pixels. It uses `WidgetVariant::Ghost` when

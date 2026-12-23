@@ -88,6 +88,39 @@ typedef struct FlWidgetConfig {
     const FlThemeOverride* theme_override;
 } FlWidgetConfig;
 
+// Settings for a styled button.
+//
+// Each numeric field falls back to its default when left at 0.
+typedef struct FlButtonConfig {
+    // The height of the button, in logical pixels (0 uses `widget.size`).
+    //
+    // Setting it also removes default vertical padding unless `padding_v` is set, so labels center cleanly
+    // inside compact buttons.
+    float height;
+    // The horizontal padding inside the button, in whole logical pixels (0 uses 16; fractional values truncate).
+    float padding_h;
+    // The vertical padding inside the button, in whole logical pixels (0 uses 8, or 0 when `height` is set; fractional values truncate).
+    float padding_v;
+    // The corner radius of the button, in logical pixels (0 uses 8).
+    float corner_radius;
+    // The border width of the button, in whole logical pixels (0 uses 2; fractional values truncate).
+    float border_width;
+    // Optional rest border color override (alpha 0 uses the variant's default border).
+    FlColor border_color;
+    // Optional leading indicator dot color drawn before the label (alpha 0 omits the dot).
+    FlColor accent_color;
+    // Whether the button grows to fill its parent's width instead of fitting its label.
+    bool fill_width;
+    // Whether the label aligns to the left instead of centered.
+    bool align_left;
+    // Whether the button is in its selected or toggled-on state.
+    bool selected;
+    // Whether the button is disabled (non-interactive, unfocusable, and dimmed).
+    bool disabled;
+    // The settings shared by every widget.
+    FlWidgetConfig widget;
+} FlButtonConfig;
+
 // Settings for a slider.
 typedef struct FlSliderConfig {
     // The `printf` format for the displayed value, such as "%.2f", "%.0f dB" or "%d%%".

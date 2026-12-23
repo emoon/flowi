@@ -15,6 +15,23 @@ const _: () = {
     assert!(core::mem::align_of::<PopupAnchor>() == 4, "PopupAnchor align drift");
 };
 
+/// How a tooltip is positioned.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum TooltipAnchor {
+    /// Below the element given to `fl_popup_tooltip` as `anchor_id`, after the pointer dwells on it.
+    Element = 0,
+    /// Immediately at `TooltipConfig.point`, flipped and clamped inside the viewport.
+    Point = 1,
+    /// Immediately at the current cursor position, flipped and clamped inside the viewport.
+    Cursor = 2,
+}
+
+const _: () = {
+    assert!(core::mem::size_of::<TooltipAnchor>() == 4, "TooltipAnchor size drift");
+    assert!(core::mem::align_of::<TooltipAnchor>() == 4, "TooltipAnchor align drift");
+};
+
 /// How a dialog was dismissed.
 ///
 /// This is returned by `fl_popup_message_box`. It holds a value for one frame only, on the frame the dialog closes.
@@ -74,20 +91,32 @@ const _: () = {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct TooltipConfig {
-    /// The time in seconds the pointer must rest on the anchor before the tooltip shows (0 uses 0.5).
+    /// The time in seconds the pointer must rest before the tooltip shows.
+    ///
+    /// For `TooltipAnchor::Element`, 0 uses 0.5 seconds. For `TooltipAnchor::Point` and `TooltipAnchor::Cursor`,
+    /// 0 shows immediately.
     pub delay: f32,
-    /// The offset from the anchor's bottom-left corner, in logical pixels (0, 0 uses 0, 4).
+    /// The offset from the anchor in logical pixels.
+    ///
+    /// For `TooltipAnchor::Element`, (0, 0) uses (0, 4). For `TooltipAnchor::Point` and `TooltipAnchor::Cursor`,
+    /// (0, 0) uses (12, 16).
     pub offset: crate::sys::Vec2,
     /// The render order. Higher draws on top (0 uses 1000, above popups).
     pub z_index: i16,
+    /// How the tooltip is anchored (`TooltipAnchor::Element` by default).
+    pub anchor: crate::sys::TooltipAnchor,
+    /// The screen position to anchor to, in logical pixels. Used when `anchor` is `TooltipAnchor::Point`.
+    pub point: crate::sys::Vec2,
 }
 
 const _: () = {
-    assert!(core::mem::size_of::<TooltipConfig>() == 16, "TooltipConfig size drift");
+    assert!(core::mem::size_of::<TooltipConfig>() == 28, "TooltipConfig size drift");
     assert!(core::mem::align_of::<TooltipConfig>() == 4, "TooltipConfig align drift");
     assert!(core::mem::offset_of!(TooltipConfig, delay) == 0, "TooltipConfig.delay offset drift");
     assert!(core::mem::offset_of!(TooltipConfig, offset) == 4, "TooltipConfig.offset offset drift");
     assert!(core::mem::offset_of!(TooltipConfig, z_index) == 12, "TooltipConfig.z_index offset drift");
+    assert!(core::mem::offset_of!(TooltipConfig, anchor) == 16, "TooltipConfig.anchor offset drift");
+    assert!(core::mem::offset_of!(TooltipConfig, point) == 20, "TooltipConfig.point offset drift");
 };
 
 /// The settings for a message box.
@@ -137,10 +166,12 @@ extern "C" {
     ///
     /// Modal scopes are left to their owner and ignored by this call.
     pub fn fl_popup_close_scope(anchor_id: crate::sys::LayoutId);
-    /// Shows `text` in a tooltip when the pointer rests on the anchor.
+    /// Shows `text` in a tooltip.
     ///
-    /// Call it after you have drawn the element with `anchor_id`. See `TooltipConfig.delay` for the time before it
-    /// shows.
+    /// With `TooltipAnchor::Element` (the default), call it after drawing the element with `anchor_id`; the tooltip
+    /// shows below that element after the pointer rests on it for `TooltipConfig.delay`. With `TooltipAnchor::Point`
+    /// or `TooltipAnchor::Cursor`, the tooltip renders immediately (or after `TooltipConfig.delay` if non-zero) with
+    /// `anchor_id` as its own layout id, measuring multi-line text and flipping or clamping inside the viewport.
     pub fn fl_popup_tooltip(anchor_id: crate::sys::LayoutId, text: crate::sys::RawStr, config: crate::sys::TooltipConfig);
     /// Shows a modal message box and returns how the user dismissed it.
     ///

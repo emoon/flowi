@@ -28,17 +28,37 @@ struct PopupConfig {
     point: Vec2,
 }
 
+/// How a tooltip is positioned.
+enum TooltipAnchor {
+    /// Below the element given to `Popup::tooltip` as `anchor_id`, after the pointer dwells on it.
+    Element = 0,
+    /// Immediately at `TooltipConfig.point`, flipped and clamped inside the viewport.
+    Point = 1,
+    /// Immediately at the current cursor position, flipped and clamped inside the viewport.
+    Cursor = 2,
+}
+
 /// The settings for a tooltip.
 ///
 /// Pass it to `Popup::tooltip`. Each field falls back to its default when left at 0.
 #[attributes(Copy, Mirror)]
 struct TooltipConfig {
-    /// The time in seconds the pointer must rest on the anchor before the tooltip shows (0 uses 0.5).
+    /// The time in seconds the pointer must rest before the tooltip shows.
+    ///
+    /// For `TooltipAnchor::Element`, 0 uses 0.5 seconds. For `TooltipAnchor::Point` and `TooltipAnchor::Cursor`,
+    /// 0 shows immediately.
     delay: f32,
-    /// The offset from the anchor's bottom-left corner, in logical pixels (0, 0 uses 0, 4).
+    /// The offset from the anchor in logical pixels.
+    ///
+    /// For `TooltipAnchor::Element`, (0, 0) uses (0, 4). For `TooltipAnchor::Point` and `TooltipAnchor::Cursor`,
+    /// (0, 0) uses (12, 16).
     offset: Vec2,
     /// The render order. Higher draws on top (0 uses 1000, above popups).
     z_index: i16,
+    /// How the tooltip is anchored (`TooltipAnchor::Element` by default).
+    anchor: TooltipAnchor,
+    /// The screen position to anchor to, in logical pixels. Used when `anchor` is `TooltipAnchor::Point`.
+    point: Vec2,
 }
 
 /// How a dialog was dismissed.
@@ -91,10 +111,12 @@ api Popup {
     ///
     /// Modal scopes are left to their owner and ignored by this call.
     [manual] close_scope(anchor_id: LayoutId)
-    /// Shows `text` in a tooltip when the pointer rests on the anchor.
+    /// Shows `text` in a tooltip.
     ///
-    /// Call it after you have drawn the element with `anchor_id`. See `TooltipConfig.delay` for the time before it
-    /// shows.
+    /// With `TooltipAnchor::Element` (the default), call it after drawing the element with `anchor_id`; the tooltip
+    /// shows below that element after the pointer rests on it for `TooltipConfig.delay`. With `TooltipAnchor::Point`
+    /// or `TooltipAnchor::Cursor`, the tooltip renders immediately (or after `TooltipConfig.delay` if non-zero) with
+    /// `anchor_id` as its own layout id, measuring multi-line text and flipping or clamping inside the viewport.
     tooltip(anchor_id: LayoutId, text: String, config: TooltipConfig)
     /// Shows a modal message box and returns how the user dismissed it.
     ///

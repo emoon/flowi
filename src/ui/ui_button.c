@@ -1,6 +1,7 @@
 // Button family widgets: button, button-with-image, progress bar, link.
 
 #include "ui.h"
+#include "color_oklch.h"
 #include "font_cache.h"
 #include "ui_private.h"
 #include "ui_widget_internal.h"
@@ -9,13 +10,17 @@
 #include "ui_tokens.h"
 #include "layout.h"
 #include "image/image.h"
+#include <flowi/ui/button.h>
 #include <core/core.h>
 #include <core/math.h>
 #include <external/clay/clay.h>
+#include <math.h>
 
 // Button-with-image dimensions (large menu items).
 static const int UI_BUTTON_WITH_IMAGE_WIDTH = 400;
 static const int UI_BUTTON_WITH_IMAGE_HEIGHT = 100;
+static const float UI_BUTTON_ACCENT_SIZE = 7.0f;
+static const u16 UI_BUTTON_ACCENT_GAP = 5;
 
 static inline FlLayoutSizingAxis get_widget_height_sizing(FlWidgetSize size) {
     switch (size) {
@@ -28,6 +33,192 @@ static inline FlLayoutSizingAxis get_widget_height_sizing(FlWidgetSize size) {
         default:
             return sizing_fixed(FlWidgetHeight_MD);
     }
+}
+
+static float button_clamp_positive(float value, float fallback, float max_value) {
+    if (value > 0.0f && isfinite(value)) {
+        return min(value, max_value);
+    }
+    return fallback;
+}
+
+typedef struct ButtonBox {
+    FlLayoutSizing sizing;
+    FlLayoutChildAlignment alignment;
+    FlLayoutPadding padding;
+    float radius;
+    u16 border_width;
+} ButtonBox;
+
+static ButtonBox button_resolve_box(const FlButtonConfig* cfg, bool has_border) {
+    const float max_u16 = 65535.0f;
+    const float custom_height = button_clamp_positive(cfg->height, 0.0f, max_u16);
+    const FlLayoutSizingAxis width = cfg->fill_width ? sizing_grow() : sizing_fit();
+    const FlLayoutSizingAxis height
+        = custom_height > 0.0f ? sizing_fixed(custom_height) : get_widget_height_sizing(cfg->widget.size);
+    const u16 pad_h = (u16)button_clamp_positive(cfg->padding_h, (float)FlSpacing_MD, max_u16);
+    const float default_pad_v = custom_height > 0.0f ? 0.0f : (float)FlSpacing_SM;
+    const u16 pad_v = (u16)button_clamp_positive(cfg->padding_v, default_pad_v, max_u16);
+    const float radius = button_clamp_positive(cfg->corner_radius, (float)FlRadius_MD, max_u16);
+    const u16 border_w
+        = has_border ? (u16)button_clamp_positive(cfg->border_width, (float)FlBorderWidth_Medium, max_u16) : 0;
+    const FlLayoutChildAlignment align = cfg->align_left ? (FlLayoutChildAlignment)ui_align(Left, Center)
+                                                         : (FlLayoutChildAlignment)ui_align(Center, Center);
+    return (ButtonBox) {
+        .sizing = { width, height },
+        .alignment = align,
+        .padding = fl_padding_hv(pad_h, pad_v),
+        .radius = radius,
+        .border_width = border_w,
+    };
+}
+
+static const float UI_BUTTON_ANIM_EPS = 0.004f;
+
+typedef struct ButtonInteract {
+    float hot;
+    float active;
+} ButtonInteract;
+
+static ButtonInteract button_interact_t(const UiWidgetState* w) {
+    float hot = w->item ? w->item->state.hot_t : 0.0f;
+    float active = w->item ? w->item->state.active_t : 0.0f;
+    return (ButtonInteract) {
+        .hot = hot > UI_BUTTON_ANIM_EPS ? hot : 0.0f,
+        .active = active > UI_BUTTON_ANIM_EPS ? active : 0.0f,
+    };
+}
+
+static FlColor button_scale_alpha(FlColor c, float t) {
+    int scaled = (int)lroundf((float)c.a * t);
+    u8 a = (u8)min(max(scaled, 0), 255);
+    return ui_color_with_alpha(c, a);
+}
+
+static FlWidgetColors button_disabled_colors(const FlButtonConfig* cfg, const FlThemeColors* theme) {
+    FlWidgetColors out = { .text = theme->interactive.disabled };
+    if (cfg->widget.color.a > 0) {
+        out.bg = cfg->widget.color;
+    } else if (cfg->widget.variant == FlWidgetVariant_Outline) {
+        out.bg = theme->surface.base;
+    } else if (cfg->widget.variant != FlWidgetVariant_Ghost) {
+        out.bg = theme->surface.elevated;
+    }
+    if (cfg->border_color.a > 0) {
+        out.border = cfg->border_color;
+    } else if (cfg->widget.variant == FlWidgetVariant_Outline) {
+        out.border = theme->border.default_color;
+    }
+    return out;
+}
+
+static FlColor button_lerp_if(FlColor a, FlColor b, float t) {
+    return t > 0.0f ? color_lerp_oklab(a, b, t) : a;
+}
+
+static FlWidgetColors button_selected_colors(const FlButtonConfig* cfg, const UiWidgetState* w) {
+    const FlThemeColors* theme = &w->theme;
+    ButtonInteract t = button_interact_t(w);
+    FlColor hovered = t.hot > 0.0f ? color_lighten_perceptual(theme->surface.selected, UI_HOVER_LIGHTEN_AMOUNT * t.hot)
+                                   : theme->surface.selected;
+    FlColor bg = button_lerp_if(hovered, theme->interactive.press, t.active);
+    FlColor text = cfg->widget.text_color.a > 0 ? cfg->widget.text_color : theme->text.primary;
+    FlColor border = ui_apply_focus_border(theme->border.focus, w->item, theme);
+    return (FlWidgetColors) { .bg = bg, .text = text, .border = border };
+}
+
+static FlWidgetColors button_ghost_colors(const FlButtonConfig* cfg, const UiWidgetState* w) {
+    const FlThemeColors* theme = &w->theme;
+    ButtonInteract t = button_interact_t(w);
+    const float fill_t = max(t.hot, t.active);
+    FlColor bg = { 0 };
+    FlColor border = cfg->border_color;
+    if (fill_t > 0.0f) {
+        FlColor tint = color_lerp_oklab(theme->interactive.hover, theme->interactive.press, t.active);
+        bg = button_scale_alpha(tint, fill_t);
+        border = border.a > 0 ? color_lerp_oklab(border, theme->border.focus, fill_t)
+                              : button_scale_alpha(theme->border.focus, fill_t);
+    }
+    border = ui_apply_focus_border(border, w->item, theme);
+    FlColor text = cfg->widget.text_color.a > 0 ? cfg->widget.text_color : theme->text.secondary;
+    return (FlWidgetColors) { .bg = bg, .text = text, .border = border };
+}
+
+static FlColor button_resolve_bg(const FlButtonConfig* cfg, const UiWidgetState* w, ButtonInteract t) {
+    const FlThemeColors* theme = &w->theme;
+    FlColor base = cfg->widget.color.a > 0 ? cfg->widget.color : ui_get_variant_bg(cfg->widget.variant, theme);
+    const u32 slots = cfg->widget.theme_override ? cfg->widget.theme_override->slots : 0;
+    if ((slots & (FlThemeSlot_InteractiveHover | FlThemeSlot_InteractivePress)) == 0) {
+        return ui_apply_state_color(base, w->item);
+    }
+    FlColor out = base;
+    if (t.hot > 0.0f && (slots & FlThemeSlot_InteractiveHover)) {
+        out = color_lerp_oklab(out, theme->interactive.hover, t.hot);
+    }
+    if (t.active > 0.0f && (slots & FlThemeSlot_InteractivePress)) {
+        out = color_lerp_oklab(out, theme->interactive.press, t.active);
+    }
+    return out;
+}
+
+static FlWidgetColors button_enabled_colors(const FlButtonConfig* cfg, const UiWidgetState* w) {
+    if (cfg->selected) {
+        return button_selected_colors(cfg, w);
+    }
+    if (cfg->widget.variant == FlWidgetVariant_Ghost && cfg->widget.color.a == 0) {
+        return button_ghost_colors(cfg, w);
+    }
+    const FlThemeColors* theme = &w->theme;
+    ButtonInteract t = button_interact_t(w);
+    FlColor bg = button_resolve_bg(cfg, w, t);
+    FlColor text
+        = cfg->widget.text_color.a > 0 ? cfg->widget.text_color : ui_get_variant_text(cfg->widget.variant, theme);
+    FlColor border_base
+        = cfg->border_color.a > 0 ? cfg->border_color : ui_get_variant_border(cfg->widget.variant, theme);
+    if (cfg->border_color.a > 0) {
+        float interact_t = max(t.hot, t.active);
+        if (interact_t > 0.0f) {
+            border_base = color_lerp_oklab(border_base, theme->border.focus, interact_t);
+        }
+    }
+    FlColor border = ui_apply_focus_border(border_base, w->item, theme);
+    return (FlWidgetColors) { .bg = bg, .text = text, .border = border };
+}
+
+static void button_release_disabled_focus(const UiWidgetState* w) {
+    u32 clay_id = ui_layout_id_to_clay_id(w->id);
+    if (g_ui_ctx->focused_id == clay_id) {
+        g_ui_ctx->focused_id = 0;
+    }
+    if (w->item) {
+        w->item->state.focused = false;
+        w->item->state.focused_t = 0.0f;
+    }
+}
+
+FlSignal fl_button_styled_impl(FlString label, FlButtonConfig cfg) {
+    FlItemFlags flags = cfg.disabled ? (FlItemFlags)0 : STANDARD_WIDGET_FLAGS;
+    UiWidgetState w = ui_widget_begin(label, cfg.widget, flags);
+    if (cfg.disabled) {
+        button_release_disabled_focus(&w);
+    }
+    FlWidgetColors colors = cfg.disabled ? button_disabled_colors(&cfg, &w.theme) : button_enabled_colors(&cfg, &w);
+    ButtonBox box = button_resolve_box(&cfg, colors.border.a > 0);
+    FlColor accent = cfg.disabled ? w.theme.interactive.disabled : cfg.accent_color;
+
+    ui_layout_area_id(
+        w.id, .sizing = box.sizing, .direction = LayoutDirection_LeftToRight, .child_alignment = box.alignment,
+        .padding = box.padding, .child_gap = cfg.accent_color.a > 0 ? UI_BUTTON_ACCENT_GAP : 0,
+        .radius = corner_radius(box.radius), .color = colors.bg, .border = fl_border(colors.border, box.border_width)) {
+        if (cfg.accent_color.a > 0) {
+            ui_layout_area(.sizing = { sizing_fixed(UI_BUTTON_ACCENT_SIZE), sizing_fixed(UI_BUTTON_ACCENT_SIZE) },
+                           .radius = corner_radius(1.0f), .color = accent) {}
+        }
+        ui_text_styled_impl(label,
+                            (FlTextConfig) { .color = colors.text, .valign = FlTextVAlign_Center, .no_wrap = true });
+    }
+
+    return w.signal;
 }
 
 FlSignal ui_button_impl(FlString string, FlWidgetConfig cfg) {

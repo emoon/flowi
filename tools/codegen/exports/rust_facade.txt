@@ -28,3 +28,7 @@ fl_hash_sha256_update
 # VFS is public .def API; these two leaves are not.
 fl_vfs_init
 fl_vfs_mount_get_job_handle
+
+# app/app.h: behind `frame_thread::open_frame_guard` so Rust frame widgets validate a
+# live native context and open frame without requiring a Rust `Application`.
+fl_frame_is_open

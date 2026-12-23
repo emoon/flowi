@@ -119,6 +119,57 @@ const _: () = {
     assert!(core::mem::offset_of!(WidgetConfig, theme_override) == 48, "WidgetConfig.theme_override offset drift");
 };
 
+/// Settings for a styled button.
+///
+/// Each numeric field falls back to its default when left at 0.
+#[repr(C)]
+pub struct ButtonConfig {
+    /// The height of the button, in logical pixels (0 uses `widget.size`).
+    ///
+    /// Setting it also removes default vertical padding unless `padding_v` is set, so labels center cleanly
+    /// inside compact buttons.
+    pub height: f32,
+    /// The horizontal padding inside the button, in whole logical pixels (0 uses 16; fractional values truncate).
+    pub padding_h: f32,
+    /// The vertical padding inside the button, in whole logical pixels (0 uses 8, or 0 when `height` is set; fractional values truncate).
+    pub padding_v: f32,
+    /// The corner radius of the button, in logical pixels (0 uses 8).
+    pub corner_radius: f32,
+    /// The border width of the button, in whole logical pixels (0 uses 2; fractional values truncate).
+    pub border_width: f32,
+    /// Optional rest border color override (alpha 0 uses the variant's default border).
+    pub border_color: crate::sys::Color,
+    /// Optional leading indicator dot color drawn before the label (alpha 0 omits the dot).
+    pub accent_color: crate::sys::Color,
+    /// Whether the button grows to fill its parent's width instead of fitting its label.
+    pub fill_width: bool,
+    /// Whether the label aligns to the left instead of centered.
+    pub align_left: bool,
+    /// Whether the button is in its selected or toggled-on state.
+    pub selected: bool,
+    /// Whether the button is disabled (non-interactive, unfocusable, and dimmed).
+    pub disabled: bool,
+    /// The settings shared by every widget.
+    pub widget: crate::sys::WidgetConfig,
+}
+
+const _: () = {
+    assert!(core::mem::size_of::<ButtonConfig>() == 88, "ButtonConfig size drift");
+    assert!(core::mem::align_of::<ButtonConfig>() == 8, "ButtonConfig align drift");
+    assert!(core::mem::offset_of!(ButtonConfig, height) == 0, "ButtonConfig.height offset drift");
+    assert!(core::mem::offset_of!(ButtonConfig, padding_h) == 4, "ButtonConfig.padding_h offset drift");
+    assert!(core::mem::offset_of!(ButtonConfig, padding_v) == 8, "ButtonConfig.padding_v offset drift");
+    assert!(core::mem::offset_of!(ButtonConfig, corner_radius) == 12, "ButtonConfig.corner_radius offset drift");
+    assert!(core::mem::offset_of!(ButtonConfig, border_width) == 16, "ButtonConfig.border_width offset drift");
+    assert!(core::mem::offset_of!(ButtonConfig, border_color) == 20, "ButtonConfig.border_color offset drift");
+    assert!(core::mem::offset_of!(ButtonConfig, accent_color) == 24, "ButtonConfig.accent_color offset drift");
+    assert!(core::mem::offset_of!(ButtonConfig, fill_width) == 28, "ButtonConfig.fill_width offset drift");
+    assert!(core::mem::offset_of!(ButtonConfig, align_left) == 29, "ButtonConfig.align_left offset drift");
+    assert!(core::mem::offset_of!(ButtonConfig, selected) == 30, "ButtonConfig.selected offset drift");
+    assert!(core::mem::offset_of!(ButtonConfig, disabled) == 31, "ButtonConfig.disabled offset drift");
+    assert!(core::mem::offset_of!(ButtonConfig, widget) == 32, "ButtonConfig.widget offset drift");
+};
+
 /// Settings for a slider.
 #[repr(C)]
 pub struct SliderConfig {

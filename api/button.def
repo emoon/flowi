@@ -5,6 +5,8 @@
 api Button {
     /// Draws a button with a text label and returns its `Signal`.
     new_impl(label: String, config: WidgetConfig) -> Signal
+    /// Draws a styled button with optional compact dimensions, toggle selection, disabled state, and accent dot.
+    [manual] styled_impl(label: String, config: ButtonConfig) -> Signal
     /// Draws a button with an image to the left of the label and returns its `Signal`.
     ///
     /// The button has a fixed size of 400 by 100 logical pixels. It uses `WidgetVariant::Ghost` when

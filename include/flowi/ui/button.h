@@ -17,6 +17,8 @@ extern "C" {
 // Call these inside a frame callback. Read `FlSignal.clicked` on the returned `FlSignal` to react to a click.
 // Draws a button with a text label and returns its `FlSignal`.
 FL_API FlSignal fl_button_impl(FlString label, FlWidgetConfig config);
+// Draws a styled button with optional compact dimensions, toggle selection, disabled state, and accent dot.
+FL_API FlSignal fl_button_styled_impl(FlString label, FlButtonConfig config);
 // Draws a button with an image to the left of the label and returns its `FlSignal`.
 //
 // The button has a fixed size of 400 by 100 logical pixels. It uses `FlWidgetVariant_Ghost` when
@@ -25,6 +27,9 @@ FL_API FlSignal fl_button_image_impl(FlString label, FlImageHandle image, FlWidg
 
 // Designated-initializer convenience macro - routes directly to the fl_* body.
 #define fl_button(label, ...) fl_button_impl(label, (FlWidgetConfig) { __VA_ARGS__ })
+
+// Designated-initializer convenience macro - routes directly to the fl_* body.
+#define fl_button_styled(label, ...) fl_button_styled_impl(label, (FlButtonConfig) { __VA_ARGS__ })
 
 // Designated-initializer convenience macro - routes directly to the fl_* body.
 #define fl_button_image(label, image, ...) fl_button_image_impl(label, image, (FlWidgetConfig) { __VA_ARGS__ })

@@ -157,3 +157,6 @@ FlString fl_frame_str(const char* ptr, size_t len);
 // same contract and same assertions as fl_frame_str. The array counterpart for the widgets that take a counted
 // FlString array (dropdown options, tab labels, radio options). Returns nullptr for count == 0.
 FlString* fl_frame_str_array(uint32_t count);
+
+// Returns true when the calling thread owns the current UI context with an active frame open.
+bool fl_frame_is_open(void);

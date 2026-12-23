@@ -298,7 +298,9 @@ pub use toolkit::popup::{
     fl_popup_end, fl_popup_message_box, fl_popup_tooltip, fl_popup_was_closed,
 };
 /// The popup, dialog, tooltip and message-box config types.
-pub use toolkit::popup::{DialogResult, MessageBoxConfig, PopupAnchor, PopupConfig, TooltipConfig};
+pub use toolkit::popup::{
+    DialogResult, MessageBoxConfig, PopupAnchor, PopupConfig, TooltipAnchor, TooltipConfig,
+};
 /// `ScrollAreaConfig` and the `ScrollbarDisplayMode` its `scrollbar_mode` takes.
 pub use toolkit::scroll::ScrollAreaConfig;
 pub use toolkit::scrollbar_display::ScrollbarDisplayMode;
@@ -338,8 +340,8 @@ pub use toolkit::ui_selection::*;
 /// The widget config tree: the shared `WidgetConfig` every widget embeds, its enums and the
 /// per-widget config structs.
 pub use toolkit::widget_config::{
-    CheckboxConfig, DropdownConfig, Focusable, LinkConfig, ProgressConfig, RadioConfig,
-    ScrollbarConfig, ScrollbarOrientation, SliderConfig, SwitchConfig, TabBarConfig,
+    ButtonConfig, CheckboxConfig, DropdownConfig, Focusable, LinkConfig, ProgressConfig,
+    RadioConfig, ScrollbarConfig, ScrollbarOrientation, SliderConfig, SwitchConfig, TabBarConfig,
     TextInputConfig, WidgetConfig, WidgetSize, WidgetVariant,
 };
 
@@ -483,6 +485,9 @@ extern "C" {
     /// Render a 32-byte SHA256 digest as a 64-char hex string plus NUL
     /// (`out` must have room for 65 bytes).
     pub fn fl_hash_sha256_digest_hex(digest: *const u8, out: *mut c_char);
+
+    /// True when a native UI context is current and inside an open frame.
+    pub(crate) fn fl_frame_is_open() -> bool;
 }
 
 #[cfg(test)]

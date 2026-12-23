@@ -545,8 +545,8 @@ pub use crate::sys::{Focusable, WidgetSize, WidgetVariant};
 /// };
 /// ```
 pub use generated::widget_config::{
-    CheckboxConfig, DropdownConfig, LinkConfig, ProgressConfig, RadioConfig, ScrollbarConfig,
-    SwitchConfig, TabBarConfig, TextInputConfig,
+    ButtonConfig, CheckboxConfig, DropdownConfig, LinkConfig, ProgressConfig, RadioConfig,
+    ScrollbarConfig, SwitchConfig, TabBarConfig, TextInputConfig,
 };
 
 /// The orientation token [`ScrollbarConfig`] carries; it defaults to
@@ -711,6 +711,7 @@ mod public_surface_guard {
         crate::ThemeSlot = crate::sys::ThemeSlot,
         crate::ThemeSurface = crate::sys::ThemeSurface,
         crate::ThemeText = crate::sys::ThemeText,
+        crate::TooltipAnchor = crate::sys::TooltipAnchor,
         crate::TreeExpanded = crate::sys::TreeExpanded,
         crate::TreeRow = crate::sys::TreeRow,
         crate::TreeVirtualRow = crate::sys::TreeVirtualRow,
@@ -1673,7 +1674,13 @@ pub use crate::sys::PopupAnchor;
 /// fields you need and hand it to [`Popup::begin`].
 pub use generated::popup::PopupConfig;
 
-/// Configuration for a [`Popup::tooltip`] (hover-dwell delay, placement offset, z-order).
+/// How a [`Popup::tooltip`] is positioned, the typed view of [`TooltipConfig::anchor`].
+/// [`TooltipAnchor::Element`] (the zero default) shows below the anchor element after a hover dwell;
+/// [`TooltipAnchor::Point`] and [`TooltipAnchor::Cursor`] show immediately at a screen point or the cursor,
+/// flipping and clamping inside the viewport.
+pub use crate::sys::TooltipAnchor;
+
+/// Configuration for a [`Popup::tooltip`] (hover-dwell delay, placement offset, z-order, anchor).
 pub use generated::popup::TooltipConfig;
 
 /// Configuration for a [`Popup::message_box`] (button labels, panel width, z-order); both labels are plain

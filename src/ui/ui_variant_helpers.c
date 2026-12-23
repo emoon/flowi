@@ -7,7 +7,6 @@
 // Hover/press/focus are derived from a base color perceptually (OKLCH lighten/darken, OKLab focus
 // lerp), reading interactive.base only.
 
-#define HOVER_LIGHTEN_AMOUNT 0.15f
 #define PRESS_DARKEN_AMOUNT 0.15f
 #define SOFT_BG_ALPHA 38 // 15% of 255 ~ 38
 
@@ -50,7 +49,7 @@ FlColor ui_apply_state_color(FlColor base, const struct ItemState* item) {
     float active_t = item->state.active_t;
 
     if (hot_t > 0.0f) {
-        result = color_lighten_perceptual(result, HOVER_LIGHTEN_AMOUNT * hot_t);
+        result = color_lighten_perceptual(result, UI_HOVER_LIGHTEN_AMOUNT * hot_t);
     }
 
     // Press darkens on top of the hover lighten, cancelling part of it.

@@ -10,6 +10,8 @@
 #include <flowi/ui/theme.h>
 #include <flowi/ui/widget_config.h> // @generated FlWidgetVariant / FlWidgetSize (api_gen)
 
+#define UI_HOVER_LIGHTEN_AMOUNT 0.15f
+
 struct ItemState;
 
 // Base colors for a variant, before any state modifiers (hover, press, focus).

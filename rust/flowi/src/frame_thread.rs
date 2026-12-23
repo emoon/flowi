@@ -17,8 +17,8 @@ use std::thread::{self, ThreadId};
 
 use crate::sys;
 
-use crate::generated::widget_config::TextInputConfig;
-use crate::{Font, LayoutId, Popup, TextInput, Theme};
+use crate::generated::widget_config::{ButtonConfig, TextInputConfig};
+use crate::{Button, Font, LayoutId, Popup, TextInput, Theme};
 
 /// The thread of the live application and whether it owns a UI context.
 #[derive(Clone, Copy)]
@@ -96,6 +96,44 @@ fn live_frame_guard(entry_point: &str) -> MutexGuard<'static, Option<FrameOwner>
         );
     }
     owner
+}
+
+/// Panic unless the calling thread owns an active native UI frame.
+/// Works for both Rust `Application` frames and C-driven host frames (`fl_host_frame_begin` /
+/// `fl_app_tick`). `fl_frame_is_open` reads only calling-thread-local state, so worker threads
+/// never touch `g_ui_ctx` or race frame begin/end/teardown.
+fn open_frame_guard(entry_point: &str) -> MutexGuard<'static, Option<FrameOwner>> {
+    let owner = frame_thread_guard(entry_point);
+    // SAFETY: `fl_frame_is_open` reads calling-thread-local state only (no shared global access).
+    let open = unsafe { sys::fl_frame_is_open() };
+    if !open {
+        drop(owner);
+        panic!("flowi: {entry_point} requires an active UI frame");
+    }
+    owner
+}
+
+impl Button {
+    /// Draws a styled button with optional compact dimensions, toggle selection, disabled state,
+    /// and accent dot.
+    ///
+    /// # Panics
+    /// Panics unless an active UI frame is open on the calling thread.
+    #[inline]
+    pub fn styled(label: impl AsRef<str>, config: ButtonConfig<'_>) -> sys::Signal {
+        let label = label.as_ref();
+        let _frame = open_frame_guard("Button::styled");
+        let sys_cfg = config.to_sys();
+        // SAFETY: `_frame` verified an active native UI context and open frame on this thread;
+        // `fl_frame_str` copies `label` into the frame arena and `sys_cfg` holds frame-arena
+        // strings and a borrowed theme override valid for this call.
+        unsafe {
+            sys::fl_button_styled_impl(
+                sys::fl_frame_str(label.as_ptr().cast(), label.len()),
+                sys_cfg,
+            )
+        }
+    }
 }
 
 impl Font {

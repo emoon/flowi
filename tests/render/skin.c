@@ -1,6 +1,7 @@
 // theme, widget skin and public widget API tests
 
 #include "render/common.h"
+#include "ui/ui_input.h"
 
 // Theme colors are read through ui_get_theme_colors and not through the raw base pointer. With the override stack
 // empty it returns the base theme the host injected, a context with no injected theme falls back to the built-in
@@ -998,4 +999,275 @@ UTEST(render, public_button_variant_config) {
                     "Solid variant via fl_button config resolves bg to interactive.base");
     ASSERT_TRUE_MSG(slot_override_color_eq(bg[1], base.surface.base),
                     "Outline variant via fl_button config resolves bg to surface.base");
+}
+
+UTEST(render, styled_button_compact_selected_disabled_and_ghost) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+
+    render_set_layout(ctx, 320.0f, 240.0f);
+    render_use_default_font(ctx, 3);
+
+    static const FlThemeColors theme = {
+        .interactive.base = { 60, 120, 210, 255 },
+        .interactive.hover = { 80, 140, 230, 255 },
+        .interactive.press = { 40, 90, 180, 255 },
+        .interactive.focus = { 90, 160, 255, 255 },
+        .interactive.disabled = { 120, 120, 130, 255 },
+        .surface.base = { 24, 26, 30, 255 },
+        .surface.elevated = { 42, 46, 52, 255 },
+        .surface.overlay = { 34, 38, 44, 255 },
+        .surface.selected = { 52, 92, 154, 255 },
+        .border.default_color = { 70, 74, 84, 255 },
+        .border.focus = { 110, 170, 255, 255 },
+        .text.primary = { 235, 235, 240, 255 },
+        .text.secondary = { 170, 175, 185, 255 },
+    };
+    ui_set_theme(ctx, &theme);
+
+    ui_update_begin(ctx);
+    ui_layout_area(.sizing = { .width = sizing_fixed(260.0f), .height = sizing_grow() },
+                   .direction = FlLayoutDirection_TopToBottom, .child_gap = 4) {
+        fl_button_styled(FL_S("Compact"), .height = 21.0f, .padding_h = 7.0f, .padding_v = 1.0f, .corner_radius = 2.0f,
+                         .border_width = 1.0f, .border_color = theme.border.default_color,
+                         .widget = { .id_override = FL_S("btn_compact"),
+                                     .color = theme.surface.overlay,
+                                     .text_color = theme.text.primary,
+                                     .variant = FlWidgetVariant_Outline });
+        fl_button_styled(FL_S("Selected"), .height = 21.0f, .padding_h = 7.0f, .padding_v = 1.0f, .corner_radius = 2.0f,
+                         .border_width = 1.0f, .selected = true,
+                         .widget = { .id_override = FL_S("btn_selected"), .variant = FlWidgetVariant_Outline });
+        fl_button_styled(FL_S("Ghost"), .height = 21.0f, .padding_h = 6.0f, .padding_v = 1.0f, .corner_radius = 2.0f,
+                         .border_width = 1.0f, .disabled = true,
+                         .widget = { .id_override = FL_S("btn_ghost_disabled"), .variant = FlWidgetVariant_Ghost });
+        fl_button_styled(
+            FL_S("Full"), .height = 28.0f, .padding_h = 10.0f, .padding_v = 2.0f, .corner_radius = 3.0f,
+            .border_width = 1.0f, .fill_width = true, .align_left = true, .accent_color = { 80, 200, 110, 255 },
+            .widget
+            = { .id_override = FL_S("btn_full"), .color = theme.surface.base, .variant = FlWidgetVariant_Outline });
+    }
+    ui_update_end(ctx, 1.0f / 60.0f);
+
+    FlElementState compact = ui_get_element_state(ID("btn_compact"));
+    FlElementState selected = ui_get_element_state(ID("btn_selected"));
+    FlElementState ghost_dis = ui_get_element_state(ID("btn_ghost_disabled"));
+    FlElementState full = ui_get_element_state(ID("btn_full"));
+
+    ASSERT_TRUE_MSG(compact.found && selected.found && ghost_dis.found && full.found,
+                    "all styled buttons register element bounds");
+    ASSERT_TRUE_MSG(compact.size.y >= 20.5f && compact.size.y <= 21.5f, "compact button honors 21px height");
+    ASSERT_TRUE_MSG(full.size.y >= 27.5f && full.size.y <= 28.5f, "full-width button honors 28px height");
+    ASSERT_TRUE_MSG(full.size.x >= 259.0f && full.size.x <= 261.0f, "fill_width button grows to container width");
+
+    // 4 backgrounds: compact, selected, full, and full's accent dot (ghost disabled emits no background rect).
+    UiColor4 bg[8];
+    int rect_count = slot_override_collect(UiRenderCmd_Rectangle, bg, 8);
+    ASSERT_EQ_MSG(rect_count, 4, "ghost disabled emits no bg; compact + selected + full + accent dot emit 4 rects");
+    ASSERT_TRUE_MSG(slot_override_color_eq(bg[0], theme.surface.overlay), "compact button uses override bg");
+    ASSERT_TRUE_MSG(slot_override_color_eq(bg[1], theme.surface.selected), "selected button uses surface.selected");
+    ASSERT_TRUE_MSG(slot_override_color_eq(bg[2], theme.surface.base), "full button uses surface.base");
+    ASSERT_TRUE_MSG(slot_override_color_eq(bg[3], (FlColor) { 80, 200, 110, 255 }),
+                    "accent_color emits leading status dot");
+}
+
+static bool styled_color_near(UiColor4 a, FlColor b, int tol) {
+    return abs((int)a.r - (int)b.r) <= tol && abs((int)a.g - (int)b.g) <= tol && abs((int)a.b - (int)b.b) <= tol;
+}
+
+static int styled_collect_visible_borders(UiColor4* out, int max) {
+    int count = 0;
+    const int n = ui_get_render_command_count();
+    for_count(i, n) {
+        if (count >= max) {
+            break;
+        }
+        UiRenderCommand cmd;
+        if (ui_get_render_command(i, &cmd) && cmd.type == UiRenderCmd_Border && cmd.border_color.a >= 250) {
+            out[count++] = cmd.border_color;
+        }
+    }
+    return count;
+}
+
+static void styled_button_interaction_frame(FlUiCtx* ctx, const FlThemeOverride* ov) {
+    ui_input_update(ctx, 1.0 / 60.0);
+    ui_update_begin(ctx);
+    ui_layout_area(.sizing = { .width = sizing_fixed(200.0f), .height = sizing_grow() },
+                   .direction = FlLayoutDirection_TopToBottom, .child_gap = 8) {
+        fl_button_styled(
+            FL_S("GhostAction"), .height = 21.0f, .padding_h = 6.0f, .padding_v = 1.0f, .corner_radius = 2.0f,
+            .border_width = 1.0f,
+            .widget
+            = { .id_override = FL_S("btn_ghost_live"), .variant = FlWidgetVariant_Ghost, .theme_override = ov });
+        fl_button_styled(FL_S("OutlineAction"), .height = 21.0f, .padding_h = 7.0f, .padding_v = 1.0f,
+                         .corner_radius = 2.0f, .border_width = 1.0f, .border_color = ov->colors.border.default_color,
+                         .widget = { .id_override = FL_S("btn_outline_live"),
+                                     .color = ov->colors.surface.overlay,
+                                     .variant = FlWidgetVariant_Outline,
+                                     .theme_override = ov });
+    }
+    ui_update_end(ctx, 1.0f / 60.0f);
+}
+
+UTEST(render, styled_button_ghost_hover_after_click_focus_and_disable_release) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+
+    render_set_layout(ctx, 240.0f, 160.0f);
+    render_use_default_font(ctx, 1);
+
+    static const FlThemeColors base = {
+        .interactive.base = { 60, 120, 210, 255 },
+        .interactive.hover = { 90, 130, 180, 255 },
+        .interactive.press = { 50, 80, 140, 255 },
+        .interactive.focus = { 120, 180, 255, 255 },
+        .interactive.disabled = { 110, 110, 120, 255 },
+        .surface.base = { 24, 26, 30, 255 },
+        .surface.elevated = { 42, 46, 52, 255 },
+        .surface.overlay = { 34, 38, 44, 255 },
+        .surface.selected = { 52, 92, 154, 255 },
+        .border.default_color = { 70, 74, 84, 255 },
+        .border.focus = { 120, 180, 255, 255 },
+        .text.primary = { 235, 235, 240, 255 },
+        .text.secondary = { 170, 175, 185, 255 },
+    };
+    ui_set_theme(ctx, &base);
+
+    const FlColor hover_bg = { 20, 190, 110, 255 };
+    const FlColor press_bg = { 210, 60, 70, 255 };
+    const FlColor focus_col = { 240, 200, 40, 255 };
+    FlThemeOverride ov = {
+        .slots = FlThemeSlot_InteractiveHover | FlThemeSlot_InteractivePress | FlThemeSlot_InteractiveFocus
+                 | FlThemeSlot_BorderFocus,
+        .colors = base,
+    };
+    ov.colors.interactive.hover = hover_bg;
+    ov.colors.interactive.press = press_bg;
+    ov.colors.interactive.focus = focus_col;
+    ov.colors.border.focus = focus_col;
+
+    ctx->input_state.mouse.x = 200.0f;
+    ctx->input_state.mouse.y = 140.0f;
+    ctx->input_state.mouse.buttons[FlMouseButton_Left] = false;
+    ctx->focused_id = 0;
+    styled_button_interaction_frame(ctx, &ov);
+
+    FlElementState btn = ui_get_element_state(ID("btn_ghost_live"));
+    ASSERT_TRUE_MSG(btn.found, "live ghost button lays out");
+
+    // Hover -> press -> release while still hovered.
+    ctx->input_state.mouse.x = btn.pos.x + btn.size.x * 0.5f;
+    ctx->input_state.mouse.y = btn.pos.y + btn.size.y * 0.5f;
+    for_count(i, 20) {
+        styled_button_interaction_frame(ctx, &ov);
+    }
+    ctx->input_state.mouse.buttons[FlMouseButton_Left] = true;
+    ctx->input_state.mouse.buttons_pressed[FlMouseButton_Left] = true;
+    for_count(i, 40) {
+        styled_button_interaction_frame(ctx, &ov);
+    }
+    UiColor4 rects[4];
+    int n_rects = slot_override_collect(UiRenderCmd_Rectangle, rects, 4);
+    ASSERT_EQ_MSG(n_rects, 2, "pressed ghost + rest outline emit 2 bg rects");
+    ASSERT_TRUE_MSG(styled_color_near(rects[0], press_bg, 2), "pressed ghost button resolves to overridden press fill");
+    ctx->input_state.mouse.buttons[FlMouseButton_Left] = false;
+    ctx->input_state.mouse.buttons_released[FlMouseButton_Left] = true;
+    for_count(i, 40) {
+        styled_button_interaction_frame(ctx, &ov);
+    }
+    n_rects = slot_override_collect(UiRenderCmd_Rectangle, rects, 4);
+    ASSERT_EQ_MSG(n_rects, 2, "hovered ghost + rest outline emit 2 bg rects");
+    ASSERT_TRUE_MSG(styled_color_near(rects[0], hover_bg, 2), "ghost button recovers hover fill after click release");
+    ASSERT_TRUE_MSG(slot_override_color_eq(rects[1], base.surface.overlay),
+                    "unhovered outline button keeps rest overlay fill");
+
+    // Hover -> press -> drag off -> release -> re-hover on Outline button (verifies hover recovers after active_t
+    // decay).
+    FlElementState outline = ui_get_element_state(ID("btn_outline_live"));
+    ASSERT_TRUE_MSG(outline.found, "live outline button lays out");
+    ctx->input_state.mouse.x = outline.pos.x + outline.size.x * 0.5f;
+    ctx->input_state.mouse.y = outline.pos.y + outline.size.y * 0.5f;
+    for_count(i, 40) {
+        styled_button_interaction_frame(ctx, &ov);
+    }
+    ctx->input_state.mouse.buttons[FlMouseButton_Left] = true;
+    ctx->input_state.mouse.buttons_pressed[FlMouseButton_Left] = true;
+    for_count(i, 40) {
+        styled_button_interaction_frame(ctx, &ov);
+    }
+    n_rects = slot_override_collect(UiRenderCmd_Rectangle, rects, 4);
+    ASSERT_EQ_MSG(n_rects, 1, "unhovered ghost emits no bg; pressed outline emits 1 bg rect");
+    ASSERT_TRUE_MSG(styled_color_near(rects[0], press_bg, 2),
+                    "pressed outline button resolves to overridden press fill");
+    ctx->input_state.mouse.x = 200.0f;
+    ctx->input_state.mouse.y = 140.0f;
+    ctx->input_state.mouse.buttons[FlMouseButton_Left] = false;
+    ctx->input_state.mouse.buttons_released[FlMouseButton_Left] = true;
+    for_count(i, 40) {
+        styled_button_interaction_frame(ctx, &ov);
+    }
+    ctx->input_state.mouse.x = outline.pos.x + outline.size.x * 0.5f;
+    ctx->input_state.mouse.y = outline.pos.y + outline.size.y * 0.5f;
+    for_count(i, 40) {
+        styled_button_interaction_frame(ctx, &ov);
+    }
+    n_rects = slot_override_collect(UiRenderCmd_Rectangle, rects, 4);
+    ASSERT_EQ_MSG(n_rects, 1, "unhovered ghost emits no bg; re-hovered outline emits 1 bg rect");
+    ASSERT_TRUE_MSG(styled_color_near(rects[0], hover_bg, 2),
+                    "outline button recovers overridden hover fill after press+drag-off");
+
+    // Move mouse away while keeping focus: focus border must remain visible even after prior hover/press.
+    ctx->input_state.mouse.x = 200.0f;
+    ctx->input_state.mouse.y = 140.0f;
+    u32 btn_id = ui_layout_id_to_clay_id(ID("btn_ghost_live"));
+    ctx->focused_id = btn_id;
+    for_count(i, 40) {
+        styled_button_interaction_frame(ctx, &ov);
+    }
+    UiColor4 borders[4];
+    int n_borders = styled_collect_visible_borders(borders, 4);
+    ASSERT_EQ_MSG(n_borders, 2, "focused ghost + rest outline emit 2 borders");
+    ASSERT_TRUE_MSG(styled_color_near(borders[0], focus_col, 2), "focus border uses overridden focus color");
+
+    // Selected button pressed: blends from surface.selected toward interactive.press (distinct from selected).
+    ctx->input_state.mouse.x = btn.pos.x + btn.size.x * 0.5f;
+    ctx->input_state.mouse.y = btn.pos.y + btn.size.y * 0.5f;
+    for_count(i, 4) {
+        ui_input_update(ctx, 1.0 / 60.0);
+        ui_update_begin(ctx);
+        ui_layout_area(.sizing = { .width = sizing_fixed(200.0f), .height = sizing_grow() }) {
+            fl_button_styled(FL_S("SelPress"), .height = 21.0f, .selected = true,
+                             .widget = { .id_override = FL_S("btn_ghost_live"), .variant = FlWidgetVariant_Outline });
+        }
+        ui_update_end(ctx, 1.0f / 60.0f);
+    }
+    ctx->input_state.mouse.buttons[FlMouseButton_Left] = true;
+    ctx->input_state.mouse.buttons_pressed[FlMouseButton_Left] = true;
+    for_count(i, 40) {
+        ui_input_update(ctx, 1.0 / 60.0);
+        ui_update_begin(ctx);
+        ui_layout_area(.sizing = { .width = sizing_fixed(200.0f), .height = sizing_grow() }) {
+            fl_button_styled(FL_S("SelPress"), .height = 21.0f, .selected = true,
+                             .widget = { .id_override = FL_S("btn_ghost_live"), .variant = FlWidgetVariant_Outline });
+        }
+        ui_update_end(ctx, 1.0f / 60.0f);
+    }
+    n_rects = slot_override_collect(UiRenderCmd_Rectangle, rects, 4);
+    ASSERT_EQ_MSG(n_rects, 1, "selected pressed button emits 1 bg rect");
+    ASSERT_TRUE_MSG(styled_color_near(rects[0], base.interactive.press, 2),
+                    "selected pressed button resolves to theme.interactive.press");
+    ctx->input_state.mouse.buttons[FlMouseButton_Left] = false;
+    ctx->input_state.mouse.buttons_released[FlMouseButton_Left] = true;
+
+    // Transition enabled -> disabled while focused (no other focusable widget): focus must be released.
+    ctx->focused_id = btn_id;
+    ui_update_begin(ctx);
+    ui_layout_area(.sizing = { .width = sizing_fixed(200.0f), .height = sizing_grow() }) {
+        fl_button_styled(FL_S("GhostAction"), .height = 21.0f, .disabled = true,
+                         .widget = { .id_override = FL_S("btn_ghost_live"), .variant = FlWidgetVariant_Ghost });
+    }
+    ui_update_end(ctx, 1.0f / 60.0f);
+    ASSERT_EQ_MSG(fl_focused_id(), 0u, "disabling a focused button clears global focus");
+    ASSERT_FALSE_MSG(ui_get_element_state(ID("btn_ghost_live")).focused,
+                     "disabled button element state reports focused=false");
 }

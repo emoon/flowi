@@ -47,6 +47,7 @@ FLOWI_1.0 {
     fl_background_set_clear_color;
     fl_button_image_impl;
     fl_button_impl;
+    fl_button_styled_impl;
     fl_cell_begin;
     fl_cell_end;
     fl_checkbox_impl;
@@ -113,6 +114,7 @@ FLOWI_1.0 {
     fl_font_style_set;
     fl_format_frame_string;
     fl_frame_delta_time;
+    fl_frame_is_open;
     fl_frame_screen_size;
     fl_frame_set_alpha;
     fl_frame_str;

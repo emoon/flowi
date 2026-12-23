@@ -83,12 +83,22 @@ impl PopupConfig {
 /// arena at the call, so temporaries (a format! result) are fine.
 #[derive(Copy, Clone)]
 pub struct TooltipConfig {
-    /// The time in seconds the pointer must rest on the anchor before the tooltip shows (0 uses 0.5).
+    /// The time in seconds the pointer must rest before the tooltip shows.
+    ///
+    /// For `TooltipAnchor::Element`, 0 uses 0.5 seconds. For `TooltipAnchor::Point` and `TooltipAnchor::Cursor`,
+    /// 0 shows immediately.
     pub delay: f32,
-    /// The offset from the anchor's bottom-left corner, in logical pixels (0, 0 uses 0, 4).
+    /// The offset from the anchor in logical pixels.
+    ///
+    /// For `TooltipAnchor::Element`, (0, 0) uses (0, 4). For `TooltipAnchor::Point` and `TooltipAnchor::Cursor`,
+    /// (0, 0) uses (12, 16).
     pub offset: crate::sys::Vec2,
     /// The render order. Higher draws on top (0 uses 1000, above popups).
     pub z_index: i16,
+    /// How the tooltip is anchored (`TooltipAnchor::Element` by default).
+    pub anchor: crate::sys::TooltipAnchor,
+    /// The screen position to anchor to, in logical pixels. Used when `anchor` is `TooltipAnchor::Point`.
+    pub point: crate::sys::Vec2,
 }
 
 impl Default for TooltipConfig {
@@ -105,6 +115,8 @@ impl Default for TooltipConfig {
             delay: zero.delay,
             offset: zero.offset,
             z_index: zero.z_index,
+            anchor: zero.anchor,
+            point: zero.point,
         }
     }
 }
@@ -119,6 +131,8 @@ impl TooltipConfig {
             delay: self.delay,
             offset: self.offset,
             z_index: self.z_index,
+            anchor: self.anchor,
+            point: self.point,
         }
     }
 }
@@ -248,10 +262,12 @@ impl Popup {
         unsafe { crate::sys::fl_popup_active_scope_id() }
     }
 
-    /// Shows `text` in a tooltip when the pointer rests on the anchor.
+    /// Shows `text` in a tooltip.
     ///
-    /// Call it after you have drawn the element with `anchor_id`. See `TooltipConfig.delay` for the time before it
-    /// shows.
+    /// With `TooltipAnchor::Element` (the default), call it after drawing the element with `anchor_id`; the tooltip
+    /// shows below that element after the pointer rests on it for `TooltipConfig.delay`. With `TooltipAnchor::Point`
+    /// or `TooltipAnchor::Cursor`, the tooltip renders immediately (or after `TooltipConfig.delay` if non-zero) with
+    /// `anchor_id` as its own layout id, measuring multi-line text and flipping or clamping inside the viewport.
     #[inline]
     pub fn tooltip(anchor_id: impl Into<crate::LayoutId>, text: impl AsRef<str>, config: crate::generated::popup::TooltipConfig) {
         let anchor_id: crate::LayoutId = anchor_id.into();

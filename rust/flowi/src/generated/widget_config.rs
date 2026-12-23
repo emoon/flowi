@@ -95,6 +95,96 @@ impl WidgetConfig<'_> {
     }
 }
 
+/// Settings for a styled button.
+///
+/// Each numeric field falls back to its default when left at 0.
+///
+/// The safe twin of [`crate::sys::ButtonConfig`]: each FlString field is a plain &str and each optional
+/// pointer an `Option<&T>`, so the whole config is constructible from safe code with no
+/// crate::sys import. Build one with ..Default::default() - [`Default`] is the C zero default -
+/// and pass it to any façade slot taking this config; the strings are copied into the per-frame
+/// arena at the call, so temporaries (a format! result) are fine.
+#[derive(Copy, Clone)]
+pub struct ButtonConfig<'a> {
+    /// The height of the button, in logical pixels (0 uses `widget.size`).
+    ///
+    /// Setting it also removes default vertical padding unless `padding_v` is set, so labels center cleanly
+    /// inside compact buttons.
+    pub height: f32,
+    /// The horizontal padding inside the button, in whole logical pixels (0 uses 16; fractional values truncate).
+    pub padding_h: f32,
+    /// The vertical padding inside the button, in whole logical pixels (0 uses 8, or 0 when `height` is set; fractional values truncate).
+    pub padding_v: f32,
+    /// The corner radius of the button, in logical pixels (0 uses 8).
+    pub corner_radius: f32,
+    /// The border width of the button, in whole logical pixels (0 uses 2; fractional values truncate).
+    pub border_width: f32,
+    /// Optional rest border color override (alpha 0 uses the variant's default border).
+    pub border_color: crate::sys::Color,
+    /// Optional leading indicator dot color drawn before the label (alpha 0 omits the dot).
+    pub accent_color: crate::sys::Color,
+    /// Whether the button grows to fill its parent's width instead of fitting its label.
+    pub fill_width: bool,
+    /// Whether the label aligns to the left instead of centered.
+    pub align_left: bool,
+    /// Whether the button is in its selected or toggled-on state.
+    pub selected: bool,
+    /// Whether the button is disabled (non-interactive, unfocusable, and dimmed).
+    pub disabled: bool,
+    /// The settings shared by every widget.
+    pub widget: crate::generated::widget_config::WidgetConfig<'a>,
+}
+
+impl Default for ButtonConfig<'_> {
+    #[inline]
+    fn default() -> Self {
+        // Each field takes the default its .def declares, else the C zero default ((FlButtonConfig){0}): empty
+        // strings, no optional pointers, and zero scalars - including each nested config, whose own Default is
+        // that struct's C zero default.
+        // SAFETY: crate::sys::ButtonConfig is a `#[repr(C)]` plain-data mirror of the C struct, whose
+        // all-zero value is its documented default; api_gen checks every by-value field admits
+        // that bit pattern (each enum field has a 0-valued variant).
+        let zero: crate::sys::ButtonConfig = unsafe { core::mem::zeroed() };
+        ButtonConfig {
+            height: zero.height,
+            padding_h: zero.padding_h,
+            padding_v: zero.padding_v,
+            corner_radius: zero.corner_radius,
+            border_width: zero.border_width,
+            border_color: zero.border_color,
+            accent_color: zero.accent_color,
+            fill_width: zero.fill_width,
+            align_left: zero.align_left,
+            selected: zero.selected,
+            disabled: zero.disabled,
+            widget: Default::default(),
+        }
+    }
+}
+
+impl ButtonConfig<'_> {
+    /// Lower to the ABI struct the C seam takes, copying each string into the per-frame arena.
+    /// The result borrows that arena, so it is valid for the rest of the current frame - pass it
+    /// straight to the call, never store it.
+    #[inline]
+    pub(crate) fn to_sys(self) -> crate::sys::ButtonConfig {
+        crate::sys::ButtonConfig {
+            height: self.height,
+            padding_h: self.padding_h,
+            padding_v: self.padding_v,
+            corner_radius: self.corner_radius,
+            border_width: self.border_width,
+            border_color: self.border_color,
+            accent_color: self.accent_color,
+            fill_width: self.fill_width,
+            align_left: self.align_left,
+            selected: self.selected,
+            disabled: self.disabled,
+            widget: self.widget.to_sys(),
+        }
+    }
+}
+
 /// Settings for a checkbox.
 ///
 /// The safe twin of [`crate::sys::CheckboxConfig`]: each FlString field is a plain &str and each optional

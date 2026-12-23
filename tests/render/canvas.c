@@ -1,5 +1,6 @@
 // canvas, placed child and tooltip tests
 
+#include "fixtures/fonts/glyph_test_fonts.h"
 #include "render/common.h"
 
 static int canvas_custom_command_count(void) {
@@ -821,6 +822,120 @@ UTEST(render, tooltip_reveals_after_dwell_hides_on_unhover) {
     }
     ASSERT_FALSE_MSG(ui_get_element_state(anchor).hot, "anchor is no longer hot after the pointer leaves");
     ASSERT_FALSE_MSG(tooltip_present(anchor), "tooltip hides once the anchor is no longer hovered");
+}
+
+static Clay_ElementData tooltip_point_layout(FlUiCtx* ctx, FlLayoutId tip_id, FlString text, FlTooltipConfig cfg) {
+    ui_update_begin(ctx);
+    ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
+        fl_popup_tooltip_impl(tip_id, text, cfg);
+    }
+    ui_update_end(ctx, 1.0f / 60.0f);
+    return Clay_GetElementData((Clay_ElementId) { .id = ui_layout_id_to_clay_id(tip_id) });
+}
+
+UTEST(render, tooltip_point_and_cursor_flip_clamp_and_multiline) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    canvas_fixture_reset(ctx);
+    render_set_layout(ctx, 640.0f, 480.0f);
+    render_use_default_font(ctx, 1);
+
+    FlLayoutId tip_id = ID("immediate_tip");
+    FlTooltipConfig empty_cfg = { .anchor = FlTooltipAnchor_Point, .point = { 100.0f, 100.0f } };
+    Clay_ElementData empty = tooltip_point_layout(ctx, tip_id, FL_S(""), empty_cfg);
+    ASSERT_FALSE_MSG(empty.found, "empty tooltip text emits no floating element");
+
+    FlTooltipConfig mid_cfg = { .anchor = FlTooltipAnchor_Point, .point = { 100.0f, 120.0f } };
+    Clay_ElementData single = tooltip_point_layout(ctx, tip_id, FL_S("Line One"), mid_cfg);
+    ASSERT_TRUE_MSG(single.found, "point tooltip renders immediately with zero dwell");
+    ASSERT_TRUE_MSG(single.boundingBox.x >= 111.0f && single.boundingBox.x <= 113.0f,
+                    "default x offset places tooltip 12px right of point");
+    ASSERT_TRUE_MSG(single.boundingBox.y >= 135.0f && single.boundingBox.y <= 137.0f,
+                    "default y offset places tooltip 16px below point");
+
+    Clay_ElementData multi = tooltip_point_layout(ctx, tip_id, FL_S("Line One\nLine Two\nLine Three"), mid_cfg);
+    ASSERT_TRUE_MSG(multi.found, "multiline tooltip lays out");
+    ASSERT_TRUE_MSG(multi.boundingBox.height > single.boundingBox.height + 10.0f,
+                    "multiline tooltip is taller than single line");
+
+    FlTooltipConfig corner_cfg = { .anchor = FlTooltipAnchor_Point, .point = { 635.0f, 475.0f } };
+    Clay_ElementData corner
+        = tooltip_point_layout(ctx, tip_id, FL_S("Bottom Right Corner Tooltip\nSecond Line"), corner_cfg);
+    ASSERT_TRUE_MSG(corner.found, "bottom-right tooltip lays out");
+    float corner_right = corner.boundingBox.x + corner.boundingBox.width;
+    float corner_bottom = corner.boundingBox.y + corner.boundingBox.height;
+    ASSERT_TRUE_MSG(corner_right >= 622.0f && corner_right <= 624.0f,
+                    "bottom-right tooltip flips horizontally to point.x - 12");
+    ASSERT_TRUE_MSG(corner_bottom >= 458.0f && corner_bottom <= 460.0f,
+                    "bottom-right tooltip flips vertically to point.y - 16");
+
+    FlTooltipConfig right_cfg = { .anchor = FlTooltipAnchor_Point, .point = { 520.0f, 200.0f } };
+    Clay_ElementData wide_flip = tooltip_point_layout(ctx, tip_id, FL_S("Wide Tooltip Near Right Edge"), right_cfg);
+    ASSERT_TRUE_MSG(wide_flip.found, "single-axis right flip lays out");
+    float wide_right = wide_flip.boundingBox.x + wide_flip.boundingBox.width;
+    ASSERT_TRUE_MSG(wide_right >= 507.0f && wide_right <= 509.0f, "wide tooltip flips left at right edge");
+    ASSERT_TRUE_MSG(wide_flip.boundingBox.y >= 215.0f && wide_flip.boundingBox.y <= 217.0f,
+                    "single-axis right flip keeps y below point");
+
+    Clay_ElementData narrow_no_flip = tooltip_point_layout(ctx, tip_id, FL_S("Hi"), right_cfg);
+    ASSERT_TRUE_MSG(narrow_no_flip.found, "narrow tooltip at same x lays out");
+    ASSERT_TRUE_MSG(narrow_no_flip.boundingBox.x >= 531.0f && narrow_no_flip.boundingBox.x <= 533.0f,
+                    "narrow tooltip stays to the right when it fits");
+
+    FlTooltipConfig mid_clamp_cfg = { .anchor = FlTooltipAnchor_Point, .point = { 320.0f, 200.0f } };
+    Clay_ElementData clamped = tooltip_point_layout(
+        ctx, tip_id, FL_S("This tooltip is wider than half the 640px viewport so neither side fits"), mid_clamp_cfg);
+    ASSERT_TRUE_MSG(clamped.found, "neither-side-fits tooltip lays out");
+    ASSERT_TRUE_MSG(clamped.boundingBox.x >= 0.0f && clamped.boundingBox.x < 320.0f,
+                    "neither-side-fits tooltip clamps left instead of overflowing right");
+    ASSERT_TRUE_MSG(clamped.boundingBox.x + clamped.boundingBox.width <= 640.5f,
+                    "clamped tooltip right edge stays inside viewport");
+
+    Clay_ElementData oversized = tooltip_point_layout(ctx, tip_id,
+                                                      FL_S("Oversized tooltip line exceeding the entire 640 pixel "
+                                                           "viewport width so the card must bound itself cleanly"),
+                                                      mid_clamp_cfg);
+    ASSERT_TRUE_MSG(oversized.found, "oversized tooltip lays out");
+    ASSERT_TRUE_MSG(oversized.boundingBox.x >= 0.0f && oversized.boundingBox.x <= 0.5f,
+                    "oversized tooltip anchors at x=0");
+    ASSERT_TRUE_MSG(oversized.boundingBox.x + oversized.boundingBox.width <= 640.5f,
+                    "oversized tooltip card width stays bounded inside viewport");
+
+    ctx->input_state.mouse.x = 630.0f;
+    ctx->input_state.mouse.y = 470.0f;
+    ctx->input_state.mouse.stationary_timer = 0.0f;
+    FlTooltipConfig cursor_cfg = { .anchor = FlTooltipAnchor_Cursor };
+    Clay_ElementData cursor = tooltip_point_layout(ctx, tip_id, FL_S("Cursor Tooltip"), cursor_cfg);
+    ASSERT_TRUE_MSG(cursor.found, "cursor tooltip renders immediately at cursor");
+    ASSERT_TRUE_MSG(cursor.boundingBox.x + cursor.boundingBox.width >= 617.0f
+                        && cursor.boundingBox.x + cursor.boundingBox.width <= 619.0f,
+                    "cursor tooltip flips horizontally to cursor.x - 12");
+    ASSERT_TRUE_MSG(cursor.boundingBox.y + cursor.boundingBox.height >= 453.0f
+                        && cursor.boundingBox.y + cursor.boundingBox.height <= 455.0f,
+                    "cursor tooltip flips vertically to cursor.y - 16");
+
+    FlFontId ttf_13 = font_cache_load_font_memory(ctx->shared->font_cache, k_glyph_test_ttf, k_glyph_test_ttf_size, 13);
+    ASSERT_TRUE_MSG(ttf_13 != 0, "load scalable 13px test font");
+    ui_font_set(ttf_13);
+    ui_set_scale(1.3f, 1.3f);
+    FlTooltipConfig frac_mid = { .anchor = FlTooltipAnchor_Point, .point = { 246.0f, 180.0f } };
+    Clay_ElementData frac_clamp = tooltip_point_layout(ctx, tip_id, FL_S("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"), frac_mid);
+    ASSERT_TRUE_MSG(frac_clamp.found, "fractional-scale clamped scalable-font tooltip renders");
+    float frac_right = frac_clamp.boundingBox.x + frac_clamp.boundingBox.width;
+    ASSERT_TRUE_MSG(frac_clamp.boundingBox.x >= 0.0f && fabsf(frac_right - 640.0f) <= 1.5f,
+                    "quantized scalable-font tooltip clamps right edge to viewport within 1.5px");
+    render_use_default_font(ctx, 1);
+
+    ui_set_scale_ex(2.0f, 2.0f, 1.25f);
+    ctx->input_state.mouse.x = 632.0f;
+    ctx->input_state.mouse.y = 472.0f;
+    Clay_ElementData hidpi = tooltip_point_layout(ctx, tip_id, FL_S("HiDPI Edge"), cursor_cfg);
+    ASSERT_TRUE_MSG(hidpi.found, "HiDPI non-square pixel_aspect tooltip renders");
+    ASSERT_TRUE_MSG(hidpi.boundingBox.x >= 0.0f && hidpi.boundingBox.x + hidpi.boundingBox.width <= 641.0f,
+                    "HiDPI non-square tooltip stays inside physical viewport horizontally");
+    ASSERT_TRUE_MSG(hidpi.boundingBox.y >= 0.0f && hidpi.boundingBox.y + hidpi.boundingBox.height <= 481.0f,
+                    "HiDPI non-square tooltip stays inside physical viewport vertically");
+    ui_set_scale_ex(1.0f, 1.0f, 1.0f);
 }
 
 // A painter 1px line renders crisp through the software backend at a fractional UI scale. The snap puts it on a
