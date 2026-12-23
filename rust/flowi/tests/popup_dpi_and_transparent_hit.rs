@@ -7,10 +7,11 @@
 use std::sync::Mutex;
 
 use flowi::{
-    element_state, fixed, Application, Color, EmbeddedSettings, InputEvent, Item, ItemFlags,
-    Layout, LayoutClip, LayoutConfig, LayoutDirection, LayoutId, LayoutSizing, MouseButton,
-    MouseButtonData, MouseEventKind, MouseMoveData, Popup, PopupAnchor, PopupConfig,
-    SafeMouseEvent, UiInput, Vec2,
+    element_state, fixed, Application, Color, EmbeddedSettings, Floating, FloatingAttachPoint,
+    FloatingAttachTo, FloatingClipTo, FloatingConfig, FloatingPointerCapture, InputEvent, Item,
+    ItemFlags, Layout, LayoutClip, LayoutConfig, LayoutDirection, LayoutId, LayoutSizing, Menu,
+    MenuConfig, MouseButton, MouseButtonData, MouseEventKind, MouseMoveData, Popup, PopupAnchor,
+    PopupConfig, SafeMouseEvent, UiInput, Vec2,
 };
 
 static APP_LOCK: Mutex<()> = Mutex::new(());
@@ -325,5 +326,264 @@ fn clipped_transparent_element_respects_enclosing_scissor_clip() {
         clipped_sig.hovered,
         "visible portion of clipped transparent item must still receive hover"
     );
+    app.end_frame();
+}
+
+#[test]
+fn transparent_item_touching_scissor_edge_is_not_hittable() {
+    let _guard = lock_app();
+    let mut app = Application::embedded(EmbeddedSettings::new(400, 300)).expect("embedded flowi");
+
+    let draw = || {
+        Layout::start(LayoutId::from("edge_clip"));
+        Layout::configure(LayoutConfig {
+            sizing: LayoutSizing::new(fixed!(200.0), fixed!(50.0)),
+            direction: LayoutDirection::TopToBottom,
+            clip: LayoutClip {
+                horizontal: true,
+                vertical: true,
+                manual_scroll: true,
+                scroll_pos: Vec2::ZERO,
+            },
+            ..LayoutConfig::default()
+        });
+        let top_sig = Item::behavior("edge_top", ItemFlags::CLICKABLE);
+        Layout::start(LayoutId::from("edge_top"));
+        Layout::configure(LayoutConfig {
+            sizing: LayoutSizing::new(fixed!(200.0), fixed!(50.0)),
+            ..LayoutConfig::default()
+        });
+        Layout::end();
+
+        // Starts exactly at y = 50, flush with edge_clip's bottom edge (zero-height intersection).
+        let bottom_sig = Item::behavior("edge_bottom", ItemFlags::CLICKABLE);
+        Layout::start(LayoutId::from("edge_bottom"));
+        Layout::configure(LayoutConfig {
+            sizing: LayoutSizing::new(fixed!(200.0), fixed!(50.0)),
+            ..LayoutConfig::default()
+        });
+        Layout::end();
+        Layout::end();
+        (top_sig, bottom_sig)
+    };
+
+    app.push_input(move_mouse(50.0, 50.0));
+    for _ in 0..2 {
+        app.begin_frame(1.0 / 60.0);
+        let _ = draw();
+        app.end_frame();
+    }
+
+    app.begin_frame(1.0 / 60.0);
+    let bottom_state = element_state("edge_bottom");
+    let (_, bottom_sig) = draw();
+    assert!(
+        !bottom_state.visible,
+        "transparent item starting at scissor bottom edge must not be visible"
+    );
+    assert!(
+        !bottom_sig.hovered,
+        "transparent item touching scissor edge must not steal hover"
+    );
+    app.end_frame();
+}
+
+#[test]
+fn deep_nested_clips_retain_outermost_scissor_for_transparent_items() {
+    let _guard = lock_app();
+    let mut app = Application::embedded(EmbeddedSettings::new(400, 300)).expect("embedded flowi");
+
+    let draw = || {
+        // Outermost clip restricts height to 40px, followed by 33 wider/taller inner clips (> 32).
+        Layout::start(LayoutId::from("outer_clip"));
+        Layout::configure(LayoutConfig {
+            sizing: LayoutSizing::new(fixed!(200.0), fixed!(40.0)),
+            direction: LayoutDirection::TopToBottom,
+            clip: LayoutClip {
+                horizontal: true,
+                vertical: true,
+                manual_scroll: true,
+                scroll_pos: Vec2::ZERO,
+            },
+            ..LayoutConfig::default()
+        });
+        for depth in 0..33 {
+            let id = format!("inner_clip_{depth}");
+            Layout::start(LayoutId::from(id.as_str()));
+            Layout::configure(LayoutConfig {
+                sizing: LayoutSizing::new(fixed!(200.0), fixed!(120.0)),
+                direction: LayoutDirection::TopToBottom,
+                clip: LayoutClip {
+                    horizontal: true,
+                    vertical: true,
+                    manual_scroll: true,
+                    scroll_pos: Vec2::ZERO,
+                },
+                ..LayoutConfig::default()
+            });
+        }
+        let target_sig = Item::behavior("deep_transparent", ItemFlags::CLICKABLE);
+        Layout::start(LayoutId::from("deep_transparent"));
+        Layout::configure(LayoutConfig {
+            sizing: LayoutSizing::new(fixed!(200.0), fixed!(100.0)),
+            ..LayoutConfig::default()
+        });
+        Layout::end();
+        for _ in 0..33 {
+            Layout::end();
+        }
+        Layout::end();
+        target_sig
+    };
+
+    // y = 70 is inside all 33 inner clips (120px) but outside the outermost clip (40px).
+    app.push_input(move_mouse(50.0, 70.0));
+    for _ in 0..2 {
+        app.begin_frame(1.0 / 60.0);
+        let _ = draw();
+        app.end_frame();
+    }
+    app.begin_frame(1.0 / 60.0);
+    let sig = draw();
+    assert!(
+        !sig.hovered,
+        "outermost scissor beyond 32 nested clips must still clip transparent items"
+    );
+    app.end_frame();
+}
+
+fn pump_frames<R>(app: &mut Application, count: usize, mut draw: impl FnMut() -> R) -> R {
+    let mut last = None;
+    for _ in 0..count {
+        app.begin_frame(1.0 / 60.0);
+        last = Some(draw());
+        app.end_frame();
+    }
+    last.expect("count >= 1")
+}
+
+fn clip_box_config(w: f32, h: f32) -> LayoutConfig {
+    LayoutConfig {
+        sizing: LayoutSizing::new(fixed!(w), fixed!(h)),
+        direction: LayoutDirection::TopToBottom,
+        clip: LayoutClip {
+            horizontal: true,
+            vertical: true,
+            manual_scroll: true,
+            scroll_pos: Vec2::ZERO,
+        },
+        ..LayoutConfig::default()
+    }
+}
+
+fn draw_floating_clip_scene() -> (flowi::Signal, flowi::Signal) {
+    let base_sig = Item::behavior("base_panel", ItemFlags::CLICKABLE);
+    Layout::start(LayoutId::from("base_panel"));
+    Layout::configure(LayoutConfig {
+        sizing: LayoutSizing::new(fixed!(200.0), fixed!(200.0)),
+        color: Color::rgb(40, 40, 40),
+        ..LayoutConfig::default()
+    });
+    Layout::start(LayoutId::from("float_outer_clip"));
+    Layout::configure(clip_box_config(200.0, 40.0));
+    Layout::start(LayoutId::from("float_inner_clip"));
+    Layout::configure(clip_box_config(200.0, 120.0));
+
+    let float_sig = Item::behavior("float_target", ItemFlags::CLICKABLE);
+    Floating::start(LayoutId::from("float_target"));
+    Floating::configure(FloatingConfig {
+        attach_to: FloatingAttachTo::Parent,
+        pointer_capture: FloatingPointerCapture::Passthrough,
+        z_index: 50,
+        offset: Vec2::ZERO,
+        element_attach: FloatingAttachPoint::LeftTop,
+        parent_attach: FloatingAttachPoint::LeftTop,
+        parent_id: 0,
+        sizing: LayoutSizing::new(fixed!(100.0), fixed!(100.0)),
+        clip_to: FloatingClipTo::AttachedParent,
+    });
+    Layout::end();
+
+    Layout::end();
+    Layout::end();
+    Layout::end();
+    (base_sig, float_sig)
+}
+
+#[test]
+fn transparent_cross_root_z_order_and_floating_attached_clip_parity() {
+    let _guard = lock_app();
+    let mut app = Application::embedded(EmbeddedSettings::new(400, 300)).expect("embedded flowi");
+
+    // Cursor at y = 70: inside float_inner_clip (120px) and float_target (100px), outside float_outer_clip (40px).
+    app.push_input(move_mouse(50.0, 70.0));
+    let (base_sig, float_sig) = pump_frames(&mut app, 3, draw_floating_clip_scene);
+    assert!(
+        float_sig.hovered && !base_sig.hovered,
+        "higher-z transparent floating target must win over lower root and match AttachedParent scissor"
+    );
+}
+
+#[test]
+fn menu_region_right_click_places_menu_in_logical_coords_at_2x() {
+    let _guard = lock_app();
+    let mut app = Application::embedded(EmbeddedSettings::new(800, 600).with_scale(2.0, 2.0, 1.0))
+        .expect("embedded flowi");
+
+    let draw = || {
+        let _ = Menu::region_begin("ctx_region", "ctx_menu_2x");
+        Layout::start_auto();
+        Layout::configure(LayoutConfig {
+            sizing: LayoutSizing::new(fixed!(200.0), fixed!(200.0)),
+            color: Color::rgb(30, 30, 30),
+            ..LayoutConfig::default()
+        });
+        Layout::end();
+        Menu::region_end();
+
+        if Menu::begin("ctx_menu_2x", MenuConfig::default()) {
+            let _ = Item::behavior("ctx_menu_2x_probe", ItemFlags::CLICKABLE);
+            Layout::start(LayoutId::from("ctx_menu_2x_probe"));
+            Layout::configure(LayoutConfig {
+                sizing: LayoutSizing::new(fixed!(80.0), fixed!(24.0)),
+                color: Color::rgb(60, 60, 60),
+                ..LayoutConfig::default()
+            });
+            Layout::end();
+            Menu::end();
+        }
+    };
+
+    // Frame 1: lay out region.
+    app.begin_frame(1.0 / 60.0);
+    draw();
+    app.end_frame();
+
+    // Frame 2: right-click at physical (160, 120) -> logical (80, 60).
+    app.push_input(move_mouse(160.0, 120.0));
+    app.push_input(InputEvent::Mouse(SafeMouseEvent {
+        kind: MouseEventKind::ButtonDown(MouseButtonData {
+            button: MouseButton::Right,
+            x: 160.0,
+            y: 120.0,
+            click_count: 1,
+        }),
+        timestamp: 2,
+    }));
+    app.begin_frame(1.0 / 60.0);
+    draw();
+    app.end_frame();
+
+    // Frame 3: menu probe should sit near logical (80, 60) (within menu panel padding), not double-scaled (160, 120).
+    app.begin_frame(1.0 / 60.0);
+    let probe = element_state("ctx_menu_2x_probe");
+    assert!(probe.found, "2x right-click menu probe must be found");
+    assert!(
+        probe.pos.x >= 75.0 && probe.pos.x <= 100.0 && probe.pos.y >= 55.0 && probe.pos.y <= 80.0,
+        "expected 2x right-click menu near logical (80, 60), got ({}, {})",
+        probe.pos.x,
+        probe.pos.y
+    );
+    draw();
     app.end_frame();
 }

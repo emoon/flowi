@@ -514,3 +514,96 @@ UTEST(input, gamepad_edges_hold_duration_and_axis_read_back_per_slot) {
     ui_input_update(ctx, dt);
     canvas_fixture_reset(ctx);
 }
+
+UTEST(input, hidpi_logical_window_pos_viewport_and_delta) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    canvas_fixture_reset(ctx);
+
+    ui_set_scale_ex(2.0f, 2.0f, 1.25f);
+    ui_update_begin(ctx);
+    fl_popup_begin(FL_ID("hidpi_popup"), (FlPopupConfig) {
+                                             .anchor = FlPopupAnchor_Point,
+                                             .point = { 60.0f, 40.0f },
+                                             .offset = { 4.0f, 8.0f },
+                                             .z_index = 100,
+                                         });
+    ui_item_behavior(FL_ID("hidpi_popup_card"), FlItemFlags_clickable, (FlWidgetConfig) { 0 });
+    fl_layout_start(FL_ID("hidpi_popup_card"));
+    fl_layout_configure((FlLayoutConfig) { .sizing = { sizing_fixed(50.0f), sizing_fixed(20.0f) } });
+    fl_layout_end();
+    fl_popup_end();
+    ui_update_end(ctx, 1.0f / 60.0f);
+
+    FlElementState card = ui_get_element_state(FL_ID("hidpi_popup_card"));
+    EXPECT_TRUE(card.found);
+    EXPECT_NEAR(64.0f * 2.5f, card.pos.x, 1e-2f);
+    EXPECT_NEAR(48.0f * 2.0f, card.pos.y, 1e-2f);
+
+    FlVec2 vp = fl_input_viewport_size();
+    EXPECT_NEAR(1920.0f / 2.5f, vp.x, 1e-2f);
+    EXPECT_NEAR(1080.0f / 2.0f, vp.y, 1e-2f);
+
+    MouseState* mouse = &ctx->input_state.mouse;
+    mouse->x = 100.0f;
+    mouse->y = 80.0f;
+    ui_input_update(ctx, 1.0 / 60.0);
+
+    FlVec2 pos1 = fl_input_mouse_window_position();
+    EXPECT_NEAR(100.0f / 2.5f, pos1.x, 1e-2f);
+    EXPECT_NEAR(80.0f / 2.0f, pos1.y, 1e-2f);
+
+    mouse->x = 150.0f;
+    mouse->y = 110.0f;
+    ui_input_update(ctx, 1.0 / 60.0);
+
+    FlVec2 delta = fl_input_mouse_delta();
+    EXPECT_NEAR(50.0f / 2.5f, delta.x, 1e-2f);
+    EXPECT_NEAR(30.0f / 2.0f, delta.y, 1e-2f);
+
+    ui_set_scale_ex(1.0f, 1.0f, 1.0f);
+    canvas_fixture_reset(ctx);
+}
+
+UTEST(input, transparent_item_hit_and_scissor_edge_rejection) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    canvas_fixture_reset(ctx);
+
+    for_count(frame, 3) {
+        ctx->input_state.mouse.x = 20.0f;
+        ctx->input_state.mouse.y = 50.0f;
+        ui_input_update(ctx, 1.0 / 60.0);
+        ui_update_begin(ctx);
+
+        fl_layout_start(FL_ID("clip_root"));
+        fl_layout_configure((FlLayoutConfig) {
+            .sizing = { sizing_fixed(200.0f), sizing_fixed(50.0f) },
+            .direction = FlLayoutDirection_TopToBottom,
+            .clip = { .horizontal = true, .vertical = true, .manual_scroll = true },
+        });
+
+        ui_item_behavior(FL_ID("above_edge"), FlItemFlags_clickable, (FlWidgetConfig) { 0 });
+        fl_layout_start(FL_ID("above_edge"));
+        fl_layout_configure((FlLayoutConfig) { .sizing = { sizing_fixed(200.0f), sizing_fixed(50.0f) } });
+        fl_layout_end();
+
+        ui_item_behavior(FL_ID("at_edge"), FlItemFlags_clickable, (FlWidgetConfig) { 0 });
+        fl_layout_start(FL_ID("at_edge"));
+        fl_layout_configure((FlLayoutConfig) { .sizing = { sizing_fixed(200.0f), sizing_fixed(50.0f) } });
+        fl_layout_end();
+
+        fl_layout_end();
+        ui_update_end(ctx, 1.0f / 60.0f);
+    }
+
+    FlElementState above = ui_get_element_state(FL_ID("above_edge"));
+    FlElementState at_edge = ui_get_element_state(FL_ID("at_edge"));
+    EXPECT_TRUE(above.found);
+    EXPECT_TRUE(above.visible);
+    EXPECT_TRUE(at_edge.found);
+    EXPECT_FALSE_MSG(at_edge.visible, "zero-height intersection at scissor edge is not visible");
+    EXPECT_FALSE_MSG(at_edge.hot, "zero-height intersection at scissor edge must not become hot");
+
+    canvas_fixture_reset(ctx);
+}

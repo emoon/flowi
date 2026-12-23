@@ -527,8 +527,7 @@ bool ui_is_widget_visible(FlLayoutId widget_id) {
         return true; // Can't determine the viewport; assume visible
     }
 
-    // A widget absent from item_state this frame was culled out of the viewport (Clay emits no render command
-    // for it), which counts as not visible.
+    // A widget absent from item_state this frame was culled offscreen or undeclared, which counts as not visible.
     FlVec2 widget_pos, widget_size;
     if (!get_element_bounds(id, &widget_pos, &widget_size)) {
         return false;

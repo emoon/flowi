@@ -196,7 +196,7 @@ bool ui_mouse_down(FlMouseButton button);
 // Returns true if the mouse button was just released this frame (went up)
 bool ui_mouse_released(FlMouseButton button);
 
-// This frame's position-derived pointer delta, in window pixels. The bounded companion to
+// This frame's position-derived pointer delta, in logical pixels. The bounded companion to
 // ui_mouse_drag_delta: it stops accumulating at the screen edge, which is what a consumer that mirrors the
 // pointer (a software cursor, a hover readout) wants.
 FlVec2 ui_mouse_delta(void);
@@ -258,10 +258,10 @@ FlElementState ui_get_element_state(FlLayoutId layout_id);
 // ui_layout_id_to_clay_id), for callers that only hold the raw id.
 FlElementState ui_get_element_state_by_id(u32 element_id);
 
-// Register an element's id in item_state so item_state_update fills its geometry each frame, readable via
+// Register an element's id in item_state so ui_hit_test_frame fills its geometry each frame, readable via
 // ui_get_element_state_by_id. It does not set the scroll_target flag that ui_scroll_target sets (which would
 // reroute wheel input). Any item_state entry also enters hot/active arbitration, so a tracked container can
-// claim hover/press on its empty background (children still win via last-write-wins render order); it never
+// claim hover/press on its empty background (children still win via root-index then element-index order); it never
 // claims the wheel without the flag.
 void ui_track_element(FlLayoutId layout_id);
 

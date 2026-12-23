@@ -883,7 +883,7 @@ void ui_scroll_target(FlLayoutId layout_id) {
     item->flags |= FlItemFlags_scroll_target;
 }
 
-// Put the area in item_state so item_state_update fills its bounds from this frame's render command, without the
+// Put the area in item_state so ui_hit_test_frame fills its bounds from this frame's layout, without the
 // scroll_target flag (see ui_track_element in ui.h for the hot/active-arbitration side effect).
 
 void ui_track_element(FlLayoutId layout_id) {

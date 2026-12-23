@@ -1,8 +1,8 @@
 // Hit testing: per-frame refresh of the interactive item registry from the resolved layout.
 //
 // Only ids already present in UiShared.item_state are touched (ui_item_behavior creates them), so text, images
-// and other non-interactive elements never enter hit testing. Clip rects are tracked through the render
-// command stream's scissor pairs, since Clay culls against the screen and not against an enclosing clip.
+// and other non-interactive elements never enter hit testing. Clip rects come from the render command stream's
+// scissor pairs and, for tracked elements that emit no render command, from Clay's resolved layout clip bounds.
 
 #include "ui_hit_test.h"
 #include "animation.h"
@@ -122,12 +122,17 @@ static void item_set_geometry(FlUiCtx* self, ItemState* item, const Clay_Boundin
     const float top = fmaxf(item->state.pos.y, clip.min_y);
     const float right = fminf(item->state.pos.x + item->state.size.x, clip.max_x);
     const float bottom = fminf(item->state.pos.y + item->state.size.y, clip.max_y);
-    const bool has_area = right >= left && bottom >= top;
+    const bool has_area = right > left && bottom > top;
     const bool off_screen = right < 0 || left > self->layout_width || bottom < 0 || top > self->layout_height;
     item->state.visible = (has_area && !off_screen) ? 1 : 0;
 
-    item->hit_min = (Vec2) { left, top };
-    item->hit_max = (Vec2) { right, bottom };
+    if (has_area) {
+        item->hit_min = (Vec2) { left, top };
+        item->hit_max = (Vec2) { right, bottom };
+    } else {
+        item->hit_min = (Vec2) { 1.0f, 1.0f };
+        item->hit_max = (Vec2) { 0.0f, 0.0f };
+    }
 }
 
 // While something is active, only that item may become hot.

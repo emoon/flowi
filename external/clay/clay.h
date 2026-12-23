@@ -1366,6 +1366,9 @@ typedef struct { // todo get this struct into a single cache line
         bool collision;
         bool collapsed;
     } debugData;
+    Clay_BoundingBox clipBounds;
+    uint32_t resolvedGeneration;
+    bool hasClip;
 } Clay_LayoutElementHashMapItem;
 
 CLAY__ARRAY_DEFINE(Clay_LayoutElementHashMapItem, Clay__LayoutElementHashMapItemArray)
@@ -1396,6 +1399,8 @@ typedef struct {
     Clay_LayoutElement *layoutElement;
     Clay_Vector2 position;
     Clay_Vector2 nextChildOffset;
+    Clay_BoundingBox clipBounds;
+    bool hasClip;
     bool parentMovedThisFramed; // Used to relativise transitions
 } Clay__LayoutElementTreeNode;
 
@@ -2998,9 +3003,13 @@ void Clay__CalculateFinalLayout(float deltaTime, bool useStoredBoundingBoxes, bo
             targetAttachPosition.y += config->offset.y;
             rootPosition = targetAttachPosition;
         }
+        bool rootHasClip = false;
+        Clay_BoundingBox rootClipBounds = CLAY__DEFAULT_STRUCT;
         if (root->clipElementId) {
             Clay_LayoutElementHashMapItem *clipHashMapItem = Clay__GetHashMapItem(root->clipElementId);
             if (clipHashMapItem && !Clay__ElementIsOffscreen(&clipHashMapItem->boundingBox)) {
+                rootHasClip = true;
+                rootClipBounds = clipHashMapItem->boundingBox;
                 // Floating elements that are attached to scrolling contents won't be correctly positioned if external scroll handling is enabled, fix here
                 if (context->externalScrollHandlingEnabled) {
                     if (clipHashMapItem->layoutElement->config.clip.horizontal) {
@@ -3021,7 +3030,7 @@ void Clay__CalculateFinalLayout(float deltaTime, bool useStoredBoundingBoxes, bo
                 }
             }
         }
-        Clay__LayoutElementTreeNodeArray_Add(&dfsBuffer, CLAY__INIT(Clay__LayoutElementTreeNode) { .layoutElement = rootElement, .position = rootPosition, .nextChildOffset = { .x = (float)rootElement->config.layout.padding.left, .y = (float)rootElement->config.layout.padding.top } });
+        Clay__LayoutElementTreeNodeArray_Add(&dfsBuffer, CLAY__INIT(Clay__LayoutElementTreeNode) { .layoutElement = rootElement, .position = rootPosition, .nextChildOffset = { .x = (float)rootElement->config.layout.padding.left, .y = (float)rootElement->config.layout.padding.top }, .clipBounds = rootClipBounds, .hasClip = rootHasClip });
 
         context->treeNodeVisited.internalArray[0] = false;
         while (dfsBuffer.length > 0) {
@@ -3325,6 +3334,11 @@ void Clay__CalculateFinalLayout(float deltaTime, bool useStoredBoundingBoxes, bo
 
             Clay_LayoutElementHashMapItem *hashMapItem = Clay__GetHashMapItem(currentElement->id);
             hashMapItem->boundingBox = currentElementBoundingBox;
+            if (generateRenderCommands) {
+                hashMapItem->clipBounds = currentElementTreeNode->clipBounds;
+                hashMapItem->hasClip = currentElementTreeNode->hasClip;
+                hashMapItem->resolvedGeneration = hashMapItem->generation;
+            }
 
             if (currentElement->isTextElement) continue;
 
@@ -3376,6 +3390,21 @@ void Clay__CalculateFinalLayout(float deltaTime, bool useStoredBoundingBoxes, bo
                 scrollContainerData->contentSize = CLAY__INIT(Clay_Dimensions) {contentSizeCurrent.width + (float)(layoutConfig->padding.left + layoutConfig->padding.right), contentSizeCurrent.height + (float)(layoutConfig->padding.top + layoutConfig->padding.bottom) };
             }
 
+            bool childHasClip = currentElementTreeNode->hasClip;
+            Clay_BoundingBox childClipBounds = currentElementTreeNode->clipBounds;
+            if (!offscreen && (currentElement->config.clip.horizontal || currentElement->config.clip.vertical)) {
+                if (!childHasClip) {
+                    childClipBounds = currentElementBoundingBox;
+                    childHasClip = true;
+                } else {
+                    float minX = CLAY__MAX(childClipBounds.x, currentElementBoundingBox.x);
+                    float minY = CLAY__MAX(childClipBounds.y, currentElementBoundingBox.y);
+                    float maxX = CLAY__MIN(childClipBounds.x + childClipBounds.width, currentElementBoundingBox.x + currentElementBoundingBox.width);
+                    float maxY = CLAY__MIN(childClipBounds.y + childClipBounds.height, currentElementBoundingBox.y + currentElementBoundingBox.height);
+                    childClipBounds = CLAY__INIT(Clay_BoundingBox) { .x = minX, .y = minY, .width = maxX - minX, .height = maxY - minY };
+                }
+            }
+
             // Add children to the DFS buffer
             dfsBuffer.length += currentElement->children.length;
             for (int32_t i = 0; i < currentElement->children.length; ++i) {
@@ -3417,6 +3446,8 @@ void Clay__CalculateFinalLayout(float deltaTime, bool useStoredBoundingBoxes, bo
                     .layoutElement = childElement,
                     .position = CLAY__INIT(Clay_Vector2) { childPosition.x, childPosition.y },
                     .nextChildOffset = { .x = (float)childElement->config.layout.padding.left, .y = (float)childElement->config.layout.padding.top },
+                    .clipBounds = childClipBounds,
+                    .hasClip = childHasClip,
                 };
                 context->treeNodeVisited.internalArray[newNodeIndex] = false;
 
@@ -3509,61 +3540,20 @@ Clay_ElementHitInfo Clay_GetElementHitInfo(uint32_t elementId) {
     if (!item || item == &Clay_LayoutElementHashMapItem_DEFAULT || item->layoutElement == NULL) {
         return out;
     }
+    if (item->resolvedGeneration != item->generation) {
+        return out;
+    }
     int32_t elementIndex = (int32_t)(item->layoutElement - context->layoutElements.internalArray);
     if (elementIndex < 0 || elementIndex >= context->layoutElements.length) {
         return out;
     }
     out.boundingBox = item->boundingBox;
+    out.clipBounds = item->clipBounds;
     out.rootIndex = Clay__int32_tArray_GetValue(&context->layoutElementTreeRootIndices, elementIndex);
     out.elementIndex = elementIndex;
     out.found = true;
+    out.clipped = item->hasClip;
     out.offscreen = Clay__ElementIsOffscreen(&item->boundingBox);
-
-    uint32_t clipId = (uint32_t)Clay__int32_tArray_GetValue(&context->layoutElementClipElementIds, elementIndex);
-    float minX = 0.0f;
-    float minY = 0.0f;
-    float maxX = 0.0f;
-    float maxY = 0.0f;
-    bool hasClip = false;
-    for (int depth = 0; clipId != 0 && depth < 32; ++depth) {
-        Clay_LayoutElementHashMapItem *clipItem = Clay__GetHashMapItem(clipId);
-        if (!clipItem || clipItem == &Clay_LayoutElementHashMapItem_DEFAULT || clipItem->layoutElement == NULL) {
-            break;
-        }
-        float cMinX = clipItem->boundingBox.x;
-        float cMinY = clipItem->boundingBox.y;
-        float cMaxX = cMinX + clipItem->boundingBox.width;
-        float cMaxY = cMinY + clipItem->boundingBox.height;
-        if (!hasClip) {
-            minX = cMinX;
-            minY = cMinY;
-            maxX = cMaxX;
-            maxY = cMaxY;
-            hasClip = true;
-        } else {
-            if (cMinX > minX) minX = cMinX;
-            if (cMinY > minY) minY = cMinY;
-            if (cMaxX < maxX) maxX = cMaxX;
-            if (cMaxY < maxY) maxY = cMaxY;
-        }
-        int32_t clipIndex = (int32_t)(clipItem->layoutElement - context->layoutElements.internalArray);
-        if (clipIndex < 0 || clipIndex >= context->layoutElements.length) {
-            break;
-        }
-        uint32_t nextClipId = (uint32_t)Clay__int32_tArray_GetValue(&context->layoutElementClipElementIds, clipIndex);
-        if (nextClipId == clipId) {
-            break;
-        }
-        clipId = nextClipId;
-    }
-
-    if (hasClip) {
-        out.clipped = true;
-        out.clipBounds.x = minX;
-        out.clipBounds.y = minY;
-        out.clipBounds.width = maxX - minX;
-        out.clipBounds.height = maxY - minY;
-    }
     return out;
 }
 
