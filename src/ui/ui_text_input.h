@@ -29,10 +29,16 @@ struct FlTextInputState {
     char* buffer;
     u32 buffer_capacity;
     u32 buffer_length;
+    char* snapshot_buffer;
+    u32 snapshot_capacity;
+    u32 snapshot_length;
+    bool has_snapshot;
     f32 cursor_blink_t;
     f32 scroll_offset_x;
     f32 target_scroll_x;
     bool was_focused_last_frame;
+    bool has_shown;
+    u64 last_shown_frame;
     u64 focus_gained_frame;
     bool focus_requested;
     bool select_all_requested;

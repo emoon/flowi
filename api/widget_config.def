@@ -338,6 +338,10 @@ struct TextInputConfig {
     ///
     /// While a borderless input has focus, Up and Down do not move focus to another widget.
     borderless: bool,
+    /// Whether pressing Escape restores the text as of focus gain (or the last Enter) and clears focus.
+    ///
+    /// `Signal.cancelled` is still true on the frame Escape is pressed.
+    revert_on_cancel: bool,
     /// The settings shared by every widget.
     widget: WidgetConfig,
 }

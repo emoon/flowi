@@ -789,3 +789,419 @@ UTEST(text_input, paste_replaces_the_selection_and_counts_its_room) {
     ASSERT_TRUE(ui_text_input_paste(&state, &cfg, FL_S("1x2y3z4567")));
     ASSERT_TRUE_MSG(paste_equals(&state, "a123e"), "filtered, cut to the selection's room, and replacing it");
 }
+
+// revert_on_cancel and unfocused external sync (fl_text_input_sync_text).
+
+typedef struct RevertSyncState {
+    FlTextInputState* input;
+    FlString external;
+    bool sync_enabled;
+    bool hidden;
+    bool disable_revert;
+    FlSignal signal;
+} RevertSyncState;
+
+static void revert_sync_frame(void* user_data) {
+    RevertSyncState* st = (RevertSyncState*)user_data;
+    g_ui_ctx->physical_keyboard_available = true;
+    if (st->sync_enabled) {
+        fl_text_input_sync_text(st->input, st->external);
+    }
+    ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {
+        if (!st->hidden) {
+            st->signal
+                = fl_text_input_show(FL_S("revert_sync_input"), st->input, .revert_on_cancel = !st->disable_revert);
+        }
+    }
+}
+
+static void revert_sync_start(int* utest_result, RevertSyncState* st, FlApp** out_app) {
+    ASSERT_TRUE_MSG(render_fixture_get() != nullptr, "render fixture creation failed");
+    FlAppSettings settings = { .window_title = FL_S("revert sync"), .width = 400, .height = 200, .headless = true };
+    FlApp* app = fl_app_create(&settings);
+    ASSERT_TRUE_MSG(app != nullptr, "fl_app_create(headless) failed");
+    st->input = fl_text_input_create(64);
+    ASSERT_TRUE_MSG(st->input != nullptr, "fl_text_input_create failed");
+    *out_app = app;
+}
+
+static void revert_sync_focus(FlApp* app, RevertSyncState* st) {
+    fl_text_input_request_focus(st->input, false);
+    for_count(f, 3) {
+        fl_app_tick(app, st, revert_sync_frame);
+    }
+}
+
+static void revert_sync_ctrl_z(FlApp* app, RevertSyncState* st) {
+    fl_app_inject_key(app, FlKey_Left_Control, true);
+    fl_app_inject_key(app, FlKey_Z, true);
+    fl_app_tick(app, st, revert_sync_frame);
+    fl_app_inject_key(app, FlKey_Z, false);
+    fl_app_inject_key(app, FlKey_Left_Control, false);
+    fl_app_tick(app, st, revert_sync_frame);
+}
+
+UTEST(input, text_input_revert_on_cancel_restores_snapshot_and_clears_focus) {
+    RevertSyncState st = { 0 };
+    FlApp* app = nullptr;
+    revert_sync_start(utest_result, &st, &app);
+    RETURN_IF_TEST_FAILED();
+
+    fl_text_input_set_text(st.input, FL_S("initial"));
+    revert_sync_focus(app, &st);
+    ASSERT_TRUE_MSG(st.signal.focused, "field is focused");
+
+    fl_app_inject_text(app, FL_S("_edit"));
+    fl_app_tick(app, &st, revert_sync_frame);
+    ASSERT_TRUE_MSG(st.signal.text_changed, "typing reports text_changed");
+    ASSERT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("initial_edit")), "edit applied");
+
+    fl_app_inject_key(app, FlKey_Escape, true);
+    fl_app_tick(app, &st, revert_sync_frame);
+    EXPECT_TRUE_MSG(st.signal.cancelled, "Escape reports cancelled");
+    EXPECT_FALSE_MSG(st.signal.focused, "Escape clears signal.focused on the cancel frame");
+    EXPECT_FALSE_MSG(st.signal.text_changed, "Escape revert does not report text_changed");
+    EXPECT_EQ_MSG(fl_focused_id(), 0u, "Escape clears keyboard focus in UI context");
+    EXPECT_FALSE_MSG(fl_input_text_input_active(), "text input is no longer active after cancel");
+    EXPECT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("initial")),
+                    "Escape restores pre-focus buffer");
+
+    fl_app_inject_key(app, FlKey_Escape, false);
+    fl_app_tick(app, &st, revert_sync_frame);
+    EXPECT_FALSE_MSG(st.signal.focused, "focus stays cleared after Escape");
+    EXPECT_FALSE_MSG(st.signal.cancelled, "cancelled is a one-frame edge");
+
+    // Re-focusing takes a fresh snapshot (including from empty text).
+    fl_text_input_clear(st.input);
+    revert_sync_focus(app, &st);
+    ASSERT_TRUE_MSG(st.signal.focused, "field re-focused");
+    fl_app_inject_text(app, FL_S("temp"));
+    fl_app_tick(app, &st, revert_sync_frame);
+    ASSERT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("temp")), "second edit applied");
+
+    fl_app_inject_key(app, FlKey_Escape, true);
+    fl_app_tick(app, &st, revert_sync_frame);
+    EXPECT_TRUE_MSG(st.signal.cancelled, "second Escape reports cancelled");
+    EXPECT_EQ_MSG((int)fl_text_input_get_text(st.input).length, 0, "second Escape restores empty snapshot");
+
+    fl_text_input_destroy(st.input);
+    fl_app_destroy(app);
+}
+
+UTEST(input, text_input_revert_on_cancel_keeps_edit_on_enter_commit) {
+    RevertSyncState st = { 0 };
+    FlApp* app = nullptr;
+    revert_sync_start(utest_result, &st, &app);
+    RETURN_IF_TEST_FAILED();
+
+    fl_text_input_set_text(st.input, FL_S("42"));
+    revert_sync_focus(app, &st);
+    ASSERT_TRUE_MSG(st.signal.focused, "field is focused");
+
+    fl_app_inject_text(app, FL_S("0"));
+    fl_app_tick(app, &st, revert_sync_frame);
+    ASSERT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("420")), "edit applied");
+
+    fl_app_inject_key(app, FlKey_Enter, true);
+    fl_app_tick(app, &st, revert_sync_frame);
+    EXPECT_TRUE_MSG(st.signal.submitted, "Enter reports submitted");
+    EXPECT_FALSE_MSG(st.signal.cancelled, "Enter does not report cancelled");
+    EXPECT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("420")), "Enter keeps edited buffer");
+
+    // Enter refreshes the snapshot: further edits cancelled with Escape restore the committed value ("420").
+    fl_app_inject_key(app, FlKey_Enter, false);
+    fl_app_inject_text(app, FL_S("9"));
+    fl_app_tick(app, &st, revert_sync_frame);
+    ASSERT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("4209")), "post-Enter edit applied");
+
+    fl_app_inject_key(app, FlKey_Escape, true);
+    fl_app_tick(app, &st, revert_sync_frame);
+    EXPECT_TRUE_MSG(st.signal.cancelled, "Escape after Enter reports cancelled");
+    EXPECT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("420")),
+                    "Escape after Enter restores committed value");
+
+    fl_text_input_destroy(st.input);
+    fl_app_destroy(app);
+}
+
+UTEST(input, text_input_sync_text_updates_unfocused_and_preserves_focused_edits) {
+    RevertSyncState st = { .external = FL_S("v1"), .sync_enabled = true };
+    FlApp* app = nullptr;
+    revert_sync_start(utest_result, &st, &app);
+    RETURN_IF_TEST_FAILED();
+
+    // Unfocused: external value syncs into the widget.
+    fl_app_tick(app, &st, revert_sync_frame);
+    EXPECT_FALSE(st.signal.focused);
+    EXPECT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("v1")), "initial external sync");
+
+    st.external = FL_S("v2");
+    fl_app_tick(app, &st, revert_sync_frame);
+    EXPECT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("v2")), "unfocused external update syncs");
+
+    // Focus and edit: external updates must not clobber in-progress edits.
+    revert_sync_focus(app, &st);
+    ASSERT_TRUE_MSG(st.signal.focused, "field is focused");
+
+    fl_app_inject_text(app, FL_S("_wip"));
+    fl_app_tick(app, &st, revert_sync_frame);
+    ASSERT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("v2_wip")), "user edit applied");
+
+    st.external = FL_S("v3");
+    fl_app_tick(app, &st, revert_sync_frame);
+    EXPECT_TRUE_MSG(st.signal.focused, "field remains focused");
+    EXPECT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("v2_wip")),
+                    "external update does not overwrite focused edit");
+
+    // Escape with revert_on_cancel releases focus and restores pre-focus snapshot on that frame;
+    // on the next frame (now unfocused), external sync resumes and picks up "v3".
+    fl_app_inject_key(app, FlKey_Escape, true);
+    fl_app_tick(app, &st, revert_sync_frame);
+    EXPECT_TRUE(st.signal.cancelled);
+    EXPECT_FALSE(st.signal.focused);
+    EXPECT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("v2")), "Escape restores pre-focus text");
+
+    fl_app_inject_key(app, FlKey_Escape, false);
+    fl_app_tick(app, &st, revert_sync_frame);
+    EXPECT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("v3")),
+                    "external update syncs once unfocused again");
+
+    // Empty external value syncs cleanly when unfocused.
+    st.external = FL_S("");
+    fl_app_tick(app, &st, revert_sync_frame);
+    EXPECT_EQ_MSG((int)fl_text_input_get_text(st.input).length, 0, "empty external value syncs when unfocused");
+
+    fl_text_input_destroy(st.input);
+    fl_app_destroy(app);
+}
+
+UTEST(input, text_input_undo_is_reset_after_revert_and_sync) {
+    RevertSyncState st = { 0 };
+    FlApp* app = nullptr;
+    revert_sync_start(utest_result, &st, &app);
+    RETURN_IF_TEST_FAILED();
+
+    // Non-empty snapshot: edit with Backspace, cancel, refocus, Ctrl+Z must not replay stale deletion.
+    fl_text_input_set_text(st.input, FL_S("hello"));
+    revert_sync_focus(app, &st);
+    fl_app_inject_key(app, FlKey_Backspace, true);
+    fl_app_tick(app, &st, revert_sync_frame);
+    fl_app_inject_key(app, FlKey_Backspace, false);
+    fl_app_tick(app, &st, revert_sync_frame);
+    ASSERT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("hell")), "Backspace applied");
+
+    fl_app_inject_key(app, FlKey_Escape, true);
+    fl_app_tick(app, &st, revert_sync_frame);
+    fl_app_inject_key(app, FlKey_Escape, false);
+    ASSERT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("hello")), "reverted to hello");
+
+    revert_sync_focus(app, &st);
+    revert_sync_ctrl_z(app, &st);
+    EXPECT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("hello")),
+                    "Ctrl+Z after revert must not corrupt restored text");
+
+    // Empty snapshot: type, Backspace, cancel, refocus, Ctrl+Z must stay empty.
+    fl_app_inject_key(app, FlKey_Escape, true);
+    fl_app_tick(app, &st, revert_sync_frame);
+    fl_app_inject_key(app, FlKey_Escape, false);
+    fl_text_input_clear(st.input);
+    revert_sync_focus(app, &st);
+    fl_app_inject_text(app, FL_S("abcdefgh"));
+    fl_app_tick(app, &st, revert_sync_frame);
+    fl_app_inject_key(app, FlKey_Backspace, true);
+    fl_app_tick(app, &st, revert_sync_frame);
+    fl_app_inject_key(app, FlKey_Backspace, false);
+    fl_app_tick(app, &st, revert_sync_frame);
+
+    fl_app_inject_key(app, FlKey_Escape, true);
+    fl_app_tick(app, &st, revert_sync_frame);
+    fl_app_inject_key(app, FlKey_Escape, false);
+    ASSERT_EQ_MSG((int)fl_text_input_get_text(st.input).length, 0, "reverted to empty");
+
+    revert_sync_focus(app, &st);
+    revert_sync_ctrl_z(app, &st);
+    EXPECT_EQ_MSG((int)fl_text_input_get_text(st.input).length, 0, "Ctrl+Z after empty revert must keep buffer empty");
+
+    // External sync while unfocused also resets stale undo history.
+    fl_app_inject_text(app, FL_S("draft"));
+    fl_app_tick(app, &st, revert_sync_frame);
+    fl_set_focus_id(0);
+    st.sync_enabled = true;
+    st.external = FL_S("synced");
+    // Tick through the blur transition until the field reports unfocused, then once more to sync.
+    for_count(f, 3) {
+        fl_app_tick(app, &st, revert_sync_frame);
+        if (!st.signal.focused) {
+            break;
+        }
+    }
+    ASSERT_FALSE_MSG(st.signal.focused, "field reported unfocused");
+    fl_app_tick(app, &st, revert_sync_frame);
+    ASSERT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("synced")), "external sync applied");
+
+    st.sync_enabled = false;
+    revert_sync_focus(app, &st);
+    revert_sync_ctrl_z(app, &st);
+    EXPECT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("synced")),
+                    "Ctrl+Z after sync_text must not replay pre-sync edits");
+
+    fl_text_input_destroy(st.input);
+    fl_app_destroy(app);
+}
+
+typedef struct TabBlurState {
+    FlTextInputState* a;
+    FlTextInputState* b;
+    FlString external_a;
+    FlSignal sig_a;
+} TabBlurState;
+
+static void tab_blur_frame(void* user_data) {
+    TabBlurState* st = (TabBlurState*)user_data;
+    g_ui_ctx->physical_keyboard_available = true;
+    fl_text_input_sync_text(st->a, st->external_a);
+    ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {
+        st->sig_a = fl_text_input_show(FL_S("field_a"), st->a, .revert_on_cancel = true);
+        fl_text_input_show(FL_S("field_b"), st->b, .revert_on_cancel = true);
+    }
+}
+
+UTEST(input, text_input_sync_preserves_draft_until_after_tab_blur_frame) {
+    ASSERT_TRUE_MSG(render_fixture_get() != nullptr, "render fixture creation failed");
+    FlAppSettings settings = { .window_title = FL_S("tab blur"), .width = 400, .height = 200, .headless = true };
+    FlApp* app = fl_app_create(&settings);
+    ASSERT_TRUE_MSG(app != nullptr, "fl_app_create(headless) failed");
+
+    TabBlurState st = {
+        .a = fl_text_input_create(64),
+        .b = fl_text_input_create(64),
+        .external_a = FL_S("model"),
+    };
+    ASSERT_TRUE(st.a != nullptr && st.b != nullptr);
+
+    fl_app_tick(app, &st, tab_blur_frame);
+    fl_text_input_request_focus(st.a, false);
+    for_count(f, 3) {
+        fl_app_tick(app, &st, tab_blur_frame);
+    }
+    ASSERT_TRUE_MSG(st.sig_a.focused, "field A is focused");
+
+    fl_app_inject_text(app, FL_S("_edit"));
+    fl_app_tick(app, &st, tab_blur_frame);
+    ASSERT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.a), FL_S("model_edit")), "draft edited");
+
+    // Tab moves focus to field B; draft must stay intact through the first frame reporting focused == false.
+    fl_app_inject_key(app, FlKey_Tab, true);
+    bool saw_blur = false;
+    for_count(f, 4) {
+        fl_app_tick(app, &st, tab_blur_frame);
+        fl_app_inject_key(app, FlKey_Tab, false);
+        EXPECT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.a), FL_S("model_edit")),
+                        "sync_text must not overwrite draft before or on the blur frame");
+        if (!st.sig_a.focused) {
+            saw_blur = true;
+            break;
+        }
+    }
+    ASSERT_TRUE_MSG(saw_blur, "field A reported focus loss after Tab");
+
+    // On the next frame after blur, external sync resumes.
+    fl_app_tick(app, &st, tab_blur_frame);
+    EXPECT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.a), FL_S("model")),
+                    "sync_text updates on the frame after blur");
+
+    fl_text_input_destroy(st.a);
+    fl_text_input_destroy(st.b);
+    fl_app_destroy(app);
+}
+
+UTEST(input, text_input_hidden_focused_field_expires_focus_and_snapshot) {
+    RevertSyncState st = { .external = FL_S("first"), .sync_enabled = true };
+    FlApp* app = nullptr;
+    revert_sync_start(utest_result, &st, &app);
+    RETURN_IF_TEST_FAILED();
+
+    fl_app_tick(app, &st, revert_sync_frame);
+    revert_sync_focus(app, &st);
+    ASSERT_TRUE_MSG(st.signal.focused, "field is focused");
+
+    // Hide the focused field for two frames and update external value while hidden.
+    st.hidden = true;
+    fl_set_focus_id(0);
+    fl_app_tick(app, &st, revert_sync_frame);
+    st.external = FL_S("second");
+    fl_app_tick(app, &st, revert_sync_frame);
+
+    // Show again: sync_text updates on return and refocus snapshots the new value ("second"), not "first".
+    st.hidden = false;
+    fl_app_tick(app, &st, revert_sync_frame);
+    EXPECT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("second")),
+                    "hidden field syncs external value on return");
+
+    revert_sync_focus(app, &st);
+    fl_app_inject_text(app, FL_S("_tmp"));
+    fl_app_tick(app, &st, revert_sync_frame);
+    fl_app_inject_key(app, FlKey_Escape, true);
+    fl_app_tick(app, &st, revert_sync_frame);
+    EXPECT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("second")),
+                    "Escape restores fresh snapshot after hidden gap");
+
+    fl_text_input_destroy(st.input);
+    fl_app_destroy(app);
+}
+
+UTEST(input, text_input_revert_off_keeps_edit_and_long_snapshot_grows) {
+    RevertSyncState st = { .disable_revert = true };
+    FlApp* app = nullptr;
+    revert_sync_start(utest_result, &st, &app);
+    RETURN_IF_TEST_FAILED();
+
+    // Default revert_on_cancel = false keeps edited text and focus on Escape.
+    fl_text_input_set_text(st.input, FL_S("keep"));
+    revert_sync_focus(app, &st);
+    fl_app_inject_text(app, FL_S("!"));
+    fl_app_tick(app, &st, revert_sync_frame);
+    fl_app_inject_key(app, FlKey_Escape, true);
+    fl_app_tick(app, &st, revert_sync_frame);
+    fl_app_inject_key(app, FlKey_Escape, false);
+    EXPECT_TRUE_MSG(st.signal.cancelled, "Escape still reports cancelled when revert_on_cancel is false");
+    EXPECT_TRUE_MSG(st.signal.focused, "Escape keeps focus when revert_on_cancel is false");
+    EXPECT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("keep!")),
+                    "Escape keeps edited buffer when revert_on_cancel is false");
+
+    // Snapshot buffer grows cleanly past the 256-byte floor.
+    fl_set_focus_id(0);
+    fl_app_tick(app, &st, revert_sync_frame);
+    st.disable_revert = false;
+    char long_text[320];
+    memset(long_text, 'a', sizeof(long_text));
+    const FlString long_str = { .data = long_text, .length = sizeof(long_text), .is_static = 0 };
+    fl_text_input_set_text(st.input, long_str);
+    revert_sync_focus(app, &st);
+    fl_app_inject_text(app, FL_S("Z"));
+    fl_app_tick(app, &st, revert_sync_frame);
+    fl_app_inject_key(app, FlKey_Escape, true);
+    fl_app_tick(app, &st, revert_sync_frame);
+    EXPECT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), long_str),
+                    "long snapshot (>256 bytes) restores intact on Escape");
+
+    fl_text_input_destroy(st.input);
+    fl_app_destroy(app);
+}
+
+UTEST(text_input, set_text_and_sync_text_reject_oversized_lengths) {
+    FlTextInputState* state = fl_text_input_create(64);
+    ASSERT_TRUE(state != nullptr);
+    fl_text_input_set_text(state, FL_S("safe"));
+
+    const FlString oversized = { .data = "x", .length = (u64)UINT32_MAX + 1ULL, .is_static = 0 };
+    fl_text_input_set_text(state, oversized);
+    EXPECT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(state), FL_S("safe")),
+                    "set_text ignores lengths past the editor limit");
+
+    fl_text_input_sync_text(state, oversized);
+    EXPECT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(state), FL_S("safe")),
+                    "sync_text ignores lengths past the editor limit");
+
+    fl_text_input_destroy(state);
+}

@@ -1005,7 +1005,7 @@ pub use slider::{
 
 /// An editable text field (inline rename, search box, any editable value). The handle closes on [`Drop`];
 /// the field is driven with [`clear`](TextInput::clear) / [`show`](TextInput::show) /
-/// [`set_text`](TextInput::set_text) / [`text`](TextInput::text).
+/// [`set_text`](TextInput::set_text) / [`sync_text`](TextInput::sync_text) / [`text`](TextInput::text).
 pub use generated::text_input::TextInput;
 
 impl TextInput {

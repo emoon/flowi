@@ -437,6 +437,7 @@ EXPORTS
     fl_text_input_set_text
     fl_text_input_show
     fl_text_input_show_impl
+    fl_text_input_sync_text
     fl_text_measure
     fl_text_offset_to_x
     fl_text_styled

@@ -17,6 +17,11 @@ api TextInput {
     [drop] destroy(state: *TextInputState)
     /// Replaces the text with a copy of `text` and moves the cursor to the end.
     [borrowed] set_text(state: *TextInputState, text: String)
+    /// Replaces the text with a copy of `text` if the field does not have focus.
+    ///
+    /// Call this inside a frame callback with the external value so updates show while unfocused without overwriting
+    /// in-progress edits while focused.
+    [manual] [borrowed] sync_text(state: *TextInputState, text: String)
     /// Returns the current text.
     ///
     /// The string points into the field's buffer. It stays valid until the text next changes, from code or from the

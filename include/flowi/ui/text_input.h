@@ -31,6 +31,11 @@ FL_API FlTextInputState* fl_text_input_create(uint32_t capacity);
 FL_API void fl_text_input_destroy(FlTextInputState* state);
 // Replaces the text with a copy of `text` and moves the cursor to the end.
 FL_API void fl_text_input_set_text(FlTextInputState* state, FlString text);
+// Replaces the text with a copy of `text` if the field does not have focus.
+//
+// Call this inside a frame callback with the external value so updates show while unfocused without overwriting
+// in-progress edits while focused.
+FL_API void fl_text_input_sync_text(FlTextInputState* state, FlString text);
 // Returns the current text.
 //
 // The string points into the field's buffer. It stays valid until the text next changes, from code or from the

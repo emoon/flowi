@@ -510,6 +510,10 @@ pub struct TextInputConfig {
     ///
     /// While a borderless input has focus, Up and Down do not move focus to another widget.
     pub borderless: bool,
+    /// Whether pressing Escape restores the text as of focus gain (or the last Enter) and clears focus.
+    ///
+    /// `Signal.cancelled` is still true on the frame Escape is pressed.
+    pub revert_on_cancel: bool,
     /// The settings shared by every widget.
     pub widget: crate::sys::WidgetConfig,
 }
@@ -528,6 +532,7 @@ const _: () = {
     assert!(core::mem::offset_of!(TextInputConfig, border_width) == 64, "TextInputConfig.border_width offset drift");
     assert!(core::mem::offset_of!(TextInputConfig, show_character_count) == 68, "TextInputConfig.show_character_count offset drift");
     assert!(core::mem::offset_of!(TextInputConfig, borderless) == 69, "TextInputConfig.borderless offset drift");
+    assert!(core::mem::offset_of!(TextInputConfig, revert_on_cancel) == 70, "TextInputConfig.revert_on_cancel offset drift");
     assert!(core::mem::offset_of!(TextInputConfig, widget) == 72, "TextInputConfig.widget offset drift");
 };
 

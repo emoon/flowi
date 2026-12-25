@@ -1,10 +1,12 @@
 #include "ui_text_edit.h"
 #include <core/arena.h>
 #include <core/memory.h>
+#include <flowi/ui/text_input.h>
 #include "font_cache.h"
 #include "ui_private.h"
 #include "ui_text_buffer.h"
 #include <ctype.h>
+#include <limits.h>
 #include <string.h>
 
 // All required macros and callbacks must be defined before including stb_textedit.h; see that header for
@@ -159,18 +161,33 @@ void ui_text_input_destroy(FlTextInputState* state) {
     }
 }
 
-// Collapse the cursor and selection to one position.
-static void place_cursor(FlTextInputState* state, int pos) {
+// Reset stb undo/redo history and collapse the cursor and selection to one position.
+static void reset_editor_state(FlTextInputState* state, int pos) {
     if (!state->stb_state) {
         return;
     }
+    stb_textedit_initialize_state(STB_STATE(state), 1);
     STB_STATE(state)->cursor = pos;
     STB_STATE(state)->select_start = pos;
     STB_STATE(state)->select_end = pos;
 }
 
+// stb_textedit uses signed int positions; cap length so capacity + slack and cursor stay in range.
+static const u64 s_max_text_length = (u64)(INT_MAX - 64);
+
+static bool text_input_has_buffer(const FlTextInputState* state) {
+    return state && state->buffer;
+}
+
+static bool text_fits_editor(FlString text) {
+    if (text.length > s_max_text_length) {
+        return false;
+    }
+    return text.length == 0 || text.data != nullptr;
+}
+
 void ui_text_input_set_text(FlTextInputState* state, FlString text) {
-    if (!state || !state->buffer) {
+    if (!text_input_has_buffer(state) || !text_fits_editor(text)) {
         return;
     }
 
@@ -181,13 +198,32 @@ void ui_text_input_set_text(FlTextInputState* state, FlString text) {
         state->buffer_capacity = new_capacity;
     }
 
-    if (text.length > 0 && text.data) {
+    if (text.length > 0) {
         memory_copy(state->buffer, state->buffer_capacity, text.data, text.length);
     }
     state->buffer_length = (u32)text.length;
     state->buffer[state->buffer_length] = '\0';
 
-    place_cursor(state, (int)text.length);
+    reset_editor_state(state, (int)text.length);
+}
+
+static bool is_state_focused(const FlTextInputState* state) {
+    if (!state->was_focused_last_frame) {
+        return false;
+    }
+    return state->has_shown && (g_ui_ctx->frame_counter <= state->last_shown_frame + 1);
+}
+
+void fl_text_input_sync_text(FlTextInputState* state, FlString text) {
+    if (!text_input_has_buffer(state) || is_state_focused(state)) {
+        return;
+    }
+    if (fl_string_equals(ui_text_input_get_text(state), text)) {
+        return;
+    }
+    ui_text_input_set_text(state, text);
+    state->scroll_offset_x = 0.0f;
+    state->target_scroll_x = 0.0f;
 }
 
 FlString ui_text_input_get_text(const FlTextInputState* state) {
@@ -203,7 +239,9 @@ void ui_text_input_clear(FlTextInputState* state) {
     }
     state->buffer_length = 0;
     state->buffer[0] = '\0';
-    place_cursor(state, 0);
+    state->scroll_offset_x = 0.0f;
+    state->target_scroll_x = 0.0f;
+    reset_editor_state(state, 0);
 }
 
 static bool is_utf8_cont(char c) {

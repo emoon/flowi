@@ -9,6 +9,7 @@
 #include <ui/ui_types.h>
 #include "ui.h"
 #include "ui_private.h"
+#include "ui_text_buffer.h"
 #include "ui_text_edit.h"
 #include "ui_tokens.h"
 #include "ui_variant_helpers.h"
@@ -348,20 +349,97 @@ static void open_virtual_keyboard(const TextField* f, FlString label) {
     ctx->vk_target_text_input = f->state;
 }
 
-// Per-frame work of a focused field: the virtual keyboard on the frame focus arrives, then the keyboard.
-static void update_focused(const TextField* f, FlString label, FlSignal* signal) {
+// Snapshot the buffer on focus gain so Escape can restore it when revert_on_cancel is enabled.
+static void snapshot_text(FlTextInputState* state) {
+    if (state->buffer_length > 0) {
+        const u32 needed = state->buffer_length + 1;
+        text_buffer_grow(state->arena, &state->snapshot_buffer, &state->snapshot_capacity, 0, needed);
+        memory_copy(state->snapshot_buffer, state->snapshot_capacity, state->buffer, state->buffer_length);
+        state->snapshot_buffer[state->buffer_length] = '\0';
+    }
+    state->snapshot_length = state->buffer_length;
+    state->has_snapshot = true;
+}
+
+// Restore the pre-focus snapshot and release keyboard focus on Escape while preserving signal->cancelled.
+static void revert_and_unfocus(const TextField* f, FlLayoutId input_id, FlSignal* signal) {
     FlTextInputState* state = f->state;
+    if (state->has_snapshot) {
+        const FlString snapshot = { .data = state->snapshot_buffer, .length = state->snapshot_length, .is_static = 0 };
+        ui_text_input_set_text(state, snapshot);
+        state->scroll_offset_x = 0.0f;
+        state->target_scroll_x = 0.0f;
+        state->has_snapshot = false;
+    }
+
+    const u32 clay_id = ui_layout_id_to_clay_id(input_id);
+    if (f->ctx->focused_id == clay_id) {
+        f->ctx->focused_id = 0;
+    }
+    ItemState* item = hashmap_get(&f->ctx->shared->item_state, clay_id);
+    if (item) {
+        item->state.focused = 0;
+    }
+
+    signal->focused = false;
+    signal->text_changed = false;
+    state->was_focused_last_frame = false;
+}
+
+static void expire_stale_focus(FlTextInputState* state, u64 frame_counter) {
+    const bool continuous = state->has_shown && (frame_counter == state->last_shown_frame + 1);
+    if (!continuous) {
+        state->was_focused_last_frame = false;
+        state->has_snapshot = false;
+    }
+    state->last_shown_frame = frame_counter;
+    state->has_shown = true;
+}
+
+static void on_focus_gained(const TextField* f, FlString label) {
+    if (f->cfg->revert_on_cancel) {
+        snapshot_text(f->state);
+    }
+    open_virtual_keyboard(f, label);
+}
+
+static bool handle_revert_or_submit(const TextField* f, FlLayoutId input_id, FlSignal* signal) {
+    if (!f->cfg->revert_on_cancel) {
+        return false;
+    }
+    if (signal->cancelled) {
+        revert_and_unfocus(f, input_id, signal);
+        return true;
+    }
+    if (signal->submitted) {
+        snapshot_text(f->state);
+    }
+    return false;
+}
+
+// Per-frame work of a focused field: snapshot and virtual keyboard on focus gain, then keyboard handling.
+static void update_focused(const TextField* f, FlString label, FlLayoutId input_id, FlSignal* signal) {
+    FlTextInputState* state = f->state;
+    expire_stale_focus(state, f->ctx->frame_counter);
+
     const bool gained = signal->focused && !state->was_focused_last_frame;
     state->was_focused_last_frame = signal->focused;
 
+    if (!signal->focused) {
+        state->has_snapshot = false;
+        return;
+    }
     if (gained) {
-        open_virtual_keyboard(f, label);
+        on_focus_gained(f, label);
     }
-    if (signal->focused) {
-        f->ctx->text_input_focused_this_frame = true;
-        handle_keyboard(f, signal);
+
+    handle_keyboard(f, signal);
+    if (handle_revert_or_submit(f, input_id, signal)) {
+        return;
     }
-    if (signal->focused && f->cfg->borderless) {
+
+    f->ctx->text_input_focused_this_frame = true;
+    if (f->cfg->borderless) {
         fl_consume_nav_up();
         fl_consume_nav_down();
     }
@@ -447,7 +525,7 @@ FlSignal ui_text_input(FlString label, FlTextInputState* state, FlTextInputConfi
         ctx->focused_id = ui_layout_id_to_clay_id(input_id);
     }
 
-    update_focused(&field, label, &signal);
+    update_focused(&field, label, input_id, &signal);
     render_field(&field, input_id, signal.focused);
 
     if (ctx->active_virtual_keyboard && ctx->vk_target_text_input == state) {

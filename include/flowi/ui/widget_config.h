@@ -341,6 +341,10 @@ typedef struct FlTextInputConfig {
     //
     // While a borderless input has focus, Up and Down do not move focus to another widget.
     bool borderless;
+    // Whether pressing Escape restores the text as of focus gain (or the last Enter) and clears focus.
+    //
+    // `FlSignal.cancelled` is still true on the frame Escape is pressed.
+    bool revert_on_cancel;
     // The settings shared by every widget.
     FlWidgetConfig widget;
 } FlTextInputConfig;
