@@ -111,6 +111,8 @@ FL_API bool fl_dock_panel_visible(uint64_t id);
 //
 // A panel that is being dragged, or one that is not in the layout, has no tile.
 FL_API uint32_t fl_dock_panel_leaf(uint64_t id);
+// Returns true if a panel is being dragged on the current workspace.
+FL_API bool fl_dock_is_dragging(void);
 // Returns true if a panel has a place in the layout but was not declared this frame.
 FL_API bool fl_dock_panel_reserved(uint64_t id);
 // Returns the size of the content area of a panel, in logical pixels.

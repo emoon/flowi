@@ -261,7 +261,7 @@ static bool painter_prepare_line(const Painter* p, float x, float y, FlString te
 
     // Top-left anchored like painter_text: the baseline sits one ascent below y, at the styled size. Letter spacing
     // is authored px; it scales with text_scale.
-    FlFontMetrics vm = font_cache_get_font_metrics(p->font_cache, style.font_id, size_px);
+    FlFontMetrics vm = font_cache_get_font_vmetrics(p->font_cache, style.font_id, size_px);
     *out = (StyledLine) {
         .shaped = font_cache_shape_line(p->font_cache, style.font_id, size_q4, (TabbedLine) { text, style.tab_width }),
         .style = { .font = style.font_id, .size_q4 = size_q4, .scale = 1.0f },

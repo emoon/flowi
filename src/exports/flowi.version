@@ -70,6 +70,7 @@ FLOWI_1.0 {
     fl_dock_dock_outer;
     fl_dock_dock_outer_share;
     fl_dock_family_filter;
+    fl_dock_is_dragging;
     fl_dock_panel;
     fl_dock_panel_end;
     fl_dock_panel_family;

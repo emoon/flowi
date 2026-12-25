@@ -15,7 +15,7 @@ extern "C" {
 
 typedef struct FlVfsMount FlVfsMount;
 
-// The vertical metrics of a font at one size, in logical pixels.
+// The metrics of a font at one size, in logical pixels.
 //
 // This is returned by `fl_font_metrics`. It does not depend on any text, so it is stable for centering text that
 // changes, such as a counter.
@@ -26,6 +26,8 @@ typedef struct FlFontMetrics {
     float descent;
     // The height of a line at this size.
     float line_height;
+    // The advance of one printable ASCII glyph for a fixed-pitch font (0 if proportional or unavailable).
+    float advance;
 } FlFontMetrics;
 
 // Loading and choosing fonts.
@@ -81,7 +83,7 @@ FL_API bool fl_font_is_fixed_pitch(FlFontId font);
 // Returns false if any font failed to load. Call it once after starting your fonts in setup, before the first
 // frame is drawn.
 FL_API bool fl_font_ensure_loaded(void);
-// Returns the vertical metrics of `font` at `size` pixels.
+// Returns the metrics of `font` at `size` pixels.
 //
 // Fractions are allowed. A `size` of 0 uses the font's default size, and font 0 is the active font. A font that
 // is not loaded gives all zeroes.

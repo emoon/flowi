@@ -2,7 +2,7 @@
 
 pub enum FlVfsMount {}
 
-/// The vertical metrics of a font at one size, in logical pixels.
+/// The metrics of a font at one size, in logical pixels.
 ///
 /// This is returned by `fl_font_metrics`. It does not depend on any text, so it is stable for centering text that
 /// changes, such as a counter.
@@ -15,14 +15,17 @@ pub struct FontMetrics {
     pub descent: f32,
     /// The height of a line at this size.
     pub line_height: f32,
+    /// The advance of one printable ASCII glyph for a fixed-pitch font (0 if proportional or unavailable).
+    pub advance: f32,
 }
 
 const _: () = {
-    assert!(core::mem::size_of::<FontMetrics>() == 12, "FontMetrics size drift");
+    assert!(core::mem::size_of::<FontMetrics>() == 16, "FontMetrics size drift");
     assert!(core::mem::align_of::<FontMetrics>() == 4, "FontMetrics align drift");
     assert!(core::mem::offset_of!(FontMetrics, ascent) == 0, "FontMetrics.ascent offset drift");
     assert!(core::mem::offset_of!(FontMetrics, descent) == 4, "FontMetrics.descent offset drift");
     assert!(core::mem::offset_of!(FontMetrics, line_height) == 8, "FontMetrics.line_height offset drift");
+    assert!(core::mem::offset_of!(FontMetrics, advance) == 12, "FontMetrics.advance offset drift");
 };
 
 // Loading and choosing fonts.
@@ -79,7 +82,7 @@ extern "C" {
     /// Returns false if any font failed to load. Call it once after starting your fonts in setup, before the first
     /// frame is drawn.
     pub fn fl_font_ensure_loaded() -> bool;
-    /// Returns the vertical metrics of `font` at `size` pixels.
+    /// Returns the metrics of `font` at `size` pixels.
     ///
     /// Fractions are allowed. A `size` of 0 uses the font's default size, and font 0 is the active font. A font that
     /// is not loaded gives all zeroes.

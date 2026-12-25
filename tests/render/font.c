@@ -148,6 +148,7 @@ UTEST(font_cache, measure_text_freetype) {
         { fm.ascent, m.ascent, 0.0001f, "font metrics ascent matches measurement" },
         { fm.descent, m.descent, 0.0001f, "font metrics descent matches measurement" },
         { fm.line_height, m.height, 0.0001f, "font metrics line height matches measurement" },
+        { fm.advance, 0.0f, 0.0001f, "face missing printable ASCII reports zero advance" },
     };
     check_near_cases(utest_result, metrics, sizeof_array(metrics));
 
@@ -156,8 +157,13 @@ UTEST(font_cache, measure_text_freetype) {
                         && unknown.descent == 0.0f,
                     "unknown font measures as zeroed metrics");
     FlFontMetrics unknown_fm = font_cache_get_font_metrics(cache, 9999, 32.0f);
-    ASSERT_TRUE_MSG(unknown_fm.ascent == 0.0f && unknown_fm.descent == 0.0f && unknown_fm.line_height == 0.0f,
-                    "unknown font reports zeroed font metrics");
+    const NearCase unknown_metrics[] = {
+        { unknown_fm.ascent, 0.0f, 0.0001f, "unknown font reports zero ascent" },
+        { unknown_fm.descent, 0.0f, 0.0001f, "unknown font reports zero descent" },
+        { unknown_fm.line_height, 0.0f, 0.0001f, "unknown font reports zero line height" },
+        { unknown_fm.advance, 0.0f, 0.0001f, "unknown font reports zero advance" },
+    };
+    check_near_cases(utest_result, unknown_metrics, sizeof_array(unknown_metrics));
 
     font_cache_destroy(cache);
 }
@@ -182,6 +188,8 @@ UTEST(font_cache, measure_text_default_font) {
           "three cells plus exactly two spacing gaps (n−1)" },
         { font_cache_get_font_metrics(cache, font, 0.0f).line_height, 16.0f, 0.0001f,
           "font metrics report the cell height" },
+        { font_cache_get_font_metrics(cache, font, 0.0f).advance, 16.0f, 0.0001f,
+          "font metrics report the cell advance" },
     };
     check_near_cases(utest_result, cases, sizeof_array(cases));
 
@@ -639,6 +647,19 @@ UTEST(font_cache, fixed_pitch_is_detected_from_advances) {
         { font_cache_is_fixed_pitch(cache, 9999), false, "an unknown font is not fixed pitch" },
     };
     check_bool_cases(utest_result, detected, sizeof_array(detected));
+
+    FlFontMetrics mono_fm = font_cache_get_font_metrics(cache, mono, 16.0f);
+    FlTextMetrics mono_cell = measure(cache, FL_S("0000"), mono, 16.0f, 0.0f);
+    ASSERT_TRUE_MSG(mono_fm.line_height > 0.0f && mono_fm.advance > 0.0f,
+                    "fixed-pitch metrics report height and advance");
+    ASSERT_NEAR_MSG(mono_fm.advance, mono_cell.width / 4.0f, 0.0001f,
+                    "fixed-pitch advance matches measured cell width");
+    ASSERT_NEAR_MSG(font_cache_get_font_metrics(cache, uneven, 16.0f).advance, 0.0f, 0.0001f,
+                    "proportional font reports zero advance");
+    ASSERT_NEAR_MSG(font_cache_get_font_metrics(cache, partial, 16.0f).advance, 0.0f, 0.0001f,
+                    "partial font reports zero advance");
+    ASSERT_NEAR_MSG(font_cache_get_font_metrics(cache, builtin, 16.0f).advance, 8.0f, 0.0001f,
+                    "built-in font reports cell advance");
 
     font_cache_destroy(cache);
 }

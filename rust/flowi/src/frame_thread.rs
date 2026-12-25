@@ -19,7 +19,7 @@ use std::thread::{self, ThreadId};
 use crate::sys;
 
 use crate::generated::widget_config::{ButtonConfig, TextInputConfig};
-use crate::{Button, Font, LayoutId, Popup, TextInput, Theme};
+use crate::{Button, Dock, Font, LayoutId, Popup, TextInput, Theme};
 
 /// The thread of the live application and whether it owns a UI context.
 #[derive(Clone, Copy)]
@@ -134,6 +134,19 @@ impl Button {
                 sys_cfg,
             )
         }
+    }
+}
+
+impl Dock {
+    /// Returns true if a panel is being dragged on the current workspace.
+    ///
+    /// # Panics
+    /// Panics unless a live [`Application`](crate::Application) with a UI context exists on the calling thread.
+    #[inline]
+    pub fn is_dragging() -> bool {
+        let _frame = live_frame_guard("Dock::is_dragging");
+        // SAFETY: _frame guarantees a live Application with a UI context owns the global context on this thread.
+        unsafe { sys::fl_dock_is_dragging() }
     }
 }
 

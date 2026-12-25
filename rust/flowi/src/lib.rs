@@ -62,8 +62,8 @@ pub use crate::sys::FontId;
 
 /// The single-line text-measurement value types: [`TextStyle`] (font, fractional px size, letter spacing) is
 /// what [`Text::measure`] and the painter styled draw take; [`TextMetrics`] (width + line metrics) is what
-/// [`Text::measure`] returns; [`FontMetrics`] is the string-independent vertical subset [`Font::metrics`]
-/// returns, for stable vertical centering of dynamic readouts.
+/// [`Text::measure`] returns; [`FontMetrics`] is the string-independent metrics struct [`Font::metrics`]
+/// returns (vertical metrics plus the fixed-pitch glyph advance).
 pub use crate::sys::{FontMetrics, TextMetrics, TextSpan, TextStyle};
 
 /// The dash pattern for a stroked outline (dash length, gap length, both logical px; zeroed = solid):

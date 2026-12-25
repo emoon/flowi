@@ -107,6 +107,8 @@ extern "C" {
     ///
     /// A panel that is being dragged, or one that is not in the layout, has no tile.
     pub fn fl_dock_panel_leaf(id: u64) -> u32;
+    /// Returns true if a panel is being dragged on the current workspace.
+    pub fn fl_dock_is_dragging() -> bool;
     /// Returns true if a panel has a place in the layout but was not declared this frame.
     pub fn fl_dock_panel_reserved(id: u64) -> bool;
     /// Returns the size of the content area of a panel, in logical pixels.

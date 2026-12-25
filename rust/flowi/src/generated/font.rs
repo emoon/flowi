@@ -80,7 +80,7 @@ impl Font {
         unsafe { crate::sys::fl_font_ensure_loaded() }
     }
 
-    /// Returns the vertical metrics of `font` at `size` pixels.
+    /// Returns the metrics of `font` at `size` pixels.
     ///
     /// Fractions are allowed. A `size` of 0 uses the font's default size, and font 0 is the active font. A font that
     /// is not loaded gives all zeroes.

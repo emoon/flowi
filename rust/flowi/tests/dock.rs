@@ -1,4 +1,4 @@
-use flowi::{Application, Dock, DockSide};
+use flowi::{Application, Dock, DockSide, MouseButton};
 
 mod common;
 
@@ -24,6 +24,7 @@ struct DockProbe {
     absent_reserved: bool,
     nav_family: u32,
     filter: u32,
+    is_dragging: bool,
 }
 
 fn frame(p: &mut DockProbe) {
@@ -52,6 +53,7 @@ fn frame(p: &mut DockProbe) {
     p.absent_reserved = Dock::panel_reserved(999);
     p.nav_family = Dock::panel_family(NAVIGATOR);
     p.filter = Dock::family_filter();
+    p.is_dragging = Dock::is_dragging();
 
     Dock::set_panel_visible(LOG, false);
     p.log_hidden_emits = Dock::panel_should_emit(LOG);
@@ -61,6 +63,10 @@ fn frame(p: &mut DockProbe) {
 
 #[test]
 fn declares_panels_into_docked_workspace() {
+    assert!(
+        std::panic::catch_unwind(Dock::is_dragging).is_err(),
+        "Dock::is_dragging must panic without a live Application"
+    );
     let mut app = Application::new(WIN_W, WIN_H, true);
     let mut p = DockProbe::default();
     common::tick_n(&mut app, &mut p, frame, 4, "headless");
@@ -98,4 +104,59 @@ fn declares_panels_into_docked_workspace() {
 
     assert_eq!(p.nav_family, 7, "navigator family tag round-trips");
     assert_eq!(p.filter, 7, "workspace family filter round-trips");
+    assert!(!p.is_dragging, "idle dock workspace is not dragging");
+
+    drop(app);
+    assert!(
+        std::panic::catch_unwind(Dock::is_dragging).is_err(),
+        "Dock::is_dragging must panic after the Application is dropped"
+    );
+    assert_is_dragging_tracks_panel_drag_transitions();
+}
+
+#[derive(Default)]
+struct DragProbe {
+    built: bool,
+    dragging: bool,
+}
+
+fn drag_frame(p: &mut DragProbe) {
+    if !p.built {
+        Dock::add_panel(NAVIGATOR);
+        Dock::add_panel(LOG);
+        p.built = true;
+    }
+
+    Dock::workspace_begin();
+    Dock::workspace_emit();
+    if Dock::panel(NAVIGATOR, "Navigator") {
+        Dock::panel_end();
+    }
+    if Dock::panel(LOG, "Log") {
+        Dock::panel_end();
+    }
+    Dock::workspace_end();
+    p.dragging = Dock::is_dragging();
+}
+
+fn assert_is_dragging_tracks_panel_drag_transitions() {
+    let mut app = Application::new(WIN_W, WIN_H, true);
+    let mut p = DragProbe::default();
+    common::tick_n(&mut app, &mut p, drag_frame, 2, "settle");
+    assert!(!p.dragging, "idle dock reports not dragging");
+
+    // Grab the first tab in the top-left tab header and pull past the drag threshold.
+    app.inject_mouse_move(20, 12);
+    common::tick_n(&mut app, &mut p, drag_frame, 1, "hover tab");
+    app.inject_mouse_button(MouseButton::Left, true);
+    common::tick_n(&mut app, &mut p, drag_frame, 1, "press tab");
+    assert!(!p.dragging, "press without movement does not start a drag");
+
+    app.inject_mouse_move(300, 300);
+    common::tick_n(&mut app, &mut p, drag_frame, 3, "drag past threshold");
+    assert!(p.dragging, "active panel drag reports dragging");
+
+    app.inject_mouse_button(MouseButton::Left, false);
+    common::tick_n(&mut app, &mut p, drag_frame, 2, "release");
+    assert!(!p.dragging, "releasing the drag clears dragging");
 }

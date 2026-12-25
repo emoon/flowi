@@ -57,29 +57,67 @@ fn assert_default_font_cells() {
         "font id 0 resolves to the active font at its default size, got {}",
         fm.line_height
     );
+    assert!(
+        (fm.advance - 16.0).abs() < TOLERANCE,
+        "font id 0 resolves to the built-in cell advance, got {}",
+        fm.advance
+    );
     assert_eq!(Font::get_size(FontId(0)), 16);
     assert!(Font::is_fixed_pitch(FontId(0)));
     assert_eq!(Font::get_size(FontId(9999)), 0);
     assert!(!Font::is_fixed_pitch(FontId(9999)));
+    let unknown_fm = Font::metrics(FontId(9999), 0.0);
+    assert_eq!(
+        (
+            unknown_fm.ascent,
+            unknown_fm.descent,
+            unknown_fm.line_height,
+            unknown_fm.advance
+        ),
+        (0.0, 0.0, 0.0, 0.0),
+        "unknown font returns zeroed FontMetrics"
+    );
 }
 
 fn assert_loaded_and_missing_fonts(prop: FontId, builtin: FontId, missing: FontId) {
     assert_eq!(Font::get_size(prop), 20);
     assert!(!Font::is_fixed_pitch(prop));
+    let prop_fm = Font::metrics(prop, 0.0);
+    assert!(prop_fm.line_height > 0.0);
+    assert_eq!(
+        prop_fm.advance, 0.0,
+        "proportional font reports zero advance"
+    );
     assert_eq!(Font::get_size(builtin), 24);
     assert!(Font::is_fixed_pitch(builtin));
+    let builtin_fm = Font::metrics(builtin, 0.0);
+    assert!((builtin_fm.line_height - 24.0).abs() < TOLERANCE);
+    assert!((builtin_fm.advance - 24.0).abs() < TOLERANCE);
 
     Font::set(prop);
     assert_eq!(Font::get_size(FontId(0)), 20);
     assert!(!Font::is_fixed_pitch(FontId(0)));
+    assert_eq!(Font::metrics(FontId(0), 0.0).advance, 0.0);
 
     Font::set(builtin);
     assert_eq!(Font::get_size(FontId(0)), 24);
     assert!(Font::is_fixed_pitch(FontId(0)));
+    assert!((Font::metrics(FontId(0), 0.0).advance - 24.0).abs() < TOLERANCE);
 
     assert_ne!(missing, FontId(0));
     assert_eq!(Font::get_size(missing), 0);
     assert!(!Font::is_fixed_pitch(missing));
+    let missing_fm = Font::metrics(missing, 0.0);
+    assert_eq!(
+        (
+            missing_fm.ascent,
+            missing_fm.descent,
+            missing_fm.line_height,
+            missing_fm.advance
+        ),
+        (0.0, 0.0, 0.0, 0.0),
+        "failed font returns zeroed FontMetrics"
+    );
 }
 
 /// The built-in 8x8 default font (scale 2 → 16px cells) gives cell math: n cells wide plus n−1
@@ -139,7 +177,8 @@ fn measure_scale_case(ui_scale: f32, text_scale: f32, pixel_aspect: f32) -> (f32
     assert!(
         (m_plain.height - fm.line_height).abs() < 1e-3
             && (m_plain.ascent - fm.ascent).abs() < 1e-3
-            && (m_plain.descent - fm.descent).abs() < 1e-3,
+            && (m_plain.descent - fm.descent).abs() < 1e-3
+            && fm.advance == 0.0,
         "Text::measure vertical metrics must match Font::metrics at ({ui_scale}, {text_scale}, {pixel_aspect})"
     );
 

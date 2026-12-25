@@ -2,7 +2,7 @@
 
 #![forbid(unsafe_code)]
 
-use flowi::{Application, EmbeddedSettings, Font, FontId, UiInput};
+use flowi::{Application, Dock, EmbeddedSettings, Font, FontId, UiInput};
 
 #[test]
 fn a_surfaceless_embedded_application_comes_up_and_reads_back_nothing() {
@@ -29,6 +29,10 @@ fn a_surfaceless_embedded_application_comes_up_and_reads_back_nothing() {
         std::panic::catch_unwind(|| Font::is_fixed_pitch(FontId(0))).is_err(),
         "Font::is_fixed_pitch must panic when the embedded application has no UI context"
     );
+    assert!(
+        std::panic::catch_unwind(Dock::is_dragging).is_err(),
+        "Dock::is_dragging must panic when the embedded application has no UI context"
+    );
     drop(app);
 
     // Dimensions > i32::MAX wrap negative when cast to i32, so C skips UI context creation too.
@@ -41,6 +45,10 @@ fn a_surfaceless_embedded_application_comes_up_and_reads_back_nothing() {
     assert!(
         std::panic::catch_unwind(|| Font::is_fixed_pitch(FontId(0))).is_err(),
         "Font::is_fixed_pitch must panic when wrapped dimensions skip UI context creation"
+    );
+    assert!(
+        std::panic::catch_unwind(Dock::is_dragging).is_err(),
+        "Dock::is_dragging must panic when wrapped dimensions skip UI context creation"
     );
     drop(wrapped);
 }

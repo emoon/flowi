@@ -39,6 +39,7 @@ UTEST(direct_ui_calls, text_measure_resolves_the_active_font) {
     ASSERT_NEAR_MSG(by_id.width, by_active.width, 0.0001f, "font_id 0 resolves to the active font");
     FlFontMetrics fm = fl_font_metrics(0, 0.0f);
     ASSERT_NEAR_MSG(fm.line_height, 16.0f, 0.0001f, "font metrics resolve font id 0 to the active font");
+    ASSERT_NEAR_MSG(fm.advance, 16.0f, 0.0001f, "font metrics advance resolves font id 0 to the active font");
     ui_update_end(ctx, 1.0f / 60.0f);
 }
 
@@ -69,6 +70,41 @@ static void check_font_query_cases(int* utest_result, const FontQueryCase* cases
         ASSERT_EQ_MSG((int)fl_font_get_size(cases[i].font), cases[i].expected_size, cases[i].label);
         ASSERT_EQ_MSG(fl_font_is_fixed_pitch(cases[i].font), cases[i].expected_fixed, cases[i].label);
     }
+}
+
+static void check_font_metrics_zero(int* utest_result, FlFontId font, const char* label) {
+    const FlFontMetrics fm = fl_font_metrics(font, 0.0f);
+    ASSERT_NEAR_CHECKS(NEAR_CHECK(fm.ascent, 0.0f, label), NEAR_CHECK(fm.descent, 0.0f, label),
+                       NEAR_CHECK(fm.line_height, 0.0f, label), NEAR_CHECK(fm.advance, 0.0f, label));
+}
+
+static void check_font_metrics_queries(int* utest_result, FlFontId mono, FlFontId prop, FlFontId builtin) {
+    const FlFontMetrics mono_fm = fl_font_metrics(mono, 0.0f);
+    const FlTextMetrics mono_probe = fl_text_measure(FL_S("0000"), (FlTextStyle) { .font_id = mono });
+    ASSERT_GT_MSG(mono_fm.line_height, 0.0f, "mono metrics include line height");
+    ASSERT_GT_MSG(mono_fm.advance, 0.0f, "mono metrics include advance");
+    ASSERT_NEAR_MSG(mono_fm.advance, mono_probe.width / 4.0f, 0.001f, "mono advance matches measured cell width");
+
+    ui_set_scale_ex(2.0f, 1.5f, 1.25f);
+    const FlFontMetrics scaled_mono = fl_font_metrics(mono, 12.5f);
+    const FlTextMetrics scaled_probe
+        = fl_text_measure(FL_S("0000"), (FlTextStyle) { .font_id = mono, .font_size = 12.5f });
+    ASSERT_NEAR_MSG(scaled_mono.line_height, scaled_probe.height, 0.001f, "scaled line height matches text measure");
+    ASSERT_NEAR_MSG(scaled_mono.advance, scaled_probe.width / 4.0f, 0.001f, "scaled advance matches text measure");
+    ui_set_scale_ex(1.0f, 1.0f, 1.0f);
+
+    const FlFontMetrics prop_fm = fl_font_metrics(prop, 0.0f);
+    ASSERT_GT_MSG(prop_fm.line_height, 0.0f, "proportional font reports line height");
+    ASSERT_NEAR_MSG(prop_fm.advance, 0.0f, 0.0001f, "proportional font reports zero advance");
+    const FlFontMetrics builtin_fm = fl_font_metrics(builtin, 0.0f);
+    ASSERT_NEAR_MSG(builtin_fm.line_height, 24.0f, 0.001f, "built-in font reports line height");
+    ASSERT_NEAR_MSG(builtin_fm.advance, 24.0f, 0.001f, "built-in font reports cell advance");
+    check_font_metrics_zero(utest_result, 9999, "unknown font reports zeroed metrics");
+
+    fl_font_set(mono);
+    ASSERT_NEAR_MSG(fl_font_metrics(0, 0.0f).advance, mono_fm.advance, 0.001f, "font 0 resolves active mono advance");
+    fl_font_set(prop);
+    ASSERT_NEAR_MSG(fl_font_metrics(0, 0.0f).advance, 0.0f, 0.001f, "font 0 resolves active proportional advance");
 }
 
 UTEST(direct_ui_calls, font_queries_resolve_active_and_handle_invalid_fonts) {
@@ -108,11 +144,15 @@ UTEST(direct_ui_calls, font_queries_resolve_active_and_handle_invalid_fonts) {
     check_font_query_cases(utest_result, active_prop, sizeof_array(active_prop));
     RETURN_IF_TEST_FAILED();
 
+    check_font_metrics_queries(utest_result, mono, prop, builtin);
+    RETURN_IF_TEST_FAILED();
+
     FlFontId missing = fl_font_load(FL_S("/nonexistent_flowi_test_font.ttf"), 20);
     ASSERT_TRUE_CHECKS(TRUE_CHECK(missing != FONT_ID_INVALID, "missing font returns an async handle"),
                        TRUE_CHECK(!fl_font_ensure_loaded(), "missing font load reports failure"));
     const FontQueryCase failed_case[] = { { missing, 0, false, "failed font" } };
     check_font_query_cases(utest_result, failed_case, sizeof_array(failed_case));
+    check_font_metrics_zero(utest_result, missing, "failed font reports zeroed metrics");
 
     fl_app_destroy(app);
 }

@@ -1,6 +1,6 @@
 extern opaque FlVfsMount
 
-/// The vertical metrics of a font at one size, in logical pixels.
+/// The metrics of a font at one size, in logical pixels.
 ///
 /// This is returned by `Font::metrics`. It does not depend on any text, so it is stable for centering text that
 /// changes, such as a counter.
@@ -12,6 +12,8 @@ struct FontMetrics {
     descent: f32,
     /// The height of a line at this size.
     line_height: f32,
+    /// The advance of one printable ASCII glyph for a fixed-pitch font (0 if proportional or unavailable).
+    advance: f32,
 }
 
 /// Loading and choosing fonts.
@@ -69,7 +71,7 @@ api Font {
     /// Returns false if any font failed to load. Call it once after starting your fonts in setup, before the first
     /// frame is drawn.
     ensure_loaded() -> bool
-    /// Returns the vertical metrics of `font` at `size` pixels.
+    /// Returns the metrics of `font` at `size` pixels.
     ///
     /// Fractions are allowed. A `size` of 0 uses the font's default size, and font 0 is the active font. A font that
     /// is not loaded gives all zeroes.

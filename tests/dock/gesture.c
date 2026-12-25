@@ -16,16 +16,20 @@ UTEST(dock_workspace, drag_threshold_does_not_undock) {
 
     // 4 across and 2 down is a squared distance of 20: past the widget's 16 and inside the dock's 25. Held for
     // several frames.
+    ASSERT_FALSE_MSG(fl_dock_is_dragging(), "idle dock reports not dragging");
     dock_move_and_tick(DOCK_RIG(app, &st, dock_tab_header_frame), tab.x + 4, tab.y + 2, 3);
     ASSERT_TRUE_MSG(dock_tree_find_leaf_with_panel(tree, 101) == tree->root, "a sub-threshold press never detaches");
+    ASSERT_FALSE_MSG(fl_dock_is_dragging(), "a sub-threshold press is not dragging");
     ASSERT_EQ_MSG((int)tree->floating_count, 0, "and nothing reaches the holding pen");
     ASSERT_EQ_MSG((int)tree->root->leaf.selected, 1, "the press that stayed put selected the tab it landed on");
 
     // Once the same held press travels past the threshold, it tears the panel out.
     dock_move_and_tick(DOCK_RIG(app, &st, dock_tab_header_frame), tab.x + 40, tab.y + 20, 2);
     ASSERT_TRUE_MSG(dock_tree_find_leaf_with_panel(tree, 101) == nullptr, "past the threshold the grab undocks");
+    ASSERT_TRUE_MSG(fl_dock_is_dragging(), "active undock reports dragging");
 
     dock_release(DOCK_RIG(app, &st, dock_tab_header_frame));
+    ASSERT_FALSE_MSG(fl_dock_is_dragging(), "release clears dragging");
     ASSERT_EQ_MSG((int)tree->floating_count, 0, "the release empties the holding pen again");
 }
 
@@ -44,10 +48,13 @@ UTEST(dock_workspace, escape_cancels_and_restores) {
     // Hold it deep in the bottom of the workspace, a live drop zone where a release would split the root.
     dock_move_and_tick(DOCK_RIG(app, &st, dock_tab_header_frame), 300, 380, 3);
     ASSERT_TRUE_MSG(dock_tree_panel_is_floating(tree, 101), "the pull parks the panel in the holding pen");
+    ASSERT_TRUE_MSG(fl_dock_is_dragging(), "panel in flight reports dragging");
 
     fl_app_inject_key(app, FlKey_Escape, true);
     fl_app_tick(app, &st, dock_tab_header_frame);
     fl_app_inject_key(app, FlKey_Escape, false);
+
+    ASSERT_FALSE_MSG(fl_dock_is_dragging(), "Escape clears dragging");
 
     ASSERT_EQ_MSG((int)tree->root->kind, (int)FlDockNodeKind_Leaf,
                   "Escape drops the resolved target — a release at this cursor would have split the root");
@@ -240,6 +247,7 @@ UTEST(dock_workspace, a_grab_on_a_panel_that_has_left_arms_no_drag) {
     fl_app_tick(app, &st, dock_tab_header_frame);
 
     ASSERT_FALSE_MSG(dock_drag_active(&st.ws->drag), "no drag starts on a panel the workspace no longer holds");
+    ASSERT_FALSE_MSG(fl_dock_is_dragging(), "public query agrees that no drag started");
     dock_release(DOCK_RIG(app, &st, dock_tab_header_frame));
     ASSERT_FALSE_MSG(dock_tree_has_panel(tree, 101), "and the release docks no second copy of it");
 }

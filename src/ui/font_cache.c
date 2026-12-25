@@ -971,8 +971,29 @@ float font_cache_offset_to_x(FlFontCache* self, FlString text, FlTextStyle style
     return style_hit_line(self, text, style, 1.0f, &line) ? hit_line_x_of_offset(line, offset) : 0.0f;
 }
 
-// String-independent vertical metrics at a fractional size: what font_cache_measure_text reports minus the
-// string.
+static float face_fixed_advance(FlFontCache* self, FontFace* face, u16 q4) {
+    if (!face->fixed_pitch) {
+        return 0.0f;
+    }
+    if (face->kind == FlFontRasterKind_FreeType && q4 == 0) {
+        return 0.0f;
+    }
+    const AdvanceRun run = { .cache = self, .face = face, .q4 = q4, .may_claim_row = false };
+    const int adv = fixed_cell_advance(&run);
+    return adv > 0 ? (float)adv / 64.0f : 0.0f;
+}
+
+FlFontMetrics font_cache_get_font_vmetrics(FlFontCache* self, FlFontId font_id, float font_size) {
+    FontFace* face = face_for_metrics(self, font_id, "font_cache_get_font_vmetrics");
+    if (face == nullptr) {
+        return (FlFontMetrics) { 0 };
+    }
+
+    return face_vmetrics(self, face, resolve_size_q4(face, font_size));
+}
+
+// String-independent metrics at a fractional size: vertical metrics matching font_cache_measure_text plus the
+// shared glyph advance for fixed-pitch fonts (0 if proportional or unavailable).
 
 FlFontMetrics font_cache_get_font_metrics(FlFontCache* self, FlFontId font_id, float font_size) {
     FontFace* face = face_for_metrics(self, font_id, "font_cache_get_font_metrics");
@@ -980,7 +1001,10 @@ FlFontMetrics font_cache_get_font_metrics(FlFontCache* self, FlFontId font_id, f
         return (FlFontMetrics) { 0 };
     }
 
-    return face_vmetrics(self, face, resolve_size_q4(face, font_size));
+    const u16 q4 = resolve_size_q4(face, font_size);
+    FlFontMetrics out = face_vmetrics(self, face, q4);
+    out.advance = face_fixed_advance(self, face, q4);
+    return out;
 }
 
 // Raster-source hand-off: the upstream inputs a backend needs to realize coverage; never coverage itself.

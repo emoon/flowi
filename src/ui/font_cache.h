@@ -149,9 +149,12 @@ FlShapedRun font_cache_shape_line(FlFontCache* self, FlFontId font_id, u16 size_
 
 bool font_cache_is_fixed_pitch(FlFontCache* self, FlFontId font_id);
 
-// String-independent vertical metrics at a fractional size (quarter-pixel quantized), for stable
-// vertical centering of dynamic readouts. font_size <= 0 falls back to the font's load size.
-// Unknown/unready fonts return zeroed metrics (with a log).
+// String-independent vertical metrics only (ascent, descent, line_height; advance is 0).
+FlFontMetrics font_cache_get_font_vmetrics(FlFontCache* self, FlFontId font_id, float font_size);
+
+// String-independent metrics at a fractional size (quarter-pixel quantized), for stable
+// vertical centering of dynamic readouts and fixed-pitch cell sizing. font_size <= 0 falls back
+// to the font's load size. Unknown/unready fonts return zeroed metrics (with a log).
 FlFontMetrics font_cache_get_font_metrics(FlFontCache* self, FlFontId font_id, float font_size);
 
 // The glyph index from the face's character map (0 = missing / not ready / not a FreeType face).

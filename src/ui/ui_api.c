@@ -680,6 +680,7 @@ FlFontMetrics fl_font_metrics(FlFontId font, float size) {
     m.ascent /= s.ui_y;
     m.descent /= s.ui_y;
     m.line_height /= s.ui_y;
+    m.advance /= s.ui_x;
     return m;
 }
 

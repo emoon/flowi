@@ -89,6 +89,10 @@ uint32_t fl_dock_panel_leaf(uint64_t id) {
     return dock_workspace_panel_leaf(dock_workspace_current(), id);
 }
 
+bool fl_dock_is_dragging(void) {
+    return dock_drag_active(&dock_workspace_current()->drag);
+}
+
 bool fl_dock_panel_reserved(uint64_t id) {
     return dock_workspace_panel_reserved(dock_workspace_current(), id);
 }

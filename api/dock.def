@@ -99,6 +99,8 @@ api Dock {
     ///
     /// A panel that is being dragged, or one that is not in the layout, has no tile.
     panel_leaf(id: u64) -> u32
+    /// Returns true if a panel is being dragged on the current workspace.
+    [manual] is_dragging() -> bool
     /// Returns true if a panel has a place in the layout but was not declared this frame.
     panel_reserved(id: u64) -> bool
     /// Returns the size of the content area of a panel, in logical pixels.
