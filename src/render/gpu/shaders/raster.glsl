@@ -253,15 +253,17 @@ KERNEL(main) {
             float d = rect_dist(cmd, pc);
             float coverage = clamp(0.5 - d, 0.0, 1.0);
             if (cmd.kind != KIND_RECT) {
-                // The dst-relative position maps into the source texel rect, clamped half a texel inside so
-                // linear filtering never reads a neighbor (an adjacent atlas cell, or past a slot texture's
-                // sub-rect edge). Sampling uses an explicit LOD. Both storage families hold premultiplied texels
-                // (alpha-coverage sources as white x coverage), and the tint arrives premultiplied, so every
-                // image/glyph mode and tint modulation is the one multiply that folds src below.
+                // The dst-relative position maps into the source texel rect, clamped to the centers of the
+                // first and last covered texels ([floor(x0) + 0.5, ceil(x1) - 0.5]) so linear filtering never
+                // reads outside the sub-rect (an adjacent atlas cell, or past a slot texture's sub-rect edge)
+                // and fractional or sub-texel crops stay inside their covered texels. Sampling uses an explicit
+                // LOD. Both storage families hold premultiplied texels (alpha-coverage sources as white x
+                // coverage), and the tint arrives premultiplied, so every image/glyph mode and tint modulation
+                // is the one multiply that folds src below.
                 float2 t = (pc - r.xy) / r.zw;
                 float2 texel = mix(cmd.radius.xy, cmd.radius.zw, t);
-                float2 lo = cmd.radius.xy + 0.5;
-                float2 hi = max(lo, cmd.radius.zw - 0.5);
+                float2 lo = floor(cmd.radius.xy) + 0.5;
+                float2 hi = max(lo, ceil(cmd.radius.zw) - 0.5);
                 float2 tc = clamp(texel, lo, hi);
                 float4 s = float4(0.0);
                 if (cmd.kind == KIND_GLYPH) {

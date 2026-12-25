@@ -59,6 +59,15 @@ int check_aa_ramp_line(const FlPixelReadback* buf, AaRampRun run, AaRampSpec spe
     return 0;
 }
 
+void gpu_test_fill_palette_4x4(u8 out[4 * 4 * 4]) {
+    static const u8 k_palette[4 * 4 * 4] = {
+        80, 80,  80, 255, 80, 80,  80, 255, 80, 80,  80, 255, 80, 80,  80, 255, 80,  80,  80,  255, 255, 0,
+        0,  255, 0,  255, 0,  255, 80, 80,  80, 255, 80, 80,  80, 255, 0,  0,   255, 255, 255, 255, 0,   255,
+        80, 80,  80, 255, 80, 80,  80, 255, 80, 80,  80, 255, 80, 80,  80, 255, 255, 0,   255, 255,
+    };
+    memcpy(out, k_palette, sizeof(k_palette));
+}
+
 int check_pixel_probes(const FlPixelReadback* buf, const PixelProbe* probes, size_t count) {
     for (size_t i = 0; i < count; i++) {
         const u8* px = pixel_at(buf, probes[i].x, probes[i].y);

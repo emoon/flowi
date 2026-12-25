@@ -384,6 +384,144 @@ static int check_slot_release(SlotCtx* c) {
     return 0;
 }
 
+static u8 palette_4x4[4 * 4 * 4];
+
+static const FlImageSource img_palette
+    = { .kind = FlImageKind_Dynamic, .dynamic = { .pixels = palette_4x4, .w = 4, .h = 4, .stride = 16 } };
+
+static void emit_palette_src_rect_frame(FlArena* a) {
+    emit_color_sub(a, img_palette, (FlRect) { 10, 10, 16, 16 }, (FlRect) { 0 });
+    emit_color_sub(a, img_palette, (FlRect) { 40, 10, 2, 2 }, (FlRect) { 1, 1, 2, 2 });
+    emit_color_sub(a, img_palette, (FlRect) { 60, 10, 16, 16 }, (FlRect) { 1, 1, 2, 2 });
+    ir_image(a, img_palette, FlImageMode_Color, (FlRect) { 90, 10, 16, 16 }, (FlRect) { 1, 1, 2, 2 }, white,
+             FlImageFilter_Linear, nullptr);
+    emit_color_sub(a, img_palette, (FlRect) { 120, 10, 8, 8 }, (FlRect) { 3, 3, 4, 4 });
+    emit_color_sub(a, img_palette, (FlRect) { 140, 10, 8, 8 }, (FlRect) { -2, -2, 3, 3 });
+    emit_color_sub(a, img_palette, (FlRect) { 160, 10, 8, 8 }, (FlRect) { 10, 10, 4, 4 });
+    emit_color_sub(a, img_palette, (FlRect) { 180, 10, 8, 8 }, (FlRect) { -10, -10, 4, 4 });
+}
+
+static int check_palette_linear_crop(const FlPixelReadback* buf) {
+    if (CHECK_PROBES(buf, PROBE_COLOR(90, 10, k_pal_red, "linear crop TL edge has no gray bleed"),
+                     PROBE_COLOR(105, 10, k_pal_green, "linear crop TR edge has no gray bleed"),
+                     PROBE_COLOR(90, 25, k_pal_blue, "linear crop BL edge has no gray bleed"),
+                     PROBE_COLOR(105, 25, k_pal_yellow, "linear crop BR edge has no gray bleed"))
+        != 0) {
+        return 1;
+    }
+    const u8* mid = pixel_at(buf, 97, 10);
+    CHECK(mid[0] > 40 && mid[0] < 215 && mid[1] > 40 && mid[1] < 215 && mid[2] <= 2,
+          "linear crop: interior blends red->green without blue contamination from border");
+    return 0;
+}
+
+static int check_dynamic_src_rect_palette(SlotCtx* c) {
+    gpu_test_fill_palette_4x4(palette_4x4);
+    u32 before = gpu_debug_dynamic_upload_count(c->backend->user_data);
+    void* start = ir_rewind_begin(c->ir_arena);
+    emit_palette_src_rect_frame(c->ir_arena);
+    CHECK(slot_render_read(c, start), "read_pixels failed on dynamic src_rect palette frame");
+    u32 after = gpu_debug_dynamic_upload_count(c->backend->user_data);
+    CHECK(after == before + 1, "dynamic src_rect: multiple crops of one buffer upload once per frame");
+
+    if (CHECK_PROBES(&c->buf, PROBE_COLOR(11, 11, k_pal_gray, "full dynamic TL border is gray"),
+                     PROBE_COLOR(15, 15, k_pal_red, "full dynamic (1,1) cell is red"),
+                     PROBE_COLOR(40, 10, k_pal_red, "1:1 crop TL is red"),
+                     PROBE_COLOR(41, 10, k_pal_green, "1:1 crop TR is green"),
+                     PROBE_COLOR(40, 11, k_pal_blue, "1:1 crop BL is blue"),
+                     PROBE_COLOR(41, 11, k_pal_yellow, "1:1 crop BR is yellow"),
+                     PROBE_CLEAR(42, 10, "1:1 crop does not bleed past dst.w"),
+                     PROBE_COLOR(60, 10, k_pal_red, "scaled crop TL is red"),
+                     PROBE_COLOR(67, 17, k_pal_red, "scaled crop TL inner is red"),
+                     PROBE_COLOR(68, 10, k_pal_green, "scaled crop TR is green"),
+                     PROBE_COLOR(60, 18, k_pal_blue, "scaled crop BL is blue"),
+                     PROBE_COLOR(75, 25, k_pal_yellow, "scaled crop BR is yellow"),
+                     PROBE_COLOR(120, 10, k_pal_magenta, "clamped BR crop TL is magenta"),
+                     PROBE_COLOR(127, 17, k_pal_magenta, "clamped BR crop BR is magenta"),
+                     PROBE_COLOR(144, 14, k_pal_gray, "clamped TL crop is gray"),
+                     PROBE_CLEAR(164, 14, "positive OOB src_rect drops to transparent"),
+                     PROBE_CLEAR(184, 14, "negative OOB src_rect drops to transparent"))
+        != 0) {
+        return 1;
+    }
+    return check_palette_linear_crop(&c->buf);
+}
+
+static u8 stripes_px[128 * 16 * 4];
+
+static void fill_stripes_128x16(void) {
+    for_count(y, 16) {
+        for_count(x, 128) {
+            u8* px = &stripes_px[((size_t)y * 128u + (size_t)x) * 4u];
+            px[0] = x < 32 ? 255 : 0;
+            px[1] = (x >= 32 && x < 96) ? 255 : 0;
+            px[2] = x >= 96 ? 255 : 0;
+            px[3] = 255;
+        }
+    }
+}
+
+static int check_downscale_green_box(const FlPixelReadback* buf, int x0, int y0, const char* msg) {
+    for_count(y, 4) {
+        for_count(x, 8) {
+            CHECK(pixel_color(pixel_at(buf, x0 + x, y0 + y), k_pal_green, 1.0f), msg);
+        }
+    }
+    return 0;
+}
+
+static int check_dynamic_src_rect_subtexel_and_downscale(SlotCtx* c) {
+    fill_stripes_128x16();
+    const FlImageSource img_stripes
+        = { .kind = FlImageKind_Dynamic, .dynamic = { .pixels = stripes_px, .w = 128, .h = 16, .stride = 128 * 4 } };
+
+    void* start = ir_rewind_begin(c->ir_arena);
+    emit_color_sub(c->ir_arena, img_palette, (FlRect) { 10, 40, 8, 8 }, (FlRect) { 1.6f, 1.6f, 0.4f, 0.4f });
+    ir_image(c->ir_arena, img_palette, FlImageMode_Color, (FlRect) { 30, 40, 8, 8 },
+             (FlRect) { 1.6f, 1.6f, 0.4f, 0.4f }, white, FlImageFilter_Linear, nullptr);
+    emit_color_sub(c->ir_arena, img_palette, (FlRect) { 50, 40, 8, 8 }, (FlRect) { 3.6f, 3.6f, 0.4f, 0.4f });
+    emit_color_sub(c->ir_arena, img_palette, (FlRect) { 70, 40, 16, 16 }, (FlRect) { 0.8f, 0.8f, 2.0f, 2.0f });
+    emit_color_sub(c->ir_arena, img_stripes, (FlRect) { 100, 40, 8, 4 }, (FlRect) { 32, 0, 64, 16 });
+    ir_image(c->ir_arena, img_stripes, FlImageMode_Color, (FlRect) { 120, 40, 8, 4 }, (FlRect) { 32, 0, 64, 16 }, white,
+             FlImageFilter_Linear, nullptr);
+    ir_image(c->ir_arena, img_dyn_alpha, FlImageMode_AlphaCoverage, (FlRect) { 140, 40, 4, 1 }, (FlRect) { 4, 0, 4, 1 },
+             dyn_alpha_tint, FlImageFilter_Nearest, nullptr);
+    emit_color_sub(c->ir_arena, img_palette, (FlRect) { 160, 40, 8, 2 }, (FlRect) { 0, 1, 3, 1 });
+    emit_color_sub(c->ir_arena, img_palette, (FlRect) { 180, 40, 2, 1 }, (FlRect) { 0, 1, 3, 1 });
+    CHECK(slot_render_read(c, start), "read_pixels failed on sub-texel and downscale src_rect frame");
+
+    if (CHECK_PROBES(&c->buf, PROBE_COLOR(14, 44, k_pal_red, "sub-texel nearest crop stays in texel (1,1)"),
+                     PROBE_COLOR(34, 44, k_pal_red, "sub-texel linear crop stays in texel (1,1)"),
+                     PROBE_COLOR(54, 44, k_pal_magenta, "sub-texel edge crop stays in texel (3,3)"),
+                     PROBE_COLOR(70, 40, k_pal_gray, "fractional crop keeps leading texel (0,0)"),
+                     PROBE_COLOR(85, 55, k_pal_yellow, "fractional crop keeps trailing texel (2,2)"),
+                     PROBE_COLOR(160, 40, k_pal_gray, "3->8 upscale col 0 is gray"),
+                     PROBE_COLOR(162, 40, k_pal_gray, "3->8 upscale col 2 is gray"),
+                     PROBE_COLOR(163, 40, k_pal_red, "3->8 upscale col 3 is red"),
+                     PROBE_COLOR(164, 40, k_pal_red, "3->8 upscale col 4 is red"),
+                     PROBE_COLOR(165, 40, k_pal_green, "3->8 upscale col 5 is green"),
+                     PROBE_COLOR(167, 40, k_pal_green, "3->8 upscale col 7 is green"),
+                     PROBE_COLOR(180, 40, k_pal_gray, "3->2 downscale col 0 samples pixel center 0.75 (gray)"),
+                     PROBE_COLOR(181, 40, k_pal_green, "3->2 downscale col 1 samples pixel center 2.25 (green)"))
+        != 0) {
+        return 1;
+    }
+    if (check_downscale_green_box(&c->buf, 100, 40, "downscaled nearest src_rect samples green interior only") != 0) {
+        return 1;
+    }
+    if (check_downscale_green_box(&c->buf, 120, 40, "downscaled linear src_rect has no red/blue bleed") != 0) {
+        return 1;
+    }
+    for_count(x, 4) {
+        f32 a = (f32)dyn_alpha[4 + x];
+        const u8* px = pixel_at(&c->buf, 140 + (int)x, 40);
+        CHECK(
+            channels_near(px, (ChannelExpect) { a * 40.0f / 255.0f, a * 200.0f / 255.0f, a * 60.0f / 255.0f, a }, 3.0f),
+            "alpha-coverage dynamic src_rect samples only columns 4..7");
+    }
+    return 0;
+}
+
 static int run_slot_frames(SlotCtx* c) {
     if (check_matrix_frame(c) != 0) {
         return 1;
@@ -391,7 +529,13 @@ static int run_slot_frames(SlotCtx* c) {
     if (check_dynamic_mutation(c) != 0) {
         return 1;
     }
-    return check_linear_slot(c);
+    if (check_linear_slot(c) != 0) {
+        return 1;
+    }
+    if (check_dynamic_src_rect_palette(c) != 0) {
+        return 1;
+    }
+    return check_dynamic_src_rect_subtexel_and_downscale(c);
 }
 
 static int run_slot_occupancy_and_release(SlotCtx* c) {

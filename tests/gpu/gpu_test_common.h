@@ -168,6 +168,15 @@ static const FlColor red = { 200, 40, 50, 255 };
 static const FlColor green = { 40, 200, 60, 255 };
 static const FlColor blue = { 20, 40, 200, 128 }; // half-alpha
 
+static const FlColor k_pal_gray = { 80, 80, 80, 255 };
+static const FlColor k_pal_red = { 255, 0, 0, 255 };
+static const FlColor k_pal_green = { 0, 255, 0, 255 };
+static const FlColor k_pal_blue = { 0, 0, 255, 255 };
+static const FlColor k_pal_yellow = { 255, 255, 0, 255 };
+static const FlColor k_pal_magenta = { 255, 0, 255, 255 };
+
+void gpu_test_fill_palette_4x4(u8 out[4 * 4 * 4]);
+
 static const f32 TAU = 6.28318530717958647692f; // one full turn, radians
 
 // Translation target for the unit tests, comfortably larger than any emitted geometry so the full-target

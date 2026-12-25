@@ -350,10 +350,81 @@ static int check_slot_translate_overflow(TrCtx* c) {
     return 0;
 }
 
+static int check_slot_src_rect_clamping(TrCtx* c) {
+    static const struct {
+        FlRect src;
+        FlRect want;
+        const char* msg;
+    } cases[] = {
+        { { 0.0f, 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 4.0f, 4.0f }, "slot src_rect: empty maps to full dynamic texture" },
+        { { 1.0f, 1.0f, -2.0f, 3.0f }, { 0.0f, 0.0f, 4.0f, 4.0f }, "slot src_rect: non-positive extent maps to full" },
+        { { 1.0f, 1.0f, 2.0f, 2.0f }, { 1.0f, 1.0f, 3.0f, 3.0f }, "slot src_rect: interior crop passes through" },
+        { { 3.0f, 3.0f, 4.0f, 4.0f }, { 3.0f, 3.0f, 4.0f, 4.0f }, "slot src_rect: overhanging BR clamps to extent" },
+        { { -2.0f, -2.0f, 3.0f, 3.0f }, { 0.0f, 0.0f, 1.0f, 1.0f }, "slot src_rect: negative origin clamps to 0" },
+    };
+    tr_begin(c);
+    for_count(i, sizeof_array(cases)) {
+        ir_image(c->ir_arena, src_dyn, FlImageMode_Color, (FlRect) { (f32)(i * 10), 0.0f, 8.0f, 8.0f }, cases[i].src,
+                 white, FlImageFilter_Nearest, nullptr);
+    }
+    tr_run_slots(c, 255);
+    CHECK(c->list.count == sizeof_array(cases) && c->slots.slot_count == 1,
+          "slot src_rect: multiple crops of one dynamic buffer share one sampler slot");
+    for_count(i, sizeof_array(cases)) {
+        CHECK(c->list.cmds[i].aux == 0 && radii_are(&c->list.cmds[i], cases[i].want), cases[i].msg);
+    }
+
+    const GpuImageAtlasEntry* cell = gpu_image_atlas_find(&c->atlas, 3);
+    CHECK(cell != nullptr, "atlas src_rect: test handle resolves in atlas");
+    f32 cx = (f32)cell->cell.x;
+    f32 cy = (f32)cell->cell.y;
+    tr_begin(c);
+    ir_image(c->ir_arena, src_small, FlImageMode_Color, (FlRect) { 0, 0, 8, 8 }, (FlRect) { -1.0f, 6.0f, 4.0f, 4.0f },
+             white, FlImageFilter_Linear, nullptr);
+    ir_image(c->ir_arena, src_small, FlImageMode_Color, (FlRect) { 10, 0, 8, 8 }, (FlRect) { 1.6f, 1.6f, 0.4f, 0.4f },
+             white, FlImageFilter_Linear, nullptr);
+    tr_run_slots(c, 255);
+    CHECK(c->list.count == 2, "atlas src_rect: overhanging and fractional crops translate");
+    CHECK(radii_are(&c->list.cmds[0], (FlRect) { cx, cy + 6.0f, cx + 3.0f, cy + 8.0f }),
+          "atlas src_rect: overhanging crop clamps inside atlas cell");
+    CHECK(radii_are(&c->list.cmds[1], (FlRect) { cx + 1.6f, cy + 1.6f, cx + 2.0f, cy + 2.0f }),
+          "atlas src_rect: fractional crop stays in cell-offset texel coordinates");
+    return 0;
+}
+
+static int check_slot_src_rect_drops(TrCtx* c) {
+    static u8 dyn_oob[4 * 4 * 4];
+    const FlImageSource src_oob
+        = { .kind = FlImageKind_Dynamic, .dynamic = { .pixels = dyn_oob, .w = 4, .h = 4, .stride = 16 } };
+    static const FlRect bad_srcs[] = {
+        { 10.0f, 10.0f, 4.0f, 4.0f }, { -10.0f, -10.0f, 4.0f, 4.0f }, { 1.0f, 10.0f, 2.0f, 2.0f },
+        { NAN, 0.0f, 2.0f, 2.0f },    { 0.0f, 0.0f, INFINITY, 2.0f },
+    };
+    u32 entries_before = c->slots.image_count;
+    tr_begin(c);
+    for_count(i, sizeof_array(bad_srcs)) {
+        ir_image(c->ir_arena, src_oob, FlImageMode_Color, (FlRect) { 0, 0, 8, 8 }, bad_srcs[i], white,
+                 FlImageFilter_Nearest, nullptr);
+    }
+    ir_image(c->ir_arena, src_oob, FlImageMode_Color, (FlRect) { NAN, 0, 8, 8 }, (FlRect) { 0 }, white,
+             FlImageFilter_Nearest, nullptr);
+    ir_image(c->ir_arena, src_large, FlImageMode_Color, (FlRect) { 0, 0, 8, 8 }, (FlRect) { 400, 0, 10, 10 }, white,
+             FlImageFilter_Nearest, nullptr);
+    ir_image(c->ir_arena, src_small, FlImageMode_Color, (FlRect) { 0, 0, 8, 8 }, (FlRect) { 20, 20, 4, 4 }, white,
+             FlImageFilter_Nearest, nullptr);
+    tr_run_slots(c, 255);
+    CHECK(c->list.count == 0 && c->slots.slot_count == 0 && c->slots.overflow == 0,
+          "slot src_rect drops: OOB and non-finite crops emit nothing and claim no slots");
+    CHECK(c->slots.image_count == entries_before,
+          "slot src_rect drops: dropped dynamic image never enters the slot table");
+    return 0;
+}
+
 int run_slot_translator_tests(void) {
     RUN_TR_SUITE("slot translator unit tests", check_slot_translate_setup, check_slot_mixed_kinds,
                  check_slot_translate_fields, check_slot_translate_reuse, check_slot_translate_table,
-                 check_slot_tint_and_skips, check_slot_clipped_out, check_slot_translate_overflow);
+                 check_slot_tint_and_skips, check_slot_clipped_out, check_slot_translate_overflow,
+                 check_slot_src_rect_clamping, check_slot_src_rect_drops);
 }
 
 // Background translator tests: the frame envelope's background state emits clear and fullscreen image commands

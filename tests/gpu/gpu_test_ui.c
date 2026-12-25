@@ -394,6 +394,70 @@ static int check_painter_dynamic_image_filter(FlUiCtx* ctx, FlDynamicImage* dyn,
     return 0;
 }
 
+static void emit_painter_src_rect_draws(FlDynamicImage* dyn) {
+    static const struct {
+        f32 x;
+        f32 w;
+        f32 h;
+        FlSrcRect src;
+    } cases[] = {
+        { 10.0f, 16.0f, 16.0f, { 0.0f, 0.0f, 0.0f, 0.0f } },  { 40.0f, 0.0f, 0.0f, { 1.0f, 1.0f, 2.0f, 2.0f } },
+        { 60.0f, 16.0f, 16.0f, { 1.0f, 1.0f, 2.0f, 2.0f } },  { 90.0f, 8.0f, 8.0f, { 3.0f, 3.0f, 4.0f, 4.0f } },
+        { 110.0f, 8.0f, 8.0f, { -2.0f, -2.0f, 3.0f, 3.0f } }, { 130.0f, 8.0f, 8.0f, { 10.0f, 10.0f, 4.0f, 4.0f } },
+    };
+    for_count(i, sizeof_array(cases)) {
+        fl_painter_dynamic_image((FlPainterDynamicImage) {
+            .x = cases[i].x,
+            .y = 10.0f,
+            .w = cases[i].w,
+            .h = cases[i].h,
+            .image = dyn,
+            .color = white,
+            .filter = FlImageFilter_Nearest,
+            .src_rect = cases[i].src,
+        });
+    }
+}
+
+static int check_painter_dynamic_image_src_rect(FlArena* arena, FlUiCtx* ctx) {
+    FlDynamicImage* dyn = dynamic_image_create(4, 4, arena);
+    CHECK(dyn != nullptr, "painter_dynamic_image src_rect: dynamic_image_create returned null");
+    gpu_test_fill_palette_4x4(dyn->user_buffer);
+
+    ui_background_set(IMAGE_HANDLE_INVALID);
+    ui_background_set_clear_color(10, 20, 30);
+    set_layout_size(ctx, 200, 64);
+    ui_update_begin(ctx);
+    ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
+        emit_painter_src_rect_draws(dyn);
+    }
+    ui_update_end(ctx, 1.0f / 60.0f);
+
+    FlPixelReadback buf = { 0 };
+    CHECK(render_seam_read_pixels(&ctx->shared->renderer, ctx->surface, &buf),
+          "painter_dynamic_image src_rect: read_pixels failed");
+    const FlColor bg = { 10, 20, 30, 255 };
+    if (CHECK_PROBES(&buf, PROBE_COLOR(11, 11, k_pal_gray, "painter full TL border is gray"),
+                     PROBE_COLOR(15, 15, k_pal_red, "painter full (1,1) is red"),
+                     PROBE_COLOR(40, 10, k_pal_red, "painter 1:1 fallback crop TL is red"),
+                     PROBE_COLOR(41, 10, k_pal_green, "painter 1:1 fallback crop TR is green"),
+                     PROBE_COLOR(40, 11, k_pal_blue, "painter 1:1 fallback crop BL is blue"),
+                     PROBE_COLOR(41, 11, k_pal_yellow, "painter 1:1 fallback crop BR is yellow"),
+                     PROBE_COLOR(42, 10, bg, "painter 1:1 fallback crop stops at clamped src.w"),
+                     PROBE_COLOR(60, 10, k_pal_red, "painter scaled crop TL is red"),
+                     PROBE_COLOR(68, 10, k_pal_green, "painter scaled crop TR is green"),
+                     PROBE_COLOR(60, 18, k_pal_blue, "painter scaled crop BL is blue"),
+                     PROBE_COLOR(75, 25, k_pal_yellow, "painter scaled crop BR is yellow"),
+                     PROBE_COLOR(94, 14, k_pal_magenta, "painter clamped BR crop is magenta"),
+                     PROBE_COLOR(114, 14, k_pal_gray, "painter clamped TL crop is gray"),
+                     PROBE_COLOR(134, 14, bg, "painter OOB src_rect preserves background"))
+        != 0) {
+        return 1;
+    }
+    printf("gpu_smoke_test: fl_painter_dynamic_image() src_rect crop/clamp/scale PASS\n");
+    return 0;
+}
+
 static int check_painter_dynamic_image(FlArena* arena, FlUiCtx* ctx) {
     FlDynamicImage* dyn = dynamic_image_create(2, 2, arena);
     CHECK(dyn != nullptr, "painter_dynamic_image: dynamic_image_create returned null");
@@ -406,7 +470,7 @@ static int check_painter_dynamic_image(FlArena* arena, FlUiCtx* ctx) {
         return 1;
     }
     printf("gpu_smoke_test: fl_painter_dynamic_image() dst/filter/draw-order PASS\n");
-    return 0;
+    return check_painter_dynamic_image_src_rect(arena, ctx);
 }
 
 int run_ui_image_widget_test(FlArena* arena, FlRenderBackend* backend) {

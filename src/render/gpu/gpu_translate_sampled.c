@@ -9,9 +9,25 @@
 #include <core/core.h>
 #include <math.h>
 
+static bool rect_is_finite(FlRect r) {
+    bool pos = isfinite(r.x) && isfinite(r.y);
+    return pos && isfinite(r.w) && isfinite(r.h);
+}
+
+static bool dst_rect_valid(FlRect r) {
+    if (!rect_is_finite(r)) {
+        return false;
+    }
+    return r.w > 0.0f && r.h > 0.0f;
+}
+
 // The source sub-rect in image pixels ({0,0,0,0} = the whole image), clamped to the image extent so a
-// malformed record can never sample outside it (for atlas cells: a neighboring cell). out is x0, y0, x1, y1.
-static void image_src_rect(const FlCmdImage* im, u32 img_w, u32 img_h, f32 out[4]) {
+// malformed record can never sample outside it (for atlas cells: a neighboring cell). Returns false when the
+// source rect is non-finite or clamps empty, so the caller drops the draw. out is x0, y0, x1, y1.
+static bool image_src_rect(const FlCmdImage* im, u32 img_w, u32 img_h, f32 out[4]) {
+    if (!rect_is_finite(im->src)) {
+        return false;
+    }
     out[0] = 0.0f;
     out[1] = 0.0f;
     out[2] = (f32)img_w;
@@ -22,24 +38,16 @@ static void image_src_rect(const FlCmdImage* im, u32 img_w, u32 img_h, f32 out[4
         out[2] = fminf(fmaxf(im->src.x + im->src.w, out[0]), (f32)img_w);
         out[3] = fminf(fmaxf(im->src.y + im->src.h, out[1]), (f32)img_h);
     }
+    return out[2] > out[0] && out[3] > out[1];
 }
 
-// An image on a sampler slot (large static or dynamic source) and the extent of its texture.
-typedef struct SlotRef {
-    u32 index;
-    u32 w;
-    u32 h;
-} SlotRef;
-
-// Emit a slot-image command. The caller has already established clip visibility, so a granted slot is never
-// wasted on an invisible command.
-static void emit_slot_image(GpuTranslate* tr, const FlCmdImage* im, SlotRef image) {
-    int s = gpu_image_slots_assign(tr->slots, image.index, im->filter);
+// Emit a slot-image command for a pre-validated source rect (x0 y0 x1 y1 in texture texels). The caller has
+// already established clip visibility and non-empty source bounds, so a granted slot is never wasted.
+static void emit_slot_image(GpuTranslate* tr, const FlCmdImage* im, u32 image_index, const f32 src[4]) {
+    int s = gpu_image_slots_assign(tr->slots, image_index, im->filter);
     if (s < 0) {
         return; // every slot taken: the command drops, counted in slots->overflow
     }
-    f32 src[4];
-    image_src_rect(im, image.w, image.h, src);
     gpu_emit(tr, gpu_aabb_from_rect(im->dst),
              (GpuDrawCmd) {
                  .rect = { im->dst.x, im->dst.y, im->dst.w, im->dst.h },
@@ -57,13 +65,22 @@ static bool emit_atlas_image(GpuTranslate* tr, const FlCmdImage* im) {
         return false;
     }
     f32 src[4];
-    image_src_rect(im, entry->img_w, entry->img_h, src);
+    if (!image_src_rect(im, entry->img_w, entry->img_h, src)) {
+        return true;
+    }
     f32 cx = (f32)entry->cell.x;
     f32 cy = (f32)entry->cell.y;
+    f32 rx0 = cx + src[0];
+    f32 ry0 = cy + src[1];
+    f32 rx1 = cx + src[2];
+    f32 ry1 = cy + src[3];
+    if (!(rx1 > rx0 && ry1 > ry0)) {
+        return true;
+    }
     gpu_emit(tr, gpu_aabb_from_rect(im->dst),
              (GpuDrawCmd) {
                  .rect = { im->dst.x, im->dst.y, im->dst.w, im->dst.h },
-                 .radius = { cx + src[0], cy + src[1], cx + src[2], cy + src[3] },
+                 .radius = { rx0, ry0, rx1, ry1 },
                  .color = { gpu_pack_tint_premultiplied(im->tint, tr->global_alpha) },
                  .kind = GpuDraw_Image,
                  .flags = im->filter == FlImageFilter_Nearest ? GPU_DRAW_IMAGE_NEAREST : 0u,
@@ -124,7 +141,11 @@ static void emit_static_slot_image(GpuTranslate* tr, const FlCmdImage* im) {
         return; // never prepared (or released), or fully clipped; no slot claimed
     }
     const GpuSlotImage* img = &tr->slots->images[index];
-    emit_slot_image(tr, im, (SlotRef) { (u32)index, img->w, img->h });
+    f32 src[4];
+    if (!image_src_rect(im, img->w, img->h, src)) {
+        return;
+    }
+    emit_slot_image(tr, im, (u32)index, src);
 }
 
 typedef bool (*ImageResolver)(GpuTranslate* tr, const FlCmdImage* im);
@@ -149,23 +170,29 @@ static bool dynamic_source_usable(const GpuTranslate* tr, const FlCmdImage* im) 
     return src->dynamic.w != 0 && src->dynamic.h != 0;
 }
 
-// Touch marks the upload for this referencing frame, so it runs only after the clip-visibility test and an
-// invisible command uploads nothing.
+// Touch marks the upload for this referencing frame, so it runs only after clip visibility and source-rect
+// bounds succeed and an invisible or out-of-bounds command uploads nothing.
 static void translate_dynamic_image(GpuTranslate* tr, const FlCmdImage* im) {
     if (!dynamic_source_usable(tr, im) || !gpu_clip_visible(tr, gpu_aabb_from_rect(im->dst))) {
         return;
     }
-    const FlImageSource* src = &im->source;
-    int index = gpu_image_slots_touch_dynamic(tr->slots, (GpuDynamicImage) { src->dynamic.pixels, src->dynamic.w, src->dynamic.h, src->dynamic.stride, im->mode == FlImageMode_AlphaCoverage });
+    const FlImageSource* dyn = &im->source;
+    f32 src[4];
+    if (!image_src_rect(im, dyn->dynamic.w, dyn->dynamic.h, src)) {
+        return;
+    }
+    int index = gpu_image_slots_touch_dynamic(tr->slots, (GpuDynamicImage) { dyn->dynamic.pixels, dyn->dynamic.w,
+                                                                             dyn->dynamic.h, dyn->dynamic.stride,
+                                                                             im->mode == FlImageMode_AlphaCoverage });
     if (index < 0) {
         return; // table full; diagnosed by the slots module
     }
-    emit_slot_image(tr, im, (SlotRef) { (u32)index, src->dynamic.w, src->dynamic.h });
+    emit_slot_image(tr, im, (u32)index, src);
 }
 
 void gpu_translate_image(GpuTranslate* tr, const void* payload) {
     const FlCmdImage* im = payload;
-    if (im->dst.w <= 0.0f || im->dst.h <= 0.0f) {
+    if (!dst_rect_valid(im->dst)) {
         return;
     }
     if (im->source.kind == FlImageKind_Static) {
