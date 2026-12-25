@@ -193,6 +193,21 @@ typedef struct FlPainterImage {
     FlImageFilter filter;
 } FlPainterImage;
 
+// A sub-rectangle of an image, in source image pixels.
+//
+// This is used as `FlPainterDynamicImage.src_rect`. A rectangle with `FlSrcRect.w` or `FlSrcRect.h` of 0 or less means
+// the whole image, so a zeroed value draws the full image.
+typedef struct FlSrcRect {
+    // The left edge, in source image pixels.
+    float x;
+    // The top edge, in source image pixels.
+    float y;
+    // The width, in source image pixels (0 or less uses the full image).
+    float w;
+    // The height, in source image pixels (0 or less uses the full image).
+    float h;
+} FlSrcRect;
+
 // A dynamic image drawn into a destination rectangle.
 //
 // This is passed to `fl_painter_dynamic_image`.
@@ -201,9 +216,11 @@ typedef struct FlPainterDynamicImage {
     float x;
     // The top edge of the destination, in logical pixels.
     float y;
-    // The width of the destination, in logical pixels (0 or less uses the width of the image).
+    // The width of the destination, in logical pixels (0 or less uses the clamped `FlPainterDynamicImage.src_rect`
+    // width, or the full image width when `FlPainterDynamicImage.src_rect` is empty).
     float w;
-    // The height of the destination, in logical pixels (0 or less uses the height of the image).
+    // The height of the destination, in logical pixels (0 or less uses the clamped `FlPainterDynamicImage.src_rect`
+    // height, or the full image height when `FlPainterDynamicImage.src_rect` is empty).
     float h;
     // The image to draw. Its pixels are read when the frame is drawn, after the frame callback returns.
     FlDynamicImage* image;
@@ -211,8 +228,14 @@ typedef struct FlPainterDynamicImage {
     FlColor color;
     // How the image is sampled when drawn at a size other than its own (`FlImageFilter_Linear` by default).
     FlImageFilter filter;
-    // Whether to fill the active layout element's width and height instead of using `w` and `h`.
+    // Whether to fill the active layout element's width and height instead of using `FlPainterDynamicImage.w` and
+    // `FlPainterDynamicImage.h`.
     bool fill_container;
+    // The source sub-rectangle to sample, in source image pixels (zeroed or non-positive `FlSrcRect.w`/`FlSrcRect.h`
+    // draws the full image).
+    //
+    // A positive rectangle is clamped to the image bounds; one completely outside the image draws nothing.
+    FlSrcRect src_rect;
 } FlPainterDynamicImage;
 
 // A part of an image drawn into a destination rectangle.
@@ -240,9 +263,6 @@ typedef struct FlImageSub {
     // The tint, multiplied with the image. Pass white (255, 255, 255, 255) for no tint.
     FlColor color;
     // How the image is sampled when drawn at a size other than its own (`FlImageFilter_Linear` by default).
-    //
-    // The software backend currently supports `fl_painter_image_sub` only when the destination size matches the
-    // source size.
     FlImageFilter filter;
 } FlImageSub;
 
@@ -368,8 +388,7 @@ FL_API void fl_painter_polyline(const FlPolyPoint* points, uint32_t points_size,
 FL_API void fl_painter_bars(float baseline_y, const FlBar* bars, uint32_t bars_size, FlColor color);
 // Draws part of an image into a destination rectangle and returns true if it was drawn.
 //
-// It returns false and draws nothing until the image is ready, or when the source rectangle is empty. The
-// software backend currently supports sub-image draws only when the destination size matches the source size.
+// It returns false and draws nothing until the image is ready, or when the source rectangle is empty.
 FL_API bool fl_painter_image_sub(FlImageSub sub);
 
 #define fl_painter_rect_styled_impl(x, y, w, h, config) (fl_painter_rect_styled)(x, y, w, h, config)

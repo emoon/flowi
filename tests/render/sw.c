@@ -485,3 +485,328 @@ UTEST(software_text, glyph_pen_x_rounds_to_the_nearest_pixel) {
     };
     check_near_cases(utest_result, pens, sizeof_array(pens));
 }
+
+typedef struct RgbProbe {
+    int x;
+    int y;
+    u8 r;
+    u8 g;
+    u8 b;
+    const char* msg;
+} RgbProbe;
+
+static bool sw_rgb_eq(const u8* px, u8 r, u8 g, u8 b) {
+    return abs((int)px[0] - (int)r) <= 2 && abs((int)px[1] - (int)g) <= 2 && abs((int)px[2] - (int)b) <= 2;
+}
+
+static void check_rgb_probes(int* utest_result, const FlPixelReadback* buf, const RgbProbe* probes, size_t count) {
+    for_count(i, count) {
+        const RgbProbe* p = &probes[i];
+        ASSERT_TRUE_MSG(sw_rgb_eq(readback_rgb_at(buf, p->x, p->y), p->r, p->g, p->b), p->msg);
+    }
+}
+
+// 4x4 RGBA palette: border gray, interior 2x2 = red/green/blue/yellow, bottom-right corner = magenta.
+static const u8 k_palette_4x4_rgba[4 * 4 * 4] = {
+    80, 80,  80, 255, 80, 80,  80, 255, 80, 80,  80, 255, 80, 80,  80, 255, 80,  80,  80,  255, 255, 0,
+    0,  255, 0,  255, 0,  255, 80, 80,  80, 255, 80, 80,  80, 255, 0,  0,   255, 255, 255, 255, 0,   255,
+    80, 80,  80, 255, 80, 80,  80, 255, 80, 80,  80, 255, 80, 80,  80, 255, 255, 0,   255, 255,
+};
+
+static FlDynamicImage* make_4x4_palette_dynamic(void) {
+    FlDynamicImage* dyn = fl_dynamic_image_create(4, 4, (FlArena*)s_arena);
+    if (dyn != nullptr) {
+        memcpy(dyn->user_buffer, k_palette_4x4_rgba, sizeof(k_palette_4x4_rgba));
+    }
+    return dyn;
+}
+
+static void draw_src_rect_cases(FlDynamicImage* dyn) {
+    const FlColor white = ui_color(255, 255, 255, 255);
+    const FlPainterDynamicImage draws[] = {
+        { .x = 10.0f,
+          .y = 10.0f,
+          .w = 16.0f,
+          .h = 16.0f,
+          .image = dyn,
+          .color = white,
+          .filter = FlImageFilter_Nearest },
+        { .x = 40.0f,
+          .y = 10.0f,
+          .image = dyn,
+          .color = white,
+          .filter = FlImageFilter_Nearest,
+          .src_rect = { 1.0f, 1.0f, 2.0f, 2.0f } },
+        { .x = 60.0f,
+          .y = 10.0f,
+          .w = 16.0f,
+          .h = 16.0f,
+          .image = dyn,
+          .color = white,
+          .filter = FlImageFilter_Nearest,
+          .src_rect = { 1.0f, 1.0f, 2.0f, 2.0f } },
+        { .x = 90.0f,
+          .y = 10.0f,
+          .w = 8.0f,
+          .h = 8.0f,
+          .image = dyn,
+          .color = white,
+          .filter = FlImageFilter_Nearest,
+          .src_rect = { 3.0f, 3.0f, 4.0f, 4.0f } },
+        { .x = 110.0f,
+          .y = 10.0f,
+          .w = 8.0f,
+          .h = 8.0f,
+          .image = dyn,
+          .color = white,
+          .filter = FlImageFilter_Nearest,
+          .src_rect = { -2.0f, -2.0f, 3.0f, 3.0f } },
+        { .x = 130.0f,
+          .y = 10.0f,
+          .w = 8.0f,
+          .h = 8.0f,
+          .image = dyn,
+          .color = white,
+          .filter = FlImageFilter_Nearest,
+          .src_rect = { 10.0f, 10.0f, 4.0f, 4.0f } },
+    };
+    for_count(i, sizeof_array(draws)) {
+        fl_painter_dynamic_image(draws[i]);
+    }
+}
+
+UTEST(render, painter_dynamic_image_src_rect_crop_clamp_and_scale) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    render_set_layout(ctx, 1920.0f, 1080.0f);
+    ui_background_set(IMAGE_HANDLE_INVALID);
+    ui_background_set_clear_color(10, 20, 30);
+
+    FlDynamicImage* dyn = make_4x4_palette_dynamic();
+    ASSERT_TRUE_MSG(dyn != nullptr, "fl_dynamic_image_create failed");
+
+    ui_update_begin(ctx);
+    ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
+        draw_src_rect_cases(dyn);
+    }
+    ui_update_end(ctx, 1.0f / 60.0f);
+
+    FlPixelReadback buf;
+    read_frame_1080p(utest_result, ctx, &buf);
+    RETURN_IF_FAILED();
+
+    const RgbProbe probes[] = {
+        { 11, 11, 80, 80, 80, "full image TL border is gray" },
+        { 15, 15, 255, 0, 0, "full image (1,1) cell is red" },
+        { 40, 10, 255, 0, 0, "1:1 crop TL is red" },
+        { 41, 10, 0, 255, 0, "1:1 crop TR is green" },
+        { 40, 11, 0, 0, 255, "1:1 crop BL is blue" },
+        { 41, 11, 255, 255, 0, "1:1 crop BR is yellow" },
+        { 42, 10, 10, 20, 30, "1:1 crop does not bleed past dst.w" },
+        { 60, 10, 255, 0, 0, "scaled crop TL corner is red" },
+        { 67, 17, 255, 0, 0, "scaled crop TL inner is red" },
+        { 68, 10, 0, 255, 0, "scaled crop TR is green" },
+        { 60, 18, 0, 0, 255, "scaled crop BL is blue" },
+        { 75, 25, 255, 255, 0, "scaled crop BR corner is yellow" },
+        { 90, 10, 255, 0, 255, "clamped BR crop TL is magenta" },
+        { 97, 17, 255, 0, 255, "clamped BR crop BR is magenta" },
+        { 114, 14, 80, 80, 80, "clamped TL crop is border gray" },
+        { 134, 14, 10, 20, 30, "out-of-bounds src_rect preserves background" },
+    };
+    check_rgb_probes(utest_result, &buf, probes, sizeof_array(probes));
+}
+
+UTEST(render, painter_dynamic_image_src_rect_downscale_wide_spread) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    render_set_layout(ctx, 1920.0f, 1080.0f);
+    ui_background_set(IMAGE_HANDLE_INVALID);
+    ui_background_set_clear_color(0, 0, 0);
+
+    FlDynamicImage* dyn = fl_dynamic_image_create(128, 16, (FlArena*)s_arena);
+    ASSERT_TRUE_MSG(dyn != nullptr, "fl_dynamic_image_create failed");
+    for_count(y, 16) {
+        for_count(x, 128) {
+            size_t off = ((size_t)y * 128u + (size_t)x) * 4u;
+            dyn->user_buffer[off + 0] = x < 32 ? 255 : 0;
+            dyn->user_buffer[off + 1] = (x >= 32 && x < 96) ? 255 : 0;
+            dyn->user_buffer[off + 2] = x >= 96 ? 255 : 0;
+            dyn->user_buffer[off + 3] = 255;
+        }
+    }
+
+    ui_update_begin(ctx);
+    ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
+        fl_painter_dynamic_image((FlPainterDynamicImage) {
+            .x = 20.0f,
+            .y = 20.0f,
+            .w = 8.0f,
+            .h = 4.0f,
+            .image = dyn,
+            .color = ui_color(255, 255, 255, 255),
+            .filter = FlImageFilter_Nearest,
+            .src_rect = { .x = 32.0f, .y = 0.0f, .w = 64.0f, .h = 16.0f },
+        });
+    }
+    ui_update_end(ctx, 1.0f / 60.0f);
+
+    FlPixelReadback buf;
+    read_frame_1080p(utest_result, ctx, &buf);
+    RETURN_IF_FAILED();
+
+    for_count(y, 4) {
+        for_count(x, 8) {
+            ASSERT_TRUE_MSG(sw_rgb_eq(readback_rgb_at(&buf, 20 + x, 20 + y), 0, 255, 0),
+                            "wide-spread downscaled src_rect must sample only green interior");
+        }
+    }
+}
+
+static FlDynamicImage* make_wide_u16_boundary_dynamic(void) {
+    FlDynamicImage* wide = fl_dynamic_image_create(65538, 1, (FlArena*)s_arena);
+    if (wide == nullptr) {
+        return nullptr;
+    }
+    memset(wide->user_buffer, 0, 65538u * 4u);
+    wide->user_buffer[65535u * 4u + 2] = 255;
+    wide->user_buffer[65535u * 4u + 3] = 255;
+    wide->user_buffer[65536u * 4u + 0] = 255;
+    wide->user_buffer[65536u * 4u + 3] = 255;
+    wide->user_buffer[65537u * 4u + 1] = 255;
+    wide->user_buffer[65537u * 4u + 3] = 255;
+    return wide;
+}
+
+static void draw_fractional_and_wide_cases(FlDynamicImage* dyn, FlDynamicImage* wide) {
+    const FlColor white = ui_color(255, 255, 255, 255);
+    const FlPainterDynamicImage draws[] = {
+        { .x = 10.25f,
+          .y = 10.25f,
+          .w = 2.0f,
+          .h = 2.0f,
+          .image = dyn,
+          .color = white,
+          .filter = FlImageFilter_Nearest,
+          .src_rect = { 1.0f, 1.0f, 2.0f, 2.0f } },
+        { .x = 30.5f,
+          .y = 10.5f,
+          .w = 4.0f,
+          .h = 4.0f,
+          .image = dyn,
+          .color = white,
+          .filter = FlImageFilter_Nearest,
+          .src_rect = { 1.0f, 1.0f, 2.0f, 2.0f } },
+        { .x = 50.0f,
+          .y = 10.0f,
+          .w = 4.0f,
+          .h = 1.0f,
+          .image = wide,
+          .color = white,
+          .filter = FlImageFilter_Nearest,
+          .src_rect = { 65536.0f, 0.0f, 2.0f, 1.0f } },
+        { .x = 1e10f,
+          .y = 1e10f,
+          .w = 2.0f,
+          .h = 2.0f,
+          .image = dyn,
+          .color = white,
+          .filter = FlImageFilter_Nearest,
+          .src_rect = { 1.0f, 1.0f, 2.0f, 2.0f } },
+    };
+    for_count(i, sizeof_array(draws)) {
+        fl_painter_dynamic_image(draws[i]);
+    }
+}
+
+UTEST(render, painter_dynamic_image_src_rect_fractional_dst_and_wide_offset) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    render_set_layout(ctx, 1920.0f, 1080.0f);
+    ui_background_set(IMAGE_HANDLE_INVALID);
+    ui_background_set_clear_color(0, 0, 0);
+
+    FlDynamicImage* dyn = make_4x4_palette_dynamic();
+    FlDynamicImage* wide = make_wide_u16_boundary_dynamic();
+    ASSERT_TRUE_MSG(dyn != nullptr && wide != nullptr, "dynamic image creation failed");
+
+    ui_update_begin(ctx);
+    ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
+        draw_fractional_and_wide_cases(dyn, wide);
+    }
+    ui_update_end(ctx, 1.0f / 60.0f);
+
+    FlPixelReadback buf;
+    read_frame_1080p(utest_result, ctx, &buf);
+    RETURN_IF_FAILED();
+
+    const RgbProbe probes[] = {
+        { 10, 10, 255, 0, 0, "frac 1:1 TL is red" },
+        { 11, 10, 0, 255, 0, "frac 1:1 TR is green" },
+        { 10, 11, 0, 0, 255, "frac 1:1 BL is blue" },
+        { 11, 11, 255, 255, 0, "frac 1:1 BR is yellow" },
+        { 31, 11, 255, 0, 0, "half-px TL(31,11) is red" },
+        { 32, 11, 255, 0, 0, "half-px TL(32,11) is red" },
+        { 33, 11, 0, 255, 0, "half-px TR(33,11) is green" },
+        { 34, 11, 0, 255, 0, "half-px TR(34,11) is green" },
+        { 31, 12, 255, 0, 0, "half-px TL(31,12) is red" },
+        { 31, 13, 0, 0, 255, "half-px BL(31,13) is blue" },
+        { 31, 14, 0, 0, 255, "half-px BL(31,14) is blue" },
+        { 33, 13, 255, 255, 0, "half-px BR(33,13) is yellow" },
+        { 34, 14, 255, 255, 0, "half-px BR(34,14) is yellow" },
+        { 50, 10, 255, 0, 0, "wide offset col 0 is red" },
+        { 51, 10, 255, 0, 0, "wide offset col 1 is red" },
+        { 52, 10, 0, 255, 0, "wide offset col 2 is green" },
+        { 53, 10, 0, 255, 0, "wide offset col 3 is green" },
+    };
+    check_rgb_probes(utest_result, &buf, probes, sizeof_array(probes));
+}
+
+UTEST(render, image_sub_scaled_in_software_renderer) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    render_set_layout(ctx, 1920.0f, 1080.0f);
+    ui_background_set(IMAGE_HANDLE_INVALID);
+    ui_background_set_clear_color(0, 0, 0);
+
+    u8 rgb[4 * 4 * 3];
+    for_count(i, 16) {
+        rgb[i * 3 + 0] = k_palette_4x4_rgba[i * 4 + 0];
+        rgb[i * 3 + 1] = k_palette_4x4_rgba[i * 4 + 1];
+        rgb[i * 3 + 2] = k_palette_4x4_rgba[i * 4 + 2];
+    }
+    FlImageHandle img = fl_image_create_from_pixels(rgb, 4, 4, FlImageFormat_RGB);
+    ASSERT_NE_MSG(img, (FlImageHandle)FL_IMAGE_HANDLE_INVALID, "raw upload failed");
+
+    ui_update_begin(ctx);
+    ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
+        ASSERT_TRUE_MSG(fl_painter_image_sub((FlImageSub) {
+                            .dx = 16.0f,
+                            .dy = 16.0f,
+                            .dw = 8.0f,
+                            .dh = 8.0f,
+                            .sx = 1.0f,
+                            .sy = 1.0f,
+                            .sw = 2.0f,
+                            .sh = 2.0f,
+                            .image = img,
+                            .color = ui_color(255, 255, 255, 255),
+                            .filter = FlImageFilter_Nearest,
+                        }),
+                        "scaled static image_sub draw failed");
+    }
+    ui_update_end(ctx, 1.0f / 60.0f);
+
+    FlPixelReadback buf;
+    read_frame_1080p(utest_result, ctx, &buf);
+    RETURN_IF_FAILED();
+
+    const RgbProbe probes[] = {
+        { 16, 16, 255, 0, 0, "scaled image_sub TL is red" },
+        { 23, 16, 0, 255, 0, "scaled image_sub TR is green" },
+        { 16, 23, 0, 0, 255, "scaled image_sub BL is blue" },
+        { 23, 23, 255, 255, 0, "scaled image_sub BR is yellow" },
+    };
+    check_rgb_probes(utest_result, &buf, probes, sizeof_array(probes));
+
+    image_free((ImageHandle)img);
+}

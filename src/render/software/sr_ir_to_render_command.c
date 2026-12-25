@@ -59,6 +59,14 @@ static inline f32x4 sr_rect_to_aabb(FlRect r) {
     return f32x4_new(r.x, r.y, r.x + r.w, r.y + r.h);
 }
 
+static bool rect_is_finite(FlRect r) {
+    return isfinite(r.x) && isfinite(r.y) && isfinite(r.w) && isfinite(r.h);
+}
+
+static bool rect_is_integer(FlRect r) {
+    return floorf(r.x) == r.x && floorf(r.y) == r.y && floorf(r.w) == r.w && floorf(r.h) == r.h;
+}
+
 static bool image_has_src_rect(const FlCmdImage* im) {
     return im->src.w > 0.0f && im->src.h > 0.0f;
 }
@@ -351,20 +359,31 @@ typedef struct ImagePlacement {
     bool same_size;
 } ImagePlacement;
 
-// False when the image has to be dropped: an empty source rectangle, or a sub-image drawn at another size.
+// False when the image has to be dropped (non-finite or out-of-bounds source rectangle).
 static bool image_placement(const FlCmdImage* im, const ImageData* src, ImagePlacement* out) {
+    if (!rect_is_finite(im->src)) {
+        return false;
+    }
     out->has_src_rect = image_src_rect(im, src, &out->src_rect);
     if (image_has_src_rect(im) && !out->has_src_rect) {
         return false;
     }
 
-    const float epsilon = 0.5f;
-    bool width_matches = fabsf(im->dst.w - out->src_rect.w) < epsilon;
-    bool height_matches = fabsf(im->dst.h - out->src_rect.h) < epsilon;
-    out->same_size = width_matches && height_matches;
-    if (out->has_src_rect && !out->same_size) {
-        FL_ASSERT_DEBUG(false && "SW image_sub currently supports only dst size equal to source rect size");
-        return false;
+    if (out->has_src_rect) {
+        // Sub-rect same-size blitting reads consecutive texels from (src.x, src.y), so require an integer
+        // source rect whose size matches the rasterized destination span; fractional or resized sub-rects use
+        // the clamped scaled sampler.
+        float rx0 = floorf(im->dst.x + 0.5f);
+        float rx1 = floorf(im->dst.x + im->dst.w + 0.5f);
+        float ry0 = floorf(im->dst.y + 0.5f);
+        float ry1 = floorf(im->dst.y + im->dst.h + 0.5f);
+        out->same_size
+            = rect_is_integer(out->src_rect) && (rx1 - rx0) == out->src_rect.w && (ry1 - ry0) == out->src_rect.h;
+    } else {
+        const float epsilon = 0.5f;
+        bool width_matches = fabsf(im->dst.w - out->src_rect.w) < epsilon;
+        bool height_matches = fabsf(im->dst.h - out->src_rect.h) < epsilon;
+        out->same_size = width_matches && height_matches;
     }
     return true;
 }
@@ -396,8 +415,10 @@ static void emit_image(const SrIrRequest* req, const FlCmdImage* im) {
     cmd->aabb = sr_rect_to_aabb(im->dst);
     cmd->corner_colors = sr_color_raw(im->tint); // raw tint; white = no tint
     if (place.has_src_rect) {
-        cmd->image_src_x = (int)place.src_rect.x;
-        cmd->image_src_y = (int)place.src_rect.y;
+        cmd->image_src_x = place.src_rect.x;
+        cmd->image_src_y = place.src_rect.y;
+        cmd->image_src_w = place.src_rect.w;
+        cmd->image_src_h = place.src_rect.h;
     }
 
     cmd->mask |= place.same_size ? RenderMask_TextureSameSize : RenderMask_TextureScaled;

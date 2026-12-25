@@ -151,7 +151,7 @@ typedef struct FlCmdImage {
     FlImageSource source;
     u8 mode;    // FlImageMode
     FlRect dst; // destination rectangle
-    FlRect src; // source sub-rect (atlas cell); {0, 0, 0, 0} = whole source
+    FlRect src; // source sub-rect in source pixels (static atlas cell or dynamic crop); w <= 0 || h <= 0 = whole source
     FlColor tint;
     u8 filter; // FlImageFilter
 } FlCmdImage;

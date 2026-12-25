@@ -308,6 +308,32 @@ const _: () = {
     assert!(core::mem::offset_of!(PainterImage, filter) == 24, "PainterImage.filter offset drift");
 };
 
+/// A sub-rectangle of an image, in source image pixels.
+///
+/// This is used as `PainterDynamicImage.src_rect`. A rectangle with `SrcRect.w` or `SrcRect.h` of 0 or less means
+/// the whole image, so a zeroed value draws the full image.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct SrcRect {
+    /// The left edge, in source image pixels.
+    pub x: f32,
+    /// The top edge, in source image pixels.
+    pub y: f32,
+    /// The width, in source image pixels (0 or less uses the full image).
+    pub w: f32,
+    /// The height, in source image pixels (0 or less uses the full image).
+    pub h: f32,
+}
+
+const _: () = {
+    assert!(core::mem::size_of::<SrcRect>() == 16, "SrcRect size drift");
+    assert!(core::mem::align_of::<SrcRect>() == 4, "SrcRect align drift");
+    assert!(core::mem::offset_of!(SrcRect, x) == 0, "SrcRect.x offset drift");
+    assert!(core::mem::offset_of!(SrcRect, y) == 4, "SrcRect.y offset drift");
+    assert!(core::mem::offset_of!(SrcRect, w) == 8, "SrcRect.w offset drift");
+    assert!(core::mem::offset_of!(SrcRect, h) == 12, "SrcRect.h offset drift");
+};
+
 /// A dynamic image drawn into a destination rectangle.
 ///
 /// This is passed to `fl_painter_dynamic_image`.
@@ -318,9 +344,11 @@ pub struct PainterDynamicImage {
     pub x: f32,
     /// The top edge of the destination, in logical pixels.
     pub y: f32,
-    /// The width of the destination, in logical pixels (0 or less uses the width of the image).
+    /// The width of the destination, in logical pixels (0 or less uses the clamped `PainterDynamicImage.src_rect`
+    /// width, or the full image width when `PainterDynamicImage.src_rect` is empty).
     pub w: f32,
-    /// The height of the destination, in logical pixels (0 or less uses the height of the image).
+    /// The height of the destination, in logical pixels (0 or less uses the clamped `PainterDynamicImage.src_rect`
+    /// height, or the full image height when `PainterDynamicImage.src_rect` is empty).
     pub h: f32,
     /// The image to draw. Its pixels are read when the frame is drawn, after the frame callback returns.
     pub image: *mut crate::sys::DynamicImage,
@@ -328,12 +356,18 @@ pub struct PainterDynamicImage {
     pub color: crate::sys::Color,
     /// How the image is sampled when drawn at a size other than its own (`ImageFilter::Linear` by default).
     pub filter: crate::sys::ImageFilter,
-    /// Whether to fill the active layout element's width and height instead of using `w` and `h`.
+    /// Whether to fill the active layout element's width and height instead of using `PainterDynamicImage.w` and
+    /// `PainterDynamicImage.h`.
     pub fill_container: bool,
+    /// The source sub-rectangle to sample, in source image pixels (zeroed or non-positive `SrcRect.w`/`SrcRect.h`
+    /// draws the full image).
+    ///
+    /// A positive rectangle is clamped to the image bounds; one completely outside the image draws nothing.
+    pub src_rect: crate::sys::SrcRect,
 }
 
 const _: () = {
-    assert!(core::mem::size_of::<PainterDynamicImage>() == 40, "PainterDynamicImage size drift");
+    assert!(core::mem::size_of::<PainterDynamicImage>() == 56, "PainterDynamicImage size drift");
     assert!(core::mem::align_of::<PainterDynamicImage>() == 8, "PainterDynamicImage align drift");
     assert!(core::mem::offset_of!(PainterDynamicImage, x) == 0, "PainterDynamicImage.x offset drift");
     assert!(core::mem::offset_of!(PainterDynamicImage, y) == 4, "PainterDynamicImage.y offset drift");
@@ -343,6 +377,7 @@ const _: () = {
     assert!(core::mem::offset_of!(PainterDynamicImage, color) == 24, "PainterDynamicImage.color offset drift");
     assert!(core::mem::offset_of!(PainterDynamicImage, filter) == 28, "PainterDynamicImage.filter offset drift");
     assert!(core::mem::offset_of!(PainterDynamicImage, fill_container) == 32, "PainterDynamicImage.fill_container offset drift");
+    assert!(core::mem::offset_of!(PainterDynamicImage, src_rect) == 36, "PainterDynamicImage.src_rect offset drift");
 };
 
 /// A part of an image drawn into a destination rectangle.
@@ -372,9 +407,6 @@ pub struct ImageSub {
     /// The tint, multiplied with the image. Pass white (255, 255, 255, 255) for no tint.
     pub color: crate::sys::Color,
     /// How the image is sampled when drawn at a size other than its own (`ImageFilter::Linear` by default).
-    ///
-    /// The software backend currently supports `fl_painter_image_sub` only when the destination size matches the
-    /// source size.
     pub filter: crate::sys::ImageFilter,
 }
 
@@ -517,8 +549,7 @@ extern "C" {
     pub fn fl_painter_bars(baseline_y: f32, bars: *const crate::sys::Bar, bars_size: u32, color: crate::sys::Color);
     /// Draws part of an image into a destination rectangle and returns true if it was drawn.
     ///
-    /// It returns false and draws nothing until the image is ready, or when the source rectangle is empty. The
-    /// software backend currently supports sub-image draws only when the destination size matches the source size.
+    /// It returns false and draws nothing until the image is ready, or when the source rectangle is empty.
     pub fn fl_painter_image_sub(sub: crate::sys::ImageSub) -> bool;
 }
 

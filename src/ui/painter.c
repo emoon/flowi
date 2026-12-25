@@ -509,6 +509,15 @@ bool painter_image(Painter* p, FlRect rect, FlImageHandle image, FlColor color, 
     return true;
 }
 
+static bool clamp_source_rect(FlRect want, float img_w, float img_h, FlRect* out) {
+    float x0 = clamp(want.x, 0.0f, img_w);
+    float y0 = clamp(want.y, 0.0f, img_h);
+    float x1 = clamp(want.x + want.w, x0, img_w);
+    float y1 = clamp(want.y + want.h, y0, img_h);
+    *out = (FlRect) { .x = x0, .y = y0, .w = x1 - x0, .h = y1 - y0 };
+    return out->w > 0.0f && out->h > 0.0f;
+}
+
 // The part of the requested source rect that lies inside a ready image, in image pixels. False when the image
 // is not ready or nothing of the rect is left.
 static bool painter_ready_source(FlImageHandle image, FlRect want, FlRect* out) {
@@ -517,12 +526,7 @@ static bool painter_ready_source(FlImageHandle image, FlRect want, FlRect* out) 
     if (!image_registry_is_ready((ImageHandle)image, &native_w, &native_h)) {
         return false;
     }
-    float x0 = clamp(want.x, 0.0f, (float)native_w);
-    float y0 = clamp(want.y, 0.0f, (float)native_h);
-    float x1 = clamp(want.x + want.w, x0, (float)native_w);
-    float y1 = clamp(want.y + want.h, y0, (float)native_h);
-    *out = (FlRect) { .x = x0, .y = y0, .w = x1 - x0, .h = y1 - y0 };
-    return out->w > 0.0f && out->h > 0.0f;
+    return clamp_source_rect(want, (float)native_w, (float)native_h, out);
 }
 
 bool painter_image_sub(Painter* p, FlImageSub sub) {
@@ -565,7 +569,8 @@ static bool dynamic_image_drawable(const FlPainterDynamicImage* draw) {
     if (image == nullptr || image->user_buffer == nullptr) {
         return false;
     }
-    if (!rect_fields_finite(draw->x, draw->y, draw->w, draw->h)) {
+    if (!rect_fields_finite(draw->x, draw->y, draw->w, draw->h)
+        || !rect_fields_finite(draw->src_rect.x, draw->src_rect.y, draw->src_rect.w, draw->src_rect.h)) {
         return false;
     }
     return image->width > 0 && image->height > 0 && image->user_stride >= 0;
@@ -576,17 +581,29 @@ void painter_dynamic_image(Painter* p, FlPainterDynamicImage draw) {
         return;
     }
 
+    const FlDynamicImage* image = draw.image;
+    FlRect src = { 0 };
+    float fallback_w = (float)image->width;
+    float fallback_h = (float)image->height;
+    if (draw.src_rect.w > 0.0f && draw.src_rect.h > 0.0f) {
+        FlRect want = { .x = draw.src_rect.x, .y = draw.src_rect.y, .w = draw.src_rect.w, .h = draw.src_rect.h };
+        if (!clamp_source_rect(want, fallback_w, fallback_h, &src)) {
+            return;
+        }
+        fallback_w = src.w;
+        fallback_h = src.h;
+    }
+
     void* start;
     FlPaintSpan* span = painter_record_begin(p, &start);
     if (span == nullptr) {
         return;
     }
 
-    const FlDynamicImage* image = draw.image;
     FlRect dst = { .x = scale_x(p, draw.x),
                    .y = scale(p, draw.y),
-                   .w = painter_extent_x_or(p, draw.w, (float)image->width),
-                   .h = painter_extent_or(p, draw.h, (float)image->height) };
+                   .w = painter_extent_x_or(p, draw.w, fallback_w),
+                   .h = painter_extent_or(p, draw.h, fallback_h) };
 
     FlImageSource source = { .kind = FlImageKind_Dynamic };
     source.dynamic.pixels = image->user_buffer;
@@ -597,7 +614,7 @@ void painter_dynamic_image(Painter* p, FlPainterDynamicImage draw) {
 
     FlImageMode mode = image->is_alpha_only ? FlImageMode_AlphaCoverage : FlImageMode_Color;
     FlCmdHeader* header
-        = ir_image(p->arena, source, mode, dst, (FlRect) { 0 }, draw.color, draw.filter, painter_current_effect(p));
+        = ir_image(p->arena, source, mode, dst, src, draw.color, draw.filter, painter_current_effect(p));
     if (draw.fill_container) {
         header->flags |= FL_IMAGE_FILL_ELEMENT;
     }

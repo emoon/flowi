@@ -100,8 +100,10 @@ static ALWAYS_INLINE NearestSource nearest_source_new(const RenderCommand* comma
     const int texture_stride = image->padded_width;
     const int plane_size = texture_stride * (int)image->padded_height;
 
-    const int u = command->image_src_x + i32x4_extract(clip->clip_diff, 0) + i16x8_extract(command->clip_adjust, 0);
-    const int v = command->image_src_y + i32x4_extract(clip->clip_diff, 1) + i16x8_extract(command->clip_adjust, 1);
+    const int u
+        = (int)command->image_src_x + i32x4_extract(clip->clip_diff, 0) + i16x8_extract(command->clip_adjust, 0);
+    const int v
+        = (int)command->image_src_y + i32x4_extract(clip->clip_diff, 1) + i16x8_extract(command->clip_adjust, 1);
 
     return (NearestSource) {
         .line = image->data + v * texture_stride + u,

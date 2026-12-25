@@ -6,6 +6,15 @@ use crate::sys;
 use crate::frame_thread::frame_thread_guard;
 use crate::{Color, ImageFilter, ImageOpts, Painter};
 
+pub use crate::sys::SrcRect;
+
+impl SrcRect {
+    /// Creates a source sub-rectangle in source image pixels.
+    pub const fn new(x: f32, y: f32, w: f32, h: f32) -> Self {
+        Self { x, y, w, h }
+    }
+}
+
 /// An owned, fixed-size, tightly packed RGBA8 pixel buffer for [`DynamicImage::new`]. The buffer never
 /// reallocates or moves its pixels, so its address is stable for the buffer's whole life. The renderer
 /// identifies a dynamic image by that address across frames.
@@ -98,9 +107,11 @@ pub struct PainterDynamicImage<'a> {
     pub x: f32,
     /// Top edge of the destination, in logical pixels.
     pub y: f32,
-    /// Width of the destination, in logical pixels (`<= 0` uses the image's width).
+    /// Width of the destination, in logical pixels (`<= 0` uses the clamped `src_rect` width, or the image's
+    /// width when `src_rect` is `None` or empty).
     pub w: f32,
-    /// Height of the destination, in logical pixels (`<= 0` uses the image's height).
+    /// Height of the destination, in logical pixels (`<= 0` uses the clamped `src_rect` height, or the image's
+    /// height when `src_rect` is `None` or empty).
     pub h: f32,
     /// Pixel buffer to draw.
     pub buffer: &'a DynamicImageBuffer,
@@ -110,6 +121,9 @@ pub struct PainterDynamicImage<'a> {
     pub filter: ImageFilter,
     /// When true, sizes the destination to the active layout element's resolved width and height.
     pub fill_container: bool,
+    /// Optional source sub-rectangle in source image pixels (`None`, or a rect with `w <= 0` or `h <= 0`, draws
+    /// the full image).
+    pub src_rect: Option<SrcRect>,
 }
 
 impl Painter {
@@ -143,6 +157,7 @@ impl Painter {
             color: draw.color,
             filter: draw.filter,
             fill_container: draw.fill_container,
+            src_rect: draw.src_rect.unwrap_or_default(),
         };
         // SAFETY: `image` is a live descriptor for the call, which copies its fields into the IR;
         // `user_buffer` points at `width * height * 4` bytes owned by `draw.buffer`, the caller upholds

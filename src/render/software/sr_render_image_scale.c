@@ -12,9 +12,9 @@
 static ALWAYS_INLINE i16x8 sample_plane_8(const ScaledTexturePrecomputed* scaled, const u8* line, int dest_x_pos) {
     u8x16 bytes;
     if (scaled->wide_spread) {
-        // Indices are clamped to the valid source column range at precompute time.
+        // Indices are clamped to the valid crop-relative column range at precompute time.
         u8 gathered[16] = { 0 };
-        const u16* src_indices = scaled->src_indices + dest_x_pos;
+        const u32* src_indices = scaled->src_indices + dest_x_pos;
         for_count(i, 8) {
             gathered[i] = line[src_indices[i]];
         }
@@ -129,40 +129,53 @@ static ScaleState scale_state_new(const RenderCommand* command) {
 // Maps the destination rows of the command onto the source image.
 typedef struct ScaleMapping {
     float y_scale;
+    float src_y_offset;
     float image_screen_y;
     float tile_screen_y;
+    int min_src_y;
+    int max_src_y;
     int dest_x_start;
 } ScaleMapping;
 
 static ScaleMapping scale_mapping_new(const RenderCommand* command, const TileInfo* tile_info, const TileClip* clip) {
     const f32x4 aabb = command->aabb;
-    // Unpadded height, not padded_height, for the correct scaling ratio
-    const float dest_height = f32x4_extract(aabb, 3) - f32x4_extract(aabb, 1);
+    // Match tile_clip_setup's rounded destination origin and span on both axes so fractional positions
+    // sample symmetrically without shifting transitions.
+    const float origin_x = floorf(f32x4_extract(aabb, 0) + 0.5f);
+    const float origin_y = floorf(f32x4_extract(aabb, 1) + 0.5f);
+    const float span_y = floorf(f32x4_extract(aabb, 3) + 0.5f) - origin_y;
+    const float dest_height = span_y >= 1.0f ? span_y : (f32x4_extract(aabb, 3) - f32x4_extract(aabb, 1));
+    const bool has_src_y = command->image_src_h > 0.0f;
+    const float src_y = has_src_y ? command->image_src_y : 0.0f;
+    const float src_h = has_src_y ? command->image_src_h : (float)command->image->height;
+    const int max_img_y = command->image->height - 1;
 
     ScaleMapping mapping;
-    mapping.y_scale = (float)command->image->height / dest_height;
-    mapping.image_screen_y = f32x4_extract(aabb, 1);
+    mapping.y_scale = src_h / dest_height;
+    mapping.src_y_offset = src_y;
+    mapping.image_screen_y = origin_y;
     mapping.tile_screen_y = f32x4_extract(tile_info->offsets, 1);
+    mapping.min_src_y = clamp((int)floorf(src_y), 0, max_img_y);
+    mapping.max_src_y = clamp((int)ceilf(src_y + src_h) - 1, mapping.min_src_y, max_img_y);
 
-    // dest_x_start is the destination pixel we start reading from, relative to the image's left edge in
-    // screen coordinates. Computed in floating point to preserve precision with fractional positions.
     const float screen_x_f = f32x4_extract(tile_info->offsets, 0) + (float)clip->x0;
-    mapping.dest_x_start
-        = clamp((i32)floorf(screen_x_f - f32x4_extract(aabb, 0)), 0, command->scaled_texture->dst_width - 1);
+    mapping.dest_x_start = clamp((i32)floorf(screen_x_f - origin_x), 0, command->scaled_texture->dst_width - 1);
     return mapping;
 }
 
-static ScaleSourceRow scale_source_row(const ImageData* image, const ScaleMapping* mapping, const TileClip* clip,
-                                       int y) {
+static ScaleSourceRow scale_source_row(const ImageData* image, const ScaledTexturePrecomputed* scaled,
+                                       const ScaleMapping* mapping, const TileClip* clip, int y) {
     const float screen_y = mapping->tile_screen_y + (float)(clip->y0 + y);
-    const float raw_y = floorf((screen_y - mapping->image_screen_y) * mapping->y_scale);
-    const int src_y = isfinite(raw_y) ? (int)clamp(raw_y, 0.0f, (float)(image->height - 1)) : 0;
+    const float raw_y = floorf(mapping->src_y_offset + (screen_y - mapping->image_screen_y) * mapping->y_scale);
+    const int src_y = isfinite(raw_y) ? (int)clamp(raw_y, (float)mapping->min_src_y, (float)mapping->max_src_y)
+                                      : mapping->min_src_y;
     const int texture_stride = image->padded_width;
     const int plane_size = texture_stride * (int)image->padded_height;
+    const int row_offset = src_y * texture_stride + scaled->src_x_origin;
 
     ScaleSourceRow src;
     for_count(c, image->channels) {
-        src.plane_lines[c] = image->data + c * plane_size + src_y * texture_stride;
+        src.plane_lines[c] = image->data + c * plane_size + row_offset;
     }
     return src;
 }
@@ -176,7 +189,7 @@ typedef struct ScaleJob {
 } ScaleJob;
 
 static void scale_render_row(const ScaleJob* job, int y) {
-    const ScaleSourceRow src = scale_source_row(job->command->image, &job->mapping, &job->clip, y);
+    const ScaleSourceRow src = scale_source_row(job->command->image, job->state.scaled, &job->mapping, &job->clip, y);
     PlaneRow row = plane_row_new(job->target.output + y * TILE_STRIDE, job->clip.write_offset);
     int dest_x_pos = job->mapping.dest_x_start;
 

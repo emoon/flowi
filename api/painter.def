@@ -185,6 +185,22 @@ struct PainterImage {
     filter: ImageFilter,
 }
 
+/// A sub-rectangle of an image, in source image pixels.
+///
+/// This is used as `PainterDynamicImage.src_rect`. A rectangle with `SrcRect.w` or `SrcRect.h` of 0 or less means
+/// the whole image, so a zeroed value draws the full image.
+#[attributes(Copy, Default)]
+struct SrcRect {
+    /// The left edge, in source image pixels.
+    x: f32,
+    /// The top edge, in source image pixels.
+    y: f32,
+    /// The width, in source image pixels (0 or less uses the full image).
+    w: f32,
+    /// The height, in source image pixels (0 or less uses the full image).
+    h: f32,
+}
+
 /// A dynamic image drawn into a destination rectangle.
 ///
 /// This is passed to `Painter::dynamic_image`.
@@ -194,9 +210,11 @@ struct PainterDynamicImage {
     x: f32,
     /// The top edge of the destination, in logical pixels.
     y: f32,
-    /// The width of the destination, in logical pixels (0 or less uses the width of the image).
+    /// The width of the destination, in logical pixels (0 or less uses the clamped `PainterDynamicImage.src_rect`
+    /// width, or the full image width when `PainterDynamicImage.src_rect` is empty).
     w: f32,
-    /// The height of the destination, in logical pixels (0 or less uses the height of the image).
+    /// The height of the destination, in logical pixels (0 or less uses the clamped `PainterDynamicImage.src_rect`
+    /// height, or the full image height when `PainterDynamicImage.src_rect` is empty).
     h: f32,
     /// The image to draw. Its pixels are read when the frame is drawn, after the frame callback returns.
     image: *DynamicImage,
@@ -204,8 +222,14 @@ struct PainterDynamicImage {
     color: Color,
     /// How the image is sampled when drawn at a size other than its own (`ImageFilter::Linear` by default).
     filter: ImageFilter,
-    /// Whether to fill the active layout element's width and height instead of using `w` and `h`.
+    /// Whether to fill the active layout element's width and height instead of using `PainterDynamicImage.w` and
+    /// `PainterDynamicImage.h`.
     fill_container: bool,
+    /// The source sub-rectangle to sample, in source image pixels (zeroed or non-positive `SrcRect.w`/`SrcRect.h`
+    /// draws the full image).
+    ///
+    /// A positive rectangle is clamped to the image bounds; one completely outside the image draws nothing.
+    src_rect: SrcRect,
 }
 
 /// A part of an image drawn into a destination rectangle.
@@ -234,9 +258,6 @@ struct ImageSub {
     /// The tint, multiplied with the image. Pass white (255, 255, 255, 255) for no tint.
     color: Color,
     /// How the image is sampled when drawn at a size other than its own (`ImageFilter::Linear` by default).
-    ///
-    /// The software backend currently supports `Painter::image_sub` only when the destination size matches the
-    /// source size.
     filter: ImageFilter,
 }
 
@@ -364,7 +385,6 @@ api Painter {
     bars(baseline_y: f32, bars: [*const Bar], color: Color)
     /// Draws part of an image into a destination rectangle and returns true if it was drawn.
     ///
-    /// It returns false and draws nothing until the image is ready, or when the source rectangle is empty. The
-    /// software backend currently supports sub-image draws only when the destination size matches the source size.
+    /// It returns false and draws nothing until the image is ready, or when the source rectangle is empty.
     image_sub(sub: ImageSub) -> bool
 }

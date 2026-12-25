@@ -252,8 +252,7 @@ impl Painter {
 
     /// Draws part of an image into a destination rectangle and returns true if it was drawn.
     ///
-    /// It returns false and draws nothing until the image is ready, or when the source rectangle is empty. The
-    /// software backend currently supports sub-image draws only when the destination size matches the source size.
+    /// It returns false and draws nothing until the image is ready, or when the source rectangle is empty.
     #[inline]
     pub fn image_sub(sub: crate::sys::ImageSub) -> bool {
         let _frame = crate::frame_thread::frame_thread_guard("Painter::image_sub");

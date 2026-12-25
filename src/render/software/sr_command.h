@@ -51,11 +51,12 @@ typedef struct RenderText {
 } RenderText;
 
 typedef struct ScaledTexturePrecomputed {
-    u16* load_offsets;      // Per-destination-pixel: load offset for 8-pixel group starting here
+    u16* load_offsets;      // Per-destination-pixel: load offset relative to src_x_origin for 8-pixel group
     u8x16* shuffle_masks;   // Per-destination-pixel: shuffle mask for 8-pixel group starting here
-    const u16* src_indices; // Per-destination-pixel: source column index (scalar-gather fallback path)
+    const u32* src_indices; // Per-destination-pixel: source column relative to src_x_origin (scalar-gather path)
+    int src_x_origin;       // First source column in the clamped crop; plane row pointers are rebased by this
     int dst_width;
-    bool wide_spread; // 8-pixel source spread can exceed the 32-byte shuffle window (downscale > ~4.4x)
+    bool wide_spread; // 8-pixel source spread > 31 or crop width > 65535 (uses scalar-gather path)
 } ScaledTexturePrecomputed;
 
 typedef struct RenderCommand {
@@ -70,9 +71,11 @@ typedef struct RenderCommand {
             struct GradientQuadState* gradient_data;
             ScaledTexturePrecomputed* scaled_texture;
             struct ImageData* image;
-            // Source pixel offset for same-size image sub-rect sampling; zero for full-image draws.
-            int image_src_x;
-            int image_src_y;
+            // Source sub-rect in image pixels; zero width/height means the full image.
+            float image_src_x;
+            float image_src_y;
+            float image_src_w;
+            float image_src_h;
             float radius;
             float inner_radius; // For border rendering (border_width = radius - inner_radius)
         };

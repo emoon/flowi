@@ -497,3 +497,88 @@ UTEST(render_ir, painter_image_filter_propagates) {
     image_registry_destroy(registry);
     fl_arena_destroy(arena);
 }
+
+static const FlCmdImage* record_single_dynamic_image(Painter* p, FlPainterDynamicImage draw) {
+    void* slot = nullptr;
+    painter_scope_push(p, &slot);
+    painter_dynamic_image(p, draw);
+    painter_scope_pop(p);
+    const FlCmdHeader* h = span_first_record(slot);
+    if (h == nullptr || h->kind != FlCmd_Image) {
+        return nullptr;
+    }
+    return (const FlCmdImage*)(h + 1);
+}
+
+static void check_rect_near(int* utest_result, FlRect actual, FlRect expected, const char* label) {
+    ASSERT_NEAR_MSG(actual.x, expected.x, 1e-5f, label);
+    ASSERT_NEAR_MSG(actual.y, expected.y, 1e-5f, label);
+    ASSERT_NEAR_MSG(actual.w, expected.w, 1e-5f, label);
+    ASSERT_NEAR_MSG(actual.h, expected.h, 1e-5f, label);
+}
+
+UTEST(render_ir, painter_dynamic_image_src_rect_default_and_interior) {
+    FlArena* arena = arena_new();
+    Painter* p = test_painter_begin(arena, nullptr, 1.0f, 1.0f);
+
+    u8 pixels[8 * 6 * 4] = { 0 };
+    FlDynamicImage dyn = { .user_buffer = pixels, .width = 8, .height = 6, .user_stride = 8 * 4 };
+    const FlColor white = ui_color(255, 255, 255, 255);
+
+    const FlCmdImage* im_full = record_single_dynamic_image(
+        p, (FlPainterDynamicImage) { .x = 1.0f, .y = 2.0f, .image = &dyn, .color = white });
+    ASSERT_TRUE_MSG(im_full != nullptr, "full dynamic image emitted");
+    check_rect_near(utest_result, im_full->src, (FlRect) { 0.0f, 0.0f, 0.0f, 0.0f }, "default src_rect");
+    check_rect_near(utest_result, im_full->dst, (FlRect) { 1.0f, 2.0f, 8.0f, 6.0f }, "default dst");
+
+    const FlCmdImage* im_crop = record_single_dynamic_image(
+        p, (FlPainterDynamicImage) { .x = 4.0f,
+                                     .y = 5.0f,
+                                     .image = &dyn,
+                                     .color = white,
+                                     .src_rect = { .x = 2.0f, .y = 1.0f, .w = 4.0f, .h = 3.0f } });
+    ASSERT_TRUE_MSG(im_crop != nullptr, "cropped dynamic image emitted");
+    check_rect_near(utest_result, im_crop->src, (FlRect) { 2.0f, 1.0f, 4.0f, 3.0f }, "cropped src_rect");
+    check_rect_near(utest_result, im_crop->dst, (FlRect) { 4.0f, 5.0f, 4.0f, 3.0f }, "cropped fallback dst");
+
+    fl_arena_destroy(arena);
+}
+
+UTEST(render_ir, painter_dynamic_image_src_rect_clamp_and_drop) {
+    FlArena* arena = arena_new();
+    Painter* p = test_painter_begin(arena, nullptr, 1.0f, 1.0f);
+
+    u8 pixels[8 * 6 * 4] = { 0 };
+    FlDynamicImage dyn = { .user_buffer = pixels, .width = 8, .height = 6, .user_stride = 8 * 4 };
+    const FlColor white = ui_color(255, 255, 255, 255);
+
+    const FlCmdImage* im_clamped = record_single_dynamic_image(
+        p, (FlPainterDynamicImage) { .x = 0.0f,
+                                     .y = 0.0f,
+                                     .w = 16.0f,
+                                     .h = 12.0f,
+                                     .image = &dyn,
+                                     .color = white,
+                                     .src_rect = { .x = -2.0f, .y = 4.0f, .w = 5.0f, .h = 10.0f } });
+    ASSERT_TRUE_MSG(im_clamped != nullptr, "clamped dynamic image emitted");
+    check_rect_near(utest_result, im_clamped->src, (FlRect) { 0.0f, 4.0f, 3.0f, 2.0f }, "clamped src_rect");
+
+    ASSERT_TRUE_MSG(record_single_dynamic_image(
+                        p, (FlPainterDynamicImage) { .w = 16.0f,
+                                                     .h = 16.0f,
+                                                     .image = &dyn,
+                                                     .color = white,
+                                                     .src_rect = { .x = 20.0f, .y = 0.0f, .w = 4.0f, .h = 4.0f } })
+                        == nullptr,
+                    "out-of-bounds src_rect emits nothing");
+    ASSERT_TRUE_MSG(record_single_dynamic_image(
+                        p, (FlPainterDynamicImage) { .w = 16.0f,
+                                                     .h = 16.0f,
+                                                     .image = &dyn,
+                                                     .color = white,
+                                                     .src_rect = { .x = NAN, .y = 0.0f, .w = 4.0f, .h = 4.0f } })
+                        == nullptr,
+                    "NaN src_rect emits nothing");
+
+    fl_arena_destroy(arena);
+}

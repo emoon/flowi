@@ -9,56 +9,67 @@
 // Pre-compute load_offset and shuffle_mask for every possible starting position, so tiles can start at any
 // position without runtime computation.
 
-// Source column per destination pixel; also drives the scalar-gather path for wide spreads.
-static void fill_src_indices(u16* out, float src_width, int dst_width, size_t array_size) {
+// Source column relative to min_src_x per destination pixel; also drives the scalar-gather path for wide spreads.
+static void fill_src_indices(u32* out, float src_x, float src_width, int min_src_x, int max_src_x, int dst_width,
+                             size_t array_size) {
     const float x_step = src_width / (float)dst_width;
-    const uint32_t max_src_pixel = ((uint32_t)src_width > 0) ? ((uint32_t)src_width - 1) : 0;
+    const u32 rel_max = (u32)(max_src_x - min_src_x);
 
     for (int dx = 0; dx < dst_width; dx++) {
-        uint32_t src_idx = (uint32_t)floorf((float)dx * x_step);
-        out[dx] = (u16)(src_idx > max_src_pixel ? max_src_pixel : src_idx);
+        int src_idx = clamp((int)floorf(src_x + (float)dx * x_step), min_src_x, max_src_x);
+        out[dx] = (u32)(src_idx - min_src_x);
     }
     for (size_t dx = (size_t)dst_width; dx < array_size; dx++) {
-        out[dx] = (u16)max_src_pixel;
+        out[dx] = rel_max;
     }
 }
 
 // Fills load_offsets and shuffle_masks for every start position and returns the widest source-index spread across
-// any 8-pixel group. The shuffle window covers 32 bytes (indices 0..31).
-static u16 fill_shuffle_entries(ScaledTexturePrecomputed* tables, const u16* src_indices, int dst_width) {
-    u16 max_spread = 0;
+// any 8-pixel group. The shuffle window covers 32 bytes (indices 0..31). Caller guarantees src_indices <= 65535.
+static u32 fill_shuffle_entries(ScaledTexturePrecomputed* tables, const u32* src_indices, int dst_width) {
+    u32 max_spread = 0;
     for (int start = 0; start < dst_width; start++) {
-        u16x8 indices = u16x8_load_unaligned(src_indices, start);
+        // Source indices are monotonically non-decreasing in dx, so [start] is the min and [start + 7] is the max.
+        u32 min_idx = src_indices[start];
+        tables->load_offsets[start] = (u16)min_idx;
 
-        u16 min_idx = u16x8_hmin(indices);
-        tables->load_offsets[start] = min_idx;
-
-        // Source indices are monotonically non-decreasing in dx, so the last of the 8 is the max;
-        // its distance from the min is the group's byte spread.
-        u16 spread = (u16)(src_indices[start + 7] - min_idx);
+        u32 spread = src_indices[start + 7] - min_idx;
         max_spread = (spread > max_spread) ? spread : max_spread;
 
-        u16x8 offsets = u16x8_sub(indices, u16x8_new_splat(min_idx));
-
-        // The upper 8 bytes of the mask come out zero from the zero vector
-        tables->shuffle_masks[start] = u16x8_narrow_to_u8x16(offsets, u16x8_new_splat(0));
+        u8 mask_bytes[16] = { 0 };
+        for_count(i, 8) {
+            mask_bytes[i] = (u8)(src_indices[start + i] - min_idx);
+        }
+        tables->shuffle_masks[start] = u8x16_load_unaligned(mask_bytes, 0);
     }
     return max_spread;
 }
 
-static ScaledTexturePrecomputed* calculate_shuffle_tables(FlArena* arena, float src_width, int dst_width) {
+static ScaledTexturePrecomputed* calculate_shuffle_tables(FlArena* arena, float src_x, float src_width, int image_width,
+                                                          int dst_width) {
     FL_VALIDATE_RET(dst_width > 0, nullptr);
+
+    const int max_img_x = (image_width > 0) ? (image_width - 1) : 0;
+    const int min_src_x = clamp((int)floorf(src_x), 0, max_img_x);
+    const int max_src_x = clamp((int)ceilf(src_x + src_width) - 1, min_src_x, max_img_x);
 
     // One entry per starting position, plus 16 entries of padding so 8-wide reads from any start stay in bounds.
     size_t array_size = (size_t)dst_width + 16;
     ScaledTexturePrecomputed* result = arena_alloc_zero(arena, ScaledTexturePrecomputed);
     result->load_offsets = arena_alloc_array(arena, u16, array_size);
     result->shuffle_masks = arena_alloc_array(arena, u8x16, array_size);
+    result->src_x_origin = min_src_x;
     result->dst_width = dst_width;
 
-    u16* all_src_indices = arena_alloc_array(arena, u16, array_size);
+    u32* all_src_indices = arena_alloc_array(arena, u32, array_size);
     result->src_indices = all_src_indices;
-    fill_src_indices(all_src_indices, src_width, dst_width, array_size);
+    fill_src_indices(all_src_indices, src_x, src_width, min_src_x, max_src_x, dst_width, array_size);
+
+    if (max_src_x - min_src_x > 65535) {
+        // Relative offset exceeds u16 load_offsets; use the u32 scalar-gather path directly.
+        result->wide_spread = true;
+        return result;
+    }
 
     // One group with a spread beyond the window switches every group in this command to the scalar gather.
     result->wide_spread = (fill_shuffle_entries(result, all_src_indices, dst_width) > 31);
@@ -80,11 +91,21 @@ void sr_command_setup(FlArena* arena, RenderCommand* command) {
     }
 
     if (command->mask & RenderMask_TextureScaled) {
-        float dst_width = f32x4_extract(command->aabb, 2) - f32x4_extract(command->aabb, 0);
+        float rx0 = floorf(f32x4_extract(command->aabb, 0) + 0.5f);
+        float rx1 = floorf(f32x4_extract(command->aabb, 2) + 0.5f);
+        float dst_span = rx1 - rx0;
+        if (dst_span < 1.0f) {
+            dst_span = f32x4_extract(command->aabb, 2) - f32x4_extract(command->aabb, 0);
+        }
+        int dst_width = (int)dst_span;
+        if (dst_width <= 0) {
+            return;
+        }
         // Unpadded source width: the scale factor is source pixels per destination pixel.
-        float src_width = (float)command->image->width;
+        float src_x = command->image_src_w > 0.0f ? command->image_src_x : 0.0f;
+        float src_width = command->image_src_w > 0.0f ? command->image_src_w : (float)command->image->width;
 
-        command->scaled_texture = calculate_shuffle_tables(arena, src_width, (int)dst_width);
+        command->scaled_texture = calculate_shuffle_tables(arena, src_x, src_width, command->image->width, dst_width);
     }
 }
 
