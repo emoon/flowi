@@ -248,6 +248,77 @@ static HeaderPair header_run_pair_frame(FlUiCtx* ctx, FlString label, FlCollapsi
     return pair;
 }
 
+static FlSignal header_click_row(FlUiCtx* ctx, FlString label, bool expanded, FlCollapsibleHeaderConfig cfg) {
+    pointer_frame_apply(ctx, (PointerFrame) { .x = 40.0f, .y = 16.0f });
+    header_run_frame(ctx, label, expanded, cfg);
+    pointer_frame_apply(ctx, (PointerFrame) { .x = 40.0f, .y = 16.0f });
+    header_run_frame(ctx, label, expanded, cfg);
+    pointer_frame_apply(ctx, (PointerFrame) { .x = 40.0f, .y = 16.0f, .held = true, .pressed = true });
+    header_run_frame(ctx, label, expanded, cfg);
+    pointer_frame_apply(ctx, (PointerFrame) { .x = 40.0f, .y = 16.0f, .held = false, .released = true });
+    return header_run_frame(ctx, label, expanded, cfg);
+}
+
+static bool header_chevron_matches(FlUiCtx* ctx, bool expanded) {
+    FlPixelReadback buf;
+    if (!render_seam_read_pixels(&ctx->shared->renderer, ctx->surface, &buf)) {
+        return false;
+    }
+    const u8 bg = header_pixel_at(&buf, 10, 18)[0];
+    const u8 top = header_pixel_at(&buf, 14, 18)[0];
+    const u8 wing = header_pixel_at(&buf, 12, 20)[0];
+    const u8 clear_max = (u8)(bg < 250 ? bg + 5 : 255);
+    if (expanded) {
+        return top <= clear_max && wing > 200;
+    }
+    return top > 200 && wing <= clear_max;
+}
+
+UTEST(ui_collapsible_header, chevron_flips_on_click_and_follows_caller_state) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    header_setup_ctx(ctx);
+
+    ImageHandle saved_icons[FlIcon_Count];
+    memcpy(saved_icons, ctx->shared->icons, sizeof(saved_icons));
+    ctx->shared->icons[FlIcon_ChevronDown] = 0;
+    ctx->shared->icons[FlIcon_ChevronRight] = 0;
+
+    const FlString label = FL_S("Details");
+    const FlCollapsibleHeaderConfig cfg = { .icon_color = ui_color(255, 255, 255, 255) };
+
+    // Clicking while collapsed draws the expanded chevron on the click frame itself.
+    FlSignal sig = header_click_row(ctx, label, false, cfg);
+    EXPECT_TRUE_MSG(sig.clicked, "release on header row must report clicked");
+    EXPECT_TRUE_MSG(header_chevron_matches(ctx, true), "click frame must draw expanded chevron immediately");
+
+    // Normal caller toggles expanded to true on the following frame.
+    pointer_frame_apply(ctx, (PointerFrame) { .x = 350.0f, .y = 180.0f });
+    header_run_frame(ctx, label, true, cfg);
+    EXPECT_TRUE_MSG(header_chevron_matches(ctx, true), "next frame must stay expanded when caller toggles");
+
+    // Clicking while expanded draws collapsed immediately, then snaps back if caller ignores the click.
+    sig = header_click_row(ctx, label, true, cfg);
+    EXPECT_TRUE_MSG(sig.clicked, "second click on header row must report clicked");
+    EXPECT_TRUE_MSG(header_chevron_matches(ctx, false), "click frame must draw collapsed chevron immediately");
+
+    pointer_frame_apply(ctx, (PointerFrame) { .x = 350.0f, .y = 180.0f });
+    header_run_frame(ctx, label, true, cfg);
+    EXPECT_TRUE_MSG(header_chevron_matches(ctx, true), "next frame must follow caller state if click is ignored");
+
+    // Keyboard activation flips the chevron immediately on the activation frame too.
+    ctx->focused_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = label, .id = 0 });
+    header_run_frame(ctx, label, true, cfg);
+    header_run_frame(ctx, label, true, cfg);
+    ctx->nav_activate_pressed = true;
+    sig = header_run_frame(ctx, label, true, cfg);
+    ctx->nav_activate_pressed = false;
+    EXPECT_TRUE_MSG(sig.activated && sig.clicked, "keyboard activate must set activated and clicked");
+    EXPECT_TRUE_MSG(header_chevron_matches(ctx, false), "activate frame must draw collapsed chevron immediately");
+
+    memcpy(ctx->shared->icons, saved_icons, sizeof(saved_icons));
+}
+
 UTEST(ui_collapsible_header, respects_custom_height_and_id_index) {
     FlUiCtx* ctx = render_fixture_get();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");

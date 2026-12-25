@@ -164,12 +164,13 @@ FlSignal fl_collapsible_header_impl(FlString label, bool expanded, FlCollapsible
     FlWidgetColors colors = header_resolve_colors(&cfg, &w);
     HeaderBox box = header_resolve_box(&cfg, colors.border.a > 0);
     FlColor icon_color = cfg.icon_color.a > 0 ? cfg.icon_color : colors.text;
+    const bool display_expanded = w.signal.clicked ? !expanded : expanded;
 
     ui_layout_area_id(w.id, .sizing = box.sizing, .direction = LayoutDirection_LeftToRight,
                       .child_alignment = ui_align(Left, Center), .padding = box.padding, .child_gap = box.gap,
                       .radius = corner_radius(box.radius), .color = colors.bg,
                       .border = fl_border(colors.border, box.border_width)) {
-        header_draw_chevron(expanded, box.icon_size, icon_color);
+        header_draw_chevron(display_expanded, box.icon_size, icon_color);
         header_draw_label(label, cfg.font_size, colors.text);
     }
 
