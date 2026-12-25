@@ -352,9 +352,10 @@ static void open_virtual_keyboard(const TextField* f, FlString label) {
 // Restore the latest snapshot and release keyboard focus on Escape while preserving signal->cancelled.
 static void revert_and_unfocus(const TextField* f, FlLayoutId input_id, FlSignal* signal) {
     FlTextInputState* state = f->state;
-    if (state->has_snapshot) {
-        const FlString snapshot = { .data = state->snapshot_buffer, .length = state->snapshot_length, .is_static = 0 };
-        state->has_snapshot = false;
+    if (state->snapshot.valid) {
+        const FlString snapshot = { .data = state->snapshot.data, .length = state->snapshot.length, .is_static = 0 };
+        state->snapshot.valid = false;
+        state->last_synced.valid = false;
         ui_text_input_set_text(state, snapshot);
         state->scroll_offset_x = 0.0f;
         state->target_scroll_x = 0.0f;
@@ -378,13 +379,14 @@ static void expire_stale_focus(FlTextInputState* state, u64 frame_counter) {
     const bool continuous = state->has_shown && (frame_counter == state->last_shown_frame + 1);
     if (!continuous) {
         state->was_focused_last_frame = false;
-        state->has_snapshot = false;
+        state->snapshot.valid = false;
     }
     state->last_shown_frame = frame_counter;
     state->has_shown = true;
 }
 
 static void on_focus_gained(const TextField* f, FlString label) {
+    f->state->last_synced.valid = false;
     fl_text_input_commit_snapshot(f->state);
     open_virtual_keyboard(f, label);
 }
@@ -409,7 +411,7 @@ static void update_focused(const TextField* f, FlString label, FlLayoutId input_
     state->was_focused_last_frame = signal->focused;
 
     if (!signal->focused) {
-        state->has_snapshot = false;
+        state->snapshot.valid = false;
         return;
     }
     if (gained) {

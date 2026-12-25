@@ -1,8 +1,11 @@
 //! Headless integration tests for `TextInputConfig::revert_on_cancel`,
 //! `TextInputConfig::keep_snapshot_on_submit`, `TextInput::commit_snapshot`,
-//! `TextInput::sync_text`, and `TextInput::sync_text_focused`.
+//! `TextInput::set_text_keep_snapshot`, `TextInput::sync_text`, and `TextInput::sync_text_focused`.
 
-use flowi::{col, grow, Application, Key, Signal, TextInput, TextInputConfig};
+use flowi::{
+    col, grow, Application, EmbeddedSettings, InputEvent, Key, KeyEvent, KeyEventType, KeyModifier,
+    RawStr, Signal, TextInput, TextInputConfig, TextInputEvent,
+};
 use std::sync::Mutex;
 
 mod common;
@@ -314,4 +317,186 @@ fn keep_snapshot_on_submit_preserves_snapshot_on_rejected_enter() {
         "escape after committed enter tick"
     );
     assert_eq!(probe.input.text(), "$C");
+}
+
+fn emb_tick(app: &mut Application, probe: &mut Probe) {
+    app.begin_frame(1.0 / 60.0);
+    frame(probe);
+    app.end_frame();
+}
+
+fn emb_key(key: Key, event_type: KeyEventType) -> InputEvent<'static> {
+    InputEvent::Key(KeyEvent {
+        r#type: event_type,
+        key,
+        modifiers: KeyModifier::empty(),
+        repeat: false,
+        timestamp: 0,
+    })
+}
+
+fn emb_focus(app: &mut Application, probe: &mut Probe) {
+    probe.input.request_focus(false);
+    for _ in 0..3 {
+        emb_tick(app, probe);
+    }
+    assert!(probe.sig().focused, "embedded field should have focus");
+}
+
+fn emb_tap_key(app: &mut Application, probe: &mut Probe, key: Key) {
+    app.push_input(emb_key(key, KeyEventType::Down));
+    emb_tick(app, probe);
+    app.push_input(emb_key(key, KeyEventType::Up));
+    emb_tick(app, probe);
+}
+
+fn emb_press_and_release(app: &mut Application, probe: &mut Probe, key: Key) {
+    app.push_input(emb_key(key, KeyEventType::Down));
+    emb_tick(app, probe);
+    app.push_input(emb_key(key, KeyEventType::Up));
+}
+
+fn emb_type(app: &mut Application, probe: &mut Probe, text: &str) {
+    app.push_input(InputEvent::TextInput(TextInputEvent {
+        text: RawStr::borrow(text),
+        timestamp: 0,
+    }));
+    emb_tick(app, probe);
+}
+
+#[test]
+fn single_line_rejects_crlf_and_keep_snapshot_preserves_revert() {
+    let _guard = APP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app =
+        Application::embedded(EmbeddedSettings::new(320, 120)).expect("embedded flowi app");
+    let mut probe = Probe::new(Some("orig"));
+    probe.sync_focused = true;
+
+    emb_tick(&mut app, &mut probe);
+    emb_focus(&mut app, &mut probe);
+
+    // Pasting/typing "a\nb" into single-line TextInput strips CR/LF and preserves Escape snapshot.
+    emb_type(&mut app, &mut probe, "a\r\nb");
+    assert_eq!(probe.input.text(), "origab");
+
+    emb_press_and_release(&mut app, &mut probe, Key::Escape);
+    assert!(probe.sig().cancelled);
+    assert_eq!(probe.input.text(), "orig");
+
+    // Non-submit host sanitization via set_text_keep_snapshot preserves Escape snapshot and last_synced.
+    emb_focus(&mut app, &mut probe);
+    emb_type(&mut app, &mut probe, "_extra");
+    assert_eq!(probe.input.text(), "orig_extra");
+    probe.input.set_text_keep_snapshot("orig_e");
+    emb_tick(&mut app, &mut probe);
+    assert_eq!(
+        probe.input.text(),
+        "orig_e",
+        "unchanged external value must preserve sanitized draft"
+    );
+
+    emb_press_and_release(&mut app, &mut probe, Key::Escape);
+    assert!(probe.sig().cancelled);
+    assert_eq!(
+        probe.input.text(),
+        "orig",
+        "Escape must still restore pre-edit snapshot after set_text_keep_snapshot"
+    );
+}
+
+#[test]
+fn sync_text_focused_live_edit_step_back_and_escape_revert() {
+    let _guard = APP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app =
+        Application::embedded(EmbeddedSettings::new(320, 120)).expect("embedded flowi app");
+    let mut probe = Probe::new(Some("$000100"));
+    probe.sync_focused = true;
+
+    emb_tick(&mut app, &mut probe);
+    emb_focus(&mut app, &mut probe);
+
+    // Live-edit $000100 -> $000102, adopted live and echoed via sync_text_focused.
+    emb_tap_key(&mut app, &mut probe, Key::Backspace);
+    emb_type(&mut app, &mut probe, "2");
+    assert_eq!(probe.input.text(), "$000102");
+    probe.external = Some("$000102".to_string());
+    emb_tick(&mut app, &mut probe);
+
+    // Stepping back to $000100 must update the buffer instead of no-oping against snapshot.
+    probe.external = Some("$000100".to_string());
+    emb_tick(&mut app, &mut probe);
+    assert_eq!(probe.input.text(), "$000100");
+
+    // Echoed live-edit followed by Escape still restores pre-edit snapshot ($000100).
+    emb_tap_key(&mut app, &mut probe, Key::Backspace);
+    emb_type(&mut app, &mut probe, "4");
+    probe.external = Some("$000104".to_string());
+    emb_tick(&mut app, &mut probe);
+    emb_press_and_release(&mut app, &mut probe, Key::Escape);
+    assert!(probe.sig().cancelled);
+    assert_eq!(probe.input.text(), "$000100");
+}
+
+#[test]
+fn sync_text_focused_unparseable_draft_and_keep_snapshot_step() {
+    let _guard = APP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app =
+        Application::embedded(EmbeddedSettings::new(320, 120)).expect("embedded flowi app");
+    let mut probe = Probe::new(Some("$C01234"));
+    probe.sync_focused = true;
+
+    // Unparseable draft: $C01234 -> echoed $C0 -> backspace to "$", external unchanged "$C0".
+    emb_tick(&mut app, &mut probe);
+    emb_focus(&mut app, &mut probe);
+    for _ in 0..4 {
+        emb_tap_key(&mut app, &mut probe, Key::Backspace);
+    }
+    assert_eq!(probe.input.text(), "$C0");
+    probe.external = Some("$C0".to_string());
+    emb_tick(&mut app, &mut probe);
+
+    emb_tap_key(&mut app, &mut probe, Key::Backspace);
+    emb_tap_key(&mut app, &mut probe, Key::Backspace);
+    assert_eq!(probe.input.text(), "$");
+    emb_tick(&mut app, &mut probe);
+    assert_eq!(
+        probe.input.text(),
+        "$",
+        "unparseable draft preserved when external value is unchanged"
+    );
+
+    emb_press_and_release(&mut app, &mut probe, Key::Escape);
+    assert!(probe.sig().cancelled);
+    assert_eq!(
+        probe.input.text(),
+        "$C01234",
+        "Escape restores pre-edit snapshot rather than echoed draft"
+    );
+
+    // Accepted step from an unparseable draft via set_text_keep_snapshot + sync_text_focused retains $C01234.
+    probe.external = Some("$C01234".to_string());
+    emb_tick(&mut app, &mut probe);
+    emb_focus(&mut app, &mut probe);
+    for _ in 0..6 {
+        emb_tap_key(&mut app, &mut probe, Key::Backspace);
+    }
+    assert_eq!(probe.input.text(), "$");
+    probe.input.set_text_keep_snapshot("$C01236");
+    probe.external = Some("$C01236".to_string());
+    emb_tick(&mut app, &mut probe);
+    assert_eq!(probe.input.text(), "$C01236");
+    emb_tap_key(&mut app, &mut probe, Key::Backspace);
+    emb_tick(&mut app, &mut probe);
+    assert_eq!(
+        probe.input.text(),
+        "$C0123",
+        "unchanged external value preserves post-step edit"
+    );
+    emb_press_and_release(&mut app, &mut probe, Key::Escape);
+    assert!(probe.sig().cancelled);
+    assert_eq!(
+        probe.input.text(),
+        "$C01234",
+        "Escape retains pre-edit snapshot across accepted step"
+    );
 }

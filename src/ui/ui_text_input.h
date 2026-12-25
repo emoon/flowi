@@ -23,16 +23,21 @@ extern "C" {
 
 typedef struct FlArena FlArena;
 
+typedef struct TextInputSavedText {
+    char* data;
+    u32 capacity;
+    u32 length;
+    bool valid;
+} TextInputSavedText;
+
 // Editor state; the public API declares FlTextInputState opaquely.
 struct FlTextInputState {
     void* stb_state;
     char* buffer;
     u32 buffer_capacity;
     u32 buffer_length;
-    char* snapshot_buffer;
-    u32 snapshot_capacity;
-    u32 snapshot_length;
-    bool has_snapshot;
+    TextInputSavedText snapshot;
+    TextInputSavedText last_synced;
     f32 cursor_blink_t;
     f32 scroll_offset_x;
     f32 target_scroll_x;

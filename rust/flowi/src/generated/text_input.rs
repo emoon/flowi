@@ -34,6 +34,18 @@ impl TextInput {
         unsafe { crate::sys::fl_text_input_set_text(self.handle, crate::sys::RawStr::borrow(text)) }
     }
 
+    /// Replaces the text with a copy of `text` and moves the cursor to the end without changing the revert snapshot.
+    ///
+    /// Use this for non-submit sanitization or truncation while focused so pressing Escape still restores the
+    /// pre-edit snapshot used by `TextInputConfig.revert_on_cancel`. To apply an accepted focused update while
+    /// keeping the pre-edit snapshot, call `TextInput::set_text_keep_snapshot` before echoing the same value to
+    /// `TextInput::sync_text_focused`.
+    #[inline]
+    pub fn set_text_keep_snapshot(&mut self, text: impl AsRef<str>) {
+        let text = text.as_ref();
+        unsafe { crate::sys::fl_text_input_set_text_keep_snapshot(self.handle, crate::sys::RawStr::borrow(text)) }
+    }
+
     /// Updates the revert snapshot to the current text.
     ///
     /// Call this after accepting a submit when `TextInputConfig.keep_snapshot_on_submit` is true so a later Escape

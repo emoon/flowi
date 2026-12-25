@@ -405,15 +405,15 @@ UTEST(inspector_snapshot, elements_carry_their_documented_fields) {
 // The character filter and grow helpers in ui/ui_text_buffer.h, shared by the text-input widget and the virtual
 // keyboard so both apply the same newline policy.
 
-UTEST(text_buffer, empty_filter_permits_control_whitespace) {
-    // With no allow-list, '\n', '\r' and '\t' are permitted.
+UTEST(text_buffer, empty_filter_permits_printable_and_tab_only) {
+    // With no allow-list, printable characters and '\t' are permitted; CR, LF and other control bytes are rejected.
     FlString no_filter = (FlString) { .data = nullptr, .length = 0 };
-    const char permitted[] = { '\n', '\r', '\t', 'A', ' ' };
+    const char permitted[] = { '\t', 'A', ' ' };
     for (size_t i = 0; i < sizeof(permitted); i++) {
         EXPECT_TRUE(text_buffer_filter_char(permitted[i], no_filter));
     }
 
-    const char rejected[] = { '\b', (char)0x1b }; // backspace and ESC
+    const char rejected[] = { '\n', '\r', '\b', (char)0x1b }; // LF, CR, backspace and ESC
     for (size_t i = 0; i < sizeof(rejected); i++) {
         EXPECT_FALSE(text_buffer_filter_char(rejected[i], no_filter));
     }

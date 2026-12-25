@@ -513,8 +513,10 @@ pub struct TextInputConfig {
     /// Whether pressing Escape restores the latest revert snapshot and clears focus.
     ///
     /// The snapshot is taken on focus gain and updated on Enter (unless `keep_snapshot_on_submit` is true), on
-    /// `fl_text_input_commit_snapshot`, and on focused `fl_text_input_set_text`, `fl_text_input_clear` and
-    /// `fl_text_input_sync_text_focused`. `Signal.cancelled` is still true on the frame Escape is pressed.
+    /// `fl_text_input_commit_snapshot`, on focused `fl_text_input_set_text` and `fl_text_input_clear`, and on focused
+    /// `fl_text_input_sync_text_focused` when it replaces the buffer (an echoed draft matching the buffer and
+    /// `fl_text_input_set_text_keep_snapshot` leave the snapshot unchanged). `Signal.cancelled` is still true on the
+    /// frame Escape is pressed.
     pub revert_on_cancel: bool,
     /// Whether pressing Enter leaves the revert snapshot unchanged instead of updating it.
     ///

@@ -33,18 +33,26 @@ FL_API void fl_text_input_destroy(FlTextInputState* state);
 //
 // If the field has focus, this also updates the revert snapshot used by `FlTextInputConfig.revert_on_cancel`.
 FL_API void fl_text_input_set_text(FlTextInputState* state, FlString text);
+// Replaces the text with a copy of `text` and moves the cursor to the end without changing the revert snapshot.
+//
+// Use this for non-submit sanitization or truncation while focused so pressing Escape still restores the
+// pre-edit snapshot used by `FlTextInputConfig.revert_on_cancel`. To apply an accepted focused update while
+// keeping the pre-edit snapshot, call `fl_text_input_set_text_keep_snapshot` before echoing the same value to
+// `fl_text_input_sync_text_focused`.
+FL_API void fl_text_input_set_text_keep_snapshot(FlTextInputState* state, FlString text);
 // Replaces the text with a copy of `text` if the field does not have focus.
 //
 // Call this inside a frame callback with the external value so updates show while unfocused without overwriting
 // in-progress edits while focused.
 FL_API void fl_text_input_sync_text(FlTextInputState* state, FlString text);
-// Replaces the text with a copy of `text` when unfocused, or when focused and `text` differs from the revert
-// snapshot.
+// Replaces the text with a copy of `text` when unfocused, or when focused and `text` differs from the last
+// synced external value.
 //
-// While focused, an accepted external update replaces the buffer and rebases the revert snapshot (or only
-// rebases the snapshot if the buffer already matches `text`), while an unchanged external value leaves the
-// user's draft intact. Set `FlTextInputConfig.keep_snapshot_on_submit` if you validate and reject Enter submits
-// so Enter does not advance the snapshot ahead of the external value. Call this inside a frame callback.
+// While focused, an unchanged external value leaves the user's draft intact. When `text` differs from the last
+// synced value and already matches the buffer, only the last synced value updates, leaving the revert snapshot
+// and cursor intact. Otherwise the buffer is replaced and the revert snapshot is rebased. Set
+// `FlTextInputConfig.keep_snapshot_on_submit` if you validate and reject Enter submits so Enter does not advance
+// the snapshot ahead of the external value. Call this inside a frame callback.
 FL_API void fl_text_input_sync_text_focused(FlTextInputState* state, FlString text);
 // Updates the revert snapshot to the current text.
 //

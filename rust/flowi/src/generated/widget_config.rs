@@ -787,8 +787,10 @@ pub struct TextInputConfig<'a> {
     /// Whether pressing Escape restores the latest revert snapshot and clears focus.
     ///
     /// The snapshot is taken on focus gain and updated on Enter (unless `keep_snapshot_on_submit` is true), on
-    /// `TextInput::commit_snapshot`, and on focused `TextInput::set_text`, `TextInput::clear` and
-    /// `TextInput::sync_text_focused`. `Signal.cancelled` is still true on the frame Escape is pressed.
+    /// `TextInput::commit_snapshot`, on focused `TextInput::set_text` and `TextInput::clear`, and on focused
+    /// `TextInput::sync_text_focused` when it replaces the buffer (an echoed draft matching the buffer and
+    /// `TextInput::set_text_keep_snapshot` leave the snapshot unchanged). `Signal.cancelled` is still true on the
+    /// frame Escape is pressed.
     pub revert_on_cancel: bool,
     /// Whether pressing Enter leaves the revert snapshot unchanged instead of updating it.
     ///

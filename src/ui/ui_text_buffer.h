@@ -10,13 +10,13 @@
 
 // Decide whether a character may be inserted into a text buffer.
 //
-// With no explicit allow-list, printable characters plus '\n', '\r' and '\t' are permitted.
+// With no explicit allow-list, printable characters and '\t' are permitted; '\n' and '\r' are rejected.
 // When allowed_chars is non-empty it is treated as an exact allow-list: only characters present
 // in it pass, regardless of the rule above.
 
 static inline bool text_buffer_filter_char(char c, FlString allowed_chars) {
     if (allowed_chars.length == 0) {
-        return isprint((unsigned char)c) || c == '\n' || c == '\r' || c == '\t';
+        return isprint((unsigned char)c) || c == '\t';
     }
 
     for (u64 i = 0; i < allowed_chars.length; i++) {

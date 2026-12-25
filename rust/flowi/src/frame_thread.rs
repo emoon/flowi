@@ -647,11 +647,12 @@ impl TextInput {
     }
 
     /// Replaces the text with a copy of `text` when unfocused, or when focused and `text` differs
-    /// from the revert snapshot.
+    /// from the last synced external value.
     ///
-    /// While focused, an accepted external update replaces the buffer and rebases the revert
-    /// snapshot (or only rebases the snapshot if the buffer already matches `text`), while an
-    /// unchanged external value leaves the user's draft intact. Set
+    /// While focused, an unchanged external value leaves the user's draft intact. When `text`
+    /// differs from the last synced value and already matches the buffer, only the last synced
+    /// value updates, leaving the revert snapshot and cursor intact. Otherwise the buffer is
+    /// replaced and the revert snapshot is rebased. Set
     /// [`TextInputConfig::keep_snapshot_on_submit`](crate::TextInputConfig#structfield.keep_snapshot_on_submit)
     /// if you validate and reject Enter submits so Enter does not advance the snapshot ahead of the
     /// external value. Call this inside a frame callback.

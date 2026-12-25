@@ -186,18 +186,29 @@ static bool text_fits_editor(FlString text) {
     return text.length == 0 || text.data != nullptr;
 }
 
+static FlString saved_text_view(const TextInputSavedText* saved) {
+    return (FlString) { .data = saved->data, .length = saved->length, .is_static = 0 };
+}
+
+static void saved_text_store(FlArena* arena, TextInputSavedText* saved, FlString text) {
+    if (saved->valid && fl_string_equals(saved_text_view(saved), text)) {
+        return;
+    }
+    if (text.length > 0) {
+        const u32 needed = (u32)text.length + 1;
+        text_buffer_grow(arena, &saved->data, &saved->capacity, 0, needed);
+        memmove(saved->data, text.data, text.length);
+        saved->data[text.length] = '\0';
+    }
+    saved->length = (u32)text.length;
+    saved->valid = true;
+}
+
 void fl_text_input_commit_snapshot(FlTextInputState* state) {
     if (!text_input_has_buffer(state)) {
         return;
     }
-    if (state->buffer_length > 0) {
-        const u32 needed = state->buffer_length + 1;
-        text_buffer_grow(state->arena, &state->snapshot_buffer, &state->snapshot_capacity, 0, needed);
-        memory_copy(state->snapshot_buffer, state->snapshot_capacity, state->buffer, state->buffer_length);
-        state->snapshot_buffer[state->buffer_length] = '\0';
-    }
-    state->snapshot_length = state->buffer_length;
-    state->has_snapshot = true;
+    saved_text_store(state->arena, &state->snapshot, ui_text_input_get_text(state));
 }
 
 bool ui_text_input_set_text(FlTextInputState* state, FlString text) {
@@ -234,8 +245,12 @@ static bool can_sync_text(const FlTextInputState* state, FlString text) {
     return text_input_has_buffer(state) && text_fits_editor(text);
 }
 
-static FlString current_snapshot(const FlTextInputState* state) {
-    return (FlString) { .data = state->snapshot_buffer, .length = state->snapshot_length, .is_static = 0 };
+static void sync_baselines_to_buffer(FlTextInputState* state) {
+    const FlString text = ui_text_input_get_text(state);
+    saved_text_store(state->arena, &state->last_synced, text);
+    if (state->snapshot.valid) {
+        saved_text_store(state->arena, &state->snapshot, text);
+    }
 }
 
 static void apply_synced_text(FlTextInputState* state, FlString text) {
@@ -244,35 +259,55 @@ static void apply_synced_text(FlTextInputState* state, FlString text) {
     }
     state->scroll_offset_x = 0.0f;
     state->target_scroll_x = 0.0f;
-    if (state->has_snapshot) {
-        fl_text_input_commit_snapshot(state);
+    sync_baselines_to_buffer(state);
+}
+
+static void sync_buffer_to_text(FlTextInputState* state, FlString text) {
+    if (fl_string_equals(ui_text_input_get_text(state), text)) {
+        saved_text_store(state->arena, &state->last_synced, text);
+        return;
     }
+    apply_synced_text(state, text);
+}
+
+void fl_text_input_set_text(FlTextInputState* state, FlString text) {
+    if (!ui_text_input_set_text(state, text)) {
+        return;
+    }
+    sync_baselines_to_buffer(state);
+}
+
+void fl_text_input_set_text_keep_snapshot(FlTextInputState* state, FlString text) {
+    ui_text_input_set_text(state, text);
+}
+
+void fl_text_input_clear(FlTextInputState* state) {
+    if (!text_input_has_buffer(state)) {
+        return;
+    }
+    ui_text_input_clear(state);
+    sync_baselines_to_buffer(state);
 }
 
 void fl_text_input_sync_text(FlTextInputState* state, FlString text) {
     if (!can_sync_text(state, text) || is_state_focused(state)) {
         return;
     }
-    if (fl_string_equals(ui_text_input_get_text(state), text)) {
-        return;
-    }
-    apply_synced_text(state, text);
+    sync_buffer_to_text(state, text);
 }
 
 void fl_text_input_sync_text_focused(FlTextInputState* state, FlString text) {
     if (!can_sync_text(state, text)) {
         return;
     }
-    const bool focused = is_state_focused(state);
-    const FlString baseline = focused ? current_snapshot(state) : ui_text_input_get_text(state);
-    if (fl_string_equals(baseline, text)) {
-        return;
+    if (is_state_focused(state)) {
+        const FlString baseline
+            = state->last_synced.valid ? saved_text_view(&state->last_synced) : saved_text_view(&state->snapshot);
+        if (fl_string_equals(baseline, text)) {
+            return;
+        }
     }
-    if (focused && fl_string_equals(ui_text_input_get_text(state), text)) {
-        fl_text_input_commit_snapshot(state);
-        return;
-    }
-    apply_synced_text(state, text);
+    sync_buffer_to_text(state, text);
 }
 
 FlString ui_text_input_get_text(const FlTextInputState* state) {
