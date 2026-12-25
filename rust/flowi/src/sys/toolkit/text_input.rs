@@ -43,6 +43,13 @@ extern "C" {
     /// `TextInputConfig.keep_snapshot_on_submit` if you validate and reject Enter submits so Enter does not advance
     /// the snapshot ahead of the external value. Call this inside a frame callback.
     pub fn fl_text_input_sync_text_focused(state: *mut crate::sys::TextInputState, text: crate::sys::RawStr);
+    /// Records `text` as the last synced external value without changing the text, cursor, selection, undo history,
+    /// or revert snapshot.
+    ///
+    /// Use this when a focused draft parses to the same external value in a non-canonical format so a later
+    /// `fl_text_input_sync_text_focused` compares against `text` instead of the revert snapshot. Call this while the
+    /// field has focus; gaining focus discards the recorded value.
+    pub fn fl_text_input_mark_synced(state: *mut crate::sys::TextInputState, text: crate::sys::RawStr);
     /// Updates the revert snapshot to the current text.
     ///
     /// Call this after accepting a submit when `TextInputConfig.keep_snapshot_on_submit` is true so a later Escape

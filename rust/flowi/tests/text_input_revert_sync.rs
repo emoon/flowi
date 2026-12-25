@@ -1,6 +1,7 @@
 //! Headless integration tests for `TextInputConfig::revert_on_cancel`,
 //! `TextInputConfig::keep_snapshot_on_submit`, `TextInput::commit_snapshot`,
-//! `TextInput::set_text_keep_snapshot`, `TextInput::sync_text`, and `TextInput::sync_text_focused`.
+//! `TextInput::set_text_keep_snapshot`, `TextInput::sync_text`, `TextInput::sync_text_focused`,
+//! and `TextInput::mark_synced`.
 
 use flowi::{
     col, grow, Application, EmbeddedSettings, InputEvent, Key, KeyEvent, KeyEventType, KeyModifier,
@@ -498,5 +499,71 @@ fn sync_text_focused_unparseable_draft_and_keep_snapshot_step() {
         probe.input.text(),
         "$C01234",
         "Escape retains pre-edit snapshot across accepted step"
+    );
+}
+
+#[test]
+fn mark_synced_preserves_non_canonical_draft_and_allows_step_back() {
+    let _guard = APP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app =
+        Application::embedded(EmbeddedSettings::new(320, 120)).expect("embedded flowi app");
+    let mut probe = Probe::new(Some("$C01234"));
+    probe.sync_focused = true;
+
+    emb_tick(&mut app, &mut probe);
+    emb_focus(&mut app, &mut probe);
+    for _ in 0..6 {
+        emb_tap_key(&mut app, &mut probe, Key::Backspace);
+    }
+    emb_type(&mut app, &mut probe, "0");
+    assert_eq!(probe.input.text(), "$0");
+    probe.external = Some("$000000".to_string());
+    probe.input.mark_synced("$000000");
+    assert_eq!(
+        probe.input.text(),
+        "$0",
+        "mark_synced must not modify the buffer"
+    );
+
+    emb_tap_key(&mut app, &mut probe, Key::Backspace);
+    assert_eq!(probe.input.text(), "$");
+    emb_tick(&mut app, &mut probe);
+    assert_eq!(
+        probe.input.text(),
+        "$",
+        "sync_text_focused must no-op against mark_synced value"
+    );
+
+    emb_press_and_release(&mut app, &mut probe, Key::Escape);
+    assert!(probe.sig().cancelled);
+    assert_eq!(
+        probe.input.text(),
+        "$C01234",
+        "Escape must restore original snapshot after mark_synced"
+    );
+
+    probe.external = Some("$000100".to_string());
+    emb_tick(&mut app, &mut probe);
+    emb_focus(&mut app, &mut probe);
+    for _ in 0..6 {
+        emb_tap_key(&mut app, &mut probe, Key::Backspace);
+    }
+    emb_type(&mut app, &mut probe, "102");
+    assert_eq!(probe.input.text(), "$102");
+    probe.external = Some("$000102".to_string());
+    probe.input.mark_synced("$000102");
+    emb_tick(&mut app, &mut probe);
+    assert_eq!(
+        probe.input.text(),
+        "$102",
+        "mark_synced must leave short-form draft intact"
+    );
+
+    probe.external = Some("$000100".to_string());
+    emb_tick(&mut app, &mut probe);
+    assert_eq!(
+        probe.input.text(),
+        "$000100",
+        "sync_text_focused back to original snapshot must update buffer"
     );
 }

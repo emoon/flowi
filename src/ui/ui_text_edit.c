@@ -310,6 +310,13 @@ void fl_text_input_sync_text_focused(FlTextInputState* state, FlString text) {
     sync_buffer_to_text(state, text);
 }
 
+void fl_text_input_mark_synced(FlTextInputState* state, FlString text) {
+    if (!can_sync_text(state, text)) {
+        return;
+    }
+    saved_text_store(state->arena, &state->last_synced, text);
+}
+
 FlString ui_text_input_get_text(const FlTextInputState* state) {
     if (!state || !state->buffer) {
         return (FlString) { .data = nullptr, .length = 0, .is_static = 0 };

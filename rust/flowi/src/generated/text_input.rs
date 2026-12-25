@@ -46,6 +46,18 @@ impl TextInput {
         unsafe { crate::sys::fl_text_input_set_text_keep_snapshot(self.handle, crate::sys::RawStr::borrow(text)) }
     }
 
+    /// Records `text` as the last synced external value without changing the text, cursor, selection, undo history,
+    /// or revert snapshot.
+    ///
+    /// Use this when a focused draft parses to the same external value in a non-canonical format so a later
+    /// `TextInput::sync_text_focused` compares against `text` instead of the revert snapshot. Call this while the
+    /// field has focus; gaining focus discards the recorded value.
+    #[inline]
+    pub fn mark_synced(&mut self, text: impl AsRef<str>) {
+        let text = text.as_ref();
+        unsafe { crate::sys::fl_text_input_mark_synced(self.handle, crate::sys::RawStr::borrow(text)) }
+    }
+
     /// Updates the revert snapshot to the current text.
     ///
     /// Call this after accepting a submit when `TextInputConfig.keep_snapshot_on_submit` is true so a later Escape

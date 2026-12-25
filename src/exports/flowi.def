@@ -447,6 +447,7 @@ EXPORTS
     fl_text_input_create
     fl_text_input_destroy
     fl_text_input_get_text
+    fl_text_input_mark_synced
     fl_text_input_request_focus
     fl_text_input_set_text
     fl_text_input_set_text_keep_snapshot

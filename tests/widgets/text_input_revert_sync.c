@@ -197,3 +197,71 @@ UTEST(input, text_input_sync_focused_unparseable_draft_and_keep_snapshot_step) {
     fl_text_input_destroy(st.input);
     fl_app_destroy(app);
 }
+
+UTEST(input, text_input_mark_synced_non_canonical_draft_and_step_back) {
+    LiveSyncState st = { .external = FL_S("$C01234") };
+    FlApp* app = nullptr;
+    live_sync_start(utest_result, &st, &app);
+    RETURN_IF_TEST_FAILED();
+
+    fl_app_tick(app, &st, live_sync_frame);
+    live_sync_focus(app, &st);
+    for_count(i, 6) {
+        live_sync_tap_key(app, &st, FlKey_Backspace);
+    }
+    live_sync_type(app, &st, FL_S("0"));
+    ASSERT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("$0")), "non-canonical draft $0");
+
+    ui_text_edit_key(st.input, STB_TEXTEDIT_K_LEFT | STB_TEXTEDIT_K_SHIFT);
+    const int cursor_before = STB_STATE(st.input)->cursor;
+    const int sel_start_before = STB_STATE(st.input)->select_start;
+    const int sel_end_before = STB_STATE(st.input)->select_end;
+    const short undo_before = STB_STATE(st.input)->undostate.undo_point;
+    const short redo_before = STB_STATE(st.input)->undostate.redo_point;
+    ASSERT_TRUE_MSG(sel_start_before != sel_end_before, "selection is non-empty");
+    ASSERT_TRUE_MSG(undo_before > 0, "undo history is non-empty");
+
+    fl_text_input_mark_synced(nullptr, FL_S("$000000"));
+    fl_text_input_mark_synced(st.input, (FlString) { .data = nullptr, .length = 1, .is_static = 0 });
+
+    st.external = FL_S("$000000");
+    fl_text_input_mark_synced(st.input, st.external);
+    EXPECT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("$0")), "mark_synced preserves buffer");
+    EXPECT_EQ(STB_STATE(st.input)->cursor, cursor_before);
+    EXPECT_EQ(STB_STATE(st.input)->select_start, sel_start_before);
+    EXPECT_EQ(STB_STATE(st.input)->select_end, sel_end_before);
+    EXPECT_EQ(STB_STATE(st.input)->undostate.undo_point, undo_before);
+    EXPECT_EQ(STB_STATE(st.input)->undostate.redo_point, redo_before);
+
+    live_sync_tap_key(app, &st, FlKey_Backspace);
+    ASSERT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("$")), "draft backspaced to $");
+    fl_app_tick(app, &st, live_sync_frame);
+    EXPECT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("$")),
+                    "sync_text_focused no-ops against mark_synced value");
+
+    live_sync_escape(app, &st);
+    EXPECT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("$C01234")),
+                    "Escape restores original snapshot after mark_synced");
+
+    st.external = FL_S("$000100");
+    fl_app_tick(app, &st, live_sync_frame);
+    live_sync_focus(app, &st);
+    for_count(i, 6) {
+        live_sync_tap_key(app, &st, FlKey_Backspace);
+    }
+    live_sync_type(app, &st, FL_S("102"));
+    ASSERT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("$102")), "short-form draft $102");
+    st.external = FL_S("$000102");
+    fl_text_input_mark_synced(st.input, st.external);
+    fl_app_tick(app, &st, live_sync_frame);
+    EXPECT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("$102")),
+                    "mark_synced leaves short-form draft intact");
+
+    st.external = FL_S("$000100");
+    fl_app_tick(app, &st, live_sync_frame);
+    EXPECT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("$000100")),
+                    "sync_text_focused back to original snapshot updates buffer");
+
+    fl_text_input_destroy(st.input);
+    fl_app_destroy(app);
+}

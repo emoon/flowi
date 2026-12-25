@@ -1029,7 +1029,8 @@ pub use slider::{
 /// the field is driven with [`clear`](TextInput::clear) / [`show`](TextInput::show) /
 /// [`set_text`](TextInput::set_text) / [`set_text_keep_snapshot`](TextInput::set_text_keep_snapshot) /
 /// [`sync_text`](TextInput::sync_text) / [`sync_text_focused`](TextInput::sync_text_focused) /
-/// [`commit_snapshot`](TextInput::commit_snapshot) / [`text`](TextInput::text).
+/// [`mark_synced`](TextInput::mark_synced) / [`commit_snapshot`](TextInput::commit_snapshot) /
+/// [`text`](TextInput::text).
 pub use generated::text_input::TextInput;
 
 impl TextInput {
