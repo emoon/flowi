@@ -378,11 +378,11 @@ UTEST(render, image_scaled) {
 // The source is an opaque XRGB horizontal ramp (column c has value c*3, every row identical). XRGB drops the X
 // byte, so it converts to a 3-plane RGB layout with blue last, and identical rows keep the vertical scale from
 // affecting the horizontal check. It is drawn at 8x downscale (scalar gather) and 2x (the fast windowed path),
-// and each destination pixel is checked against the reference sample floor(dst_x * x_step).
+// and each destination pixel is checked against the pixel-center reference sample floor((dst_x + 0.5) * x_step).
 
 // Walks the interior of the middle destination row, skipping the boundary pixels the fractional AABB may cover only
-// partly. Destination pixel i (0-based from the draw's left edge) maps to source column floor(i * x_step) under
-// nearest-neighbor sampling.
+// partly. Destination pixel i (0-based from the draw's left edge) maps to source column floor((i + 0.5) * x_step)
+// under pixel-center nearest-neighbor sampling, matching the GPU renderer.
 static void check_ramp_row(int* utest_result, const FlPixelReadback* buf, const FlRect* draw, int src_w) {
     const int tol = 2; // slack for compositing and the Q7 round trip
     const int row = (int)(draw->y + draw->h * 0.5f);
@@ -391,7 +391,7 @@ static void check_ramp_row(int* utest_result, const FlPixelReadback* buf, const 
     int first = -1, last = -1;
     for (int i = 1; i < dw - 1; i++) {
         const int r = readback_rgb_at(buf, (int)draw->x + i, row)[0];
-        const int ref = min((int)floorf((float)i * x_step), src_w - 1) * 3;
+        const int ref = min((int)floorf(((float)i + 0.5f) * x_step), src_w - 1) * 3;
         ASSERT_TRUE_MSG(r >= ref - tol && r <= ref + tol,
                         "sampled pixel does not match the reference nearest-neighbor source column");
         first = (i == 1) ? r : first;

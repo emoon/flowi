@@ -13,10 +13,11 @@
 static void fill_src_indices(u32* out, float src_x, float src_width, int min_src_x, int max_src_x, int dst_width,
                              size_t array_size) {
     const float x_step = src_width / (float)dst_width;
+    const float src_x_center = src_x + 0.5f * x_step;
     const u32 rel_max = (u32)(max_src_x - min_src_x);
 
     for (int dx = 0; dx < dst_width; dx++) {
-        int src_idx = clamp((int)floorf(src_x + (float)dx * x_step), min_src_x, max_src_x);
+        int src_idx = clamp((int)floorf(src_x_center + (float)dx * x_step), min_src_x, max_src_x);
         out[dx] = (u32)(src_idx - min_src_x);
     }
     for (size_t dx = (size_t)dst_width; dx < array_size; dx++) {

@@ -761,6 +761,103 @@ UTEST(render, painter_dynamic_image_src_rect_fractional_dst_and_wide_offset) {
     check_rgb_probes(utest_result, &buf, probes, sizeof_array(probes));
 }
 
+static FlDynamicImage* make_tri_rgb_dynamic(void) {
+    // 3x3 vertical RGB stripes: column 0=R, 1=G, 2=B.
+    FlDynamicImage* tri = fl_dynamic_image_create(3, 3, (FlArena*)s_arena);
+    if (tri == nullptr) {
+        return nullptr;
+    }
+    for_count(y, 3) {
+        for_count(x, 3) {
+            size_t off = ((size_t)y * 3u + (size_t)x) * 4u;
+            tri->user_buffer[off + 0] = (u8)((x == 0) ? 255 : 0);
+            tri->user_buffer[off + 1] = (u8)((x == 1) ? 255 : 0);
+            tri->user_buffer[off + 2] = (u8)((x == 2) ? 255 : 0);
+            tri->user_buffer[off + 3] = 255;
+        }
+    }
+    return tri;
+}
+
+static FlDynamicImage* make_ramp_9x9_dynamic(void) {
+    // 9x9 ramp encoding (x * 20, y * 20, 0), matching GPU's 3x+1 downscale check.
+    FlDynamicImage* ramp9 = fl_dynamic_image_create(9, 9, (FlArena*)s_arena);
+    if (ramp9 == nullptr) {
+        return nullptr;
+    }
+    for_count(y, 9) {
+        for_count(x, 9) {
+            size_t off = ((size_t)y * 9u + (size_t)x) * 4u;
+            ramp9->user_buffer[off + 0] = (u8)(x * 20);
+            ramp9->user_buffer[off + 1] = (u8)(y * 20);
+            ramp9->user_buffer[off + 2] = 0;
+            ramp9->user_buffer[off + 3] = 255;
+        }
+    }
+    return ramp9;
+}
+
+UTEST(render, painter_dynamic_image_pixel_center_nearest_phase) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    render_set_layout(ctx, 1920.0f, 1080.0f);
+    ui_background_set(IMAGE_HANDLE_INVALID);
+    ui_background_set_clear_color(0, 0, 0);
+
+    FlDynamicImage* tri = make_tri_rgb_dynamic();
+    FlDynamicImage* ramp9 = make_ramp_9x9_dynamic();
+    ASSERT_TRUE_MSG(tri != nullptr && ramp9 != nullptr, "dynamic image creation failed");
+
+    ui_update_begin(ctx);
+    ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
+        const FlColor white = ui_color(255, 255, 255, 255);
+        // 3 -> 2 downscale: pixel centers 0.5*1.5=0.75 (texel 0=R), 1.5*1.5=2.25 (texel 2=B).
+        fl_painter_dynamic_image((FlPainterDynamicImage) { .x = 10.0f,
+                                                           .y = 10.0f,
+                                                           .w = 2.0f,
+                                                           .h = 2.0f,
+                                                           .image = tri,
+                                                           .color = white,
+                                                           .filter = FlImageFilter_Nearest });
+        // 3 -> 8 upscale: pixel centers map to texels 0,0,0,1,1,2,2,2.
+        fl_painter_dynamic_image((FlPainterDynamicImage) { .x = 20.0f,
+                                                           .y = 10.0f,
+                                                           .w = 8.0f,
+                                                           .h = 2.0f,
+                                                           .image = tri,
+                                                           .color = white,
+                                                           .filter = FlImageFilter_Nearest });
+        // 9 -> 3 downscale (3x): samples texels 1, 4, 7 (3*i + 1) on both X and Y.
+        fl_painter_dynamic_image((FlPainterDynamicImage) { .x = 40.0f,
+                                                           .y = 10.0f,
+                                                           .w = 3.0f,
+                                                           .h = 3.0f,
+                                                           .image = ramp9,
+                                                           .color = white,
+                                                           .filter = FlImageFilter_Nearest });
+    }
+    ui_update_end(ctx, 1.0f / 60.0f);
+
+    FlPixelReadback buf;
+    read_frame_1080p(utest_result, ctx, &buf);
+    RETURN_IF_FAILED();
+
+    const RgbProbe probes[] = {
+        { 10, 10, 255, 0, 0, "3->2 dx=0 samples texel 0 (R)" },
+        { 11, 10, 0, 0, 255, "3->2 dx=1 samples texel 2 (B)" },
+        { 20, 10, 255, 0, 0, "3->8 dx=0 samples texel 0 (R)" },
+        { 22, 10, 255, 0, 0, "3->8 dx=2 samples texel 0 (R)" },
+        { 23, 10, 0, 255, 0, "3->8 dx=3 samples texel 1 (G)" },
+        { 24, 10, 0, 255, 0, "3->8 dx=4 samples texel 1 (G)" },
+        { 25, 10, 0, 0, 255, "3->8 dx=5 samples texel 2 (B)" },
+        { 27, 10, 0, 0, 255, "3->8 dx=7 samples texel 2 (B)" },
+        { 40, 10, 20, 20, 0, "3x downscale (0,0) samples (1,1)" },
+        { 41, 11, 80, 80, 0, "3x downscale (1,1) samples (4,4)" },
+        { 42, 12, 140, 140, 0, "3x downscale (2,2) samples (7,7)" },
+    };
+    check_rgb_probes(utest_result, &buf, probes, sizeof_array(probes));
+}
+
 UTEST(render, image_sub_scaled_in_software_renderer) {
     FlUiCtx* ctx = render_fixture_get();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");

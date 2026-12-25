@@ -153,7 +153,8 @@ static ScaleMapping scale_mapping_new(const RenderCommand* command, const TileIn
     ScaleMapping mapping;
     mapping.y_scale = src_h / dest_height;
     mapping.src_y_offset = src_y;
-    mapping.image_screen_y = origin_y;
+    // Offset by half a pixel so row sampling uses destination pixel centers, matching the GPU renderer.
+    mapping.image_screen_y = origin_y - 0.5f;
     mapping.tile_screen_y = f32x4_extract(tile_info->offsets, 1);
     mapping.min_src_y = clamp((int)floorf(src_y), 0, max_img_y);
     mapping.max_src_y = clamp((int)ceilf(src_y + src_h) - 1, mapping.min_src_y, max_img_y);
