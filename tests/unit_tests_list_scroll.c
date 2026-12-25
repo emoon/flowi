@@ -307,28 +307,54 @@ UTEST(list_scroll, a_drag_beside_the_thumb_does_not_start_a_marquee) {
 
 #define UNIFORM_ROWS 1000u
 
-static FlListUniformRange uniform_frame(FlUiCtx* ctx, FlString id, u32 scroll_to) {
-    FlListUniformRange range = { 0 };
-    ui_input_set_mouse_position(ctx, 310.0f, 250.0f);
+typedef struct ControlledUniformFrame {
+    FlListUniformRange range;
+    FlListUniformResult result;
+} ControlledUniformFrame;
+
+typedef struct ControlledUniformSpec {
+    u32 total;
+    FlListUniformOpts opts;
+    f32 width;
+    f32 height;
+    f32 wheel_y;
+} ControlledUniformSpec;
+
+static ControlledUniformFrame controlled_uniform_frame_spec(FlUiCtx* ctx, FlString id, ControlledUniformSpec spec) {
+    ControlledUniformFrame out = { 0 };
+    f32 width = spec.width > 0.0f ? spec.width : 300.0f;
+    f32 height = spec.height > 0.0f ? spec.height : 240.0f;
+    ui_input_set_mouse_position(ctx, width * 0.5f, height * 0.5f);
     ctx->input_state.mouse.buttons[FlMouseButton_Left] = false;
     ctx->input_state.mouse.buttons_pressed[FlMouseButton_Left] = false;
     ui_input_update(ctx, 1.0f / 60.0f);
     ctx->input_state.mouse.wheel_x_cached = 0.0f;
-    ctx->input_state.mouse.wheel_y_cached = 0.0f;
+    ctx->input_state.mouse.wheel_y_cached = spec.wheel_y;
 
     ui_update_begin(ctx);
-    ui_layout_area(.sizing = { sizing_fixed(300), sizing_fixed(240) }, .direction = FlLayoutDirection_TopToBottom) {
-        range = fl_list_uniform_begin(id, UNIFORM_ROWS,
-                                      (FlListUniformOpts) { .height_hint = 24.0f, .scroll_to = scroll_to });
-        for (u32 i = range.start; i < range.end; i++) {
+    ui_layout_area(.sizing = { sizing_fixed(width), sizing_fixed(height) },
+                   .direction = FlLayoutDirection_TopToBottom) {
+        out.range = fl_list_uniform_begin(id, spec.total, spec.opts);
+        f32 row_h = spec.opts.height_hint > 0.0f ? spec.opts.height_hint : 24.0f;
+        for (u32 i = out.range.start; i < out.range.end; i++) {
             fl_list_uniform_item_begin(i);
-            ui_layout_area(.sizing = { sizing_grow(), sizing_fixed(24) }) {}
+            ui_layout_area(.sizing = { sizing_grow(), sizing_fixed(row_h) }) {}
             fl_list_uniform_item_end();
         }
-        fl_list_uniform_end();
+        out.result = fl_list_uniform_end_result();
     }
     ui_update_end(ctx, 1.0f / 60.0f);
-    return range;
+    return out;
+}
+
+static ControlledUniformFrame controlled_uniform_frame(FlUiCtx* ctx, FlString id, u32 total, FlListUniformOpts opts) {
+    return controlled_uniform_frame_spec(ctx, id, (ControlledUniformSpec) { .total = total, .opts = opts });
+}
+
+static FlListUniformRange uniform_frame(FlUiCtx* ctx, FlString id, u32 scroll_to) {
+    return controlled_uniform_frame(ctx, id, UNIFORM_ROWS,
+                                    (FlListUniformOpts) { .height_hint = 24.0f, .scroll_to = scroll_to })
+        .range;
 }
 
 static FlListUniformRange uniform_frames(FlUiCtx* ctx, FlString id, u32 scroll_to, u32 frames) {
@@ -380,4 +406,385 @@ UTEST(list_scroll, scroll_to_past_the_last_row_is_ignored) {
     const f64 before = uniform_offset(ctx, id);
     uniform_frames(ctx, id, UNIFORM_ROWS + 1, 60);
     ASSERT_TRUE_MSG(uniform_offset(ctx, id) == before, "the scroll position does not move");
+}
+
+UTEST(list_scroll, f64_scroll_offset_preserved_with_idle_scrollbar_on_million_rows) {
+    FlUiCtx* ctx = wheel_list_fixture();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    const FlString id = FL_S("uniform_f64_million");
+    const u32 total = 10000000u;
+    const FlListUniformOpts opts = {
+        .height_hint = 24.0f,
+        .gap = 2.0f,
+        .scrollbar_mode = FlScrollbarDisplayMode_Always,
+    };
+    // Exact in f64, not representable in f32 (f32 rounds 123456789.375 to 123456792.0).
+    const f64 target = 123456789.375;
+
+    fl_list_uniform_set_scroll_offset(id, target);
+    ControlledUniformFrame f = { 0 };
+    for_count(i, 60) {
+        f = controlled_uniform_frame(ctx, id, total, opts);
+    }
+
+    ASSERT_TRUE_MSG(f.result.viewport_measured, "viewport is measured after layout");
+    ASSERT_NEAR_MSG(300.0f, f.result.viewport_width, 0.01f, "measured viewport width");
+    ASSERT_NEAR_MSG(240.0f, f.result.viewport_height, 0.01f, "measured viewport height");
+    ASSERT_TRUE_MSG(fabs(fl_list_uniform_scroll_offset(id) - target) < 1e-9,
+                    "scroll_offset preserves exact f64 precision with idle scrollbar");
+    ASSERT_TRUE_MSG(fabs(f.result.scroll_offset - target) < 1e-9,
+                    "result.scroll_offset preserves exact f64 precision with idle scrollbar");
+
+    // Verify exact visible range [start, end) for target..target+240 with row=24, stride=26.
+    const u32 expected_start = (u32)(floor((target - 24.0) / 26.0) + 1.0);
+    const u32 expected_end = (u32)ceil((target + 240.0) / 26.0);
+    ASSERT_EQ_MSG(expected_start, f.result.visible_start, "exact visible_start on 10M-row list");
+    ASSERT_EQ_MSG(expected_end, f.result.visible_end, "exact visible_end on 10M-row list");
+    ASSERT_TRUE_MSG(f.range.start <= f.result.visible_start && f.range.end >= f.result.visible_end,
+                    "buffered draw range covers exact visible range");
+}
+
+UTEST(list_scroll, set_scroll_offset_clamps_invalid_and_overshoot_values) {
+    FlUiCtx* ctx = wheel_list_fixture();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    const FlString id = FL_S("uniform_clamp_offset");
+    const u32 total = 100u;
+    const FlListUniformOpts opts = { .height_hint = 24.0f, .gap = 2.0f };
+
+    controlled_uniform_frame(ctx, id, total, opts);
+    controlled_uniform_frame(ctx, id, total, opts);
+
+    fl_list_uniform_set_scroll_offset(id, -42.5);
+    ASSERT_TRUE_MSG(fabs(fl_list_uniform_scroll_offset(id)) < 1e-9, "negative offset clamps to 0");
+
+    fl_list_uniform_set_scroll_offset(id, (f64)NAN);
+    ASSERT_TRUE_MSG(fabs(fl_list_uniform_scroll_offset(id)) < 1e-9, "NaN offset clamps to 0");
+
+    fl_list_uniform_set_scroll_offset(id, 1.0e12);
+    ControlledUniformFrame f = controlled_uniform_frame(ctx, id, total, opts);
+    const f64 max_scroll = (f64)total * 26.0 - 240.0;
+    ASSERT_TRUE_MSG(fabs(f.result.scroll_offset - max_scroll) < 1e-6, "overshoot clamps to max_scroll");
+    ASSERT_EQ_MSG(total, f.result.visible_end, "clamped to end shows the last row");
+}
+
+UTEST(list_scroll, scroll_to_row_top_center_bottom_on_million_row_list) {
+    FlUiCtx* ctx = wheel_list_fixture();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    const FlString id = FL_S("uniform_align_million");
+    const u32 total = 1000000u;
+    const u32 target_row = 500000u;
+    const f64 stride = 26.0;
+    const f64 row_h = 24.0;
+    const f64 vp = 240.0;
+    const FlListUniformOpts opts = { .height_hint = 24.0f, .gap = 2.0f };
+
+    controlled_uniform_frame(ctx, id, total, opts);
+    controlled_uniform_frame(ctx, id, total, opts);
+
+    fl_list_uniform_scroll_to_row(id, target_row, FlListUniformAlign_Top);
+    ControlledUniformFrame f = controlled_uniform_frame(ctx, id, total, opts);
+    const f64 expected_top = (f64)target_row * stride;
+    ASSERT_TRUE_MSG(fabs(f.result.scroll_offset - expected_top) < 1e-6, "Top places row at viewport top");
+    ASSERT_EQ_MSG(target_row, f.result.visible_start, "Top alignment starts at target_row");
+
+    fl_list_uniform_scroll_to_row(id, target_row, FlListUniformAlign_Center);
+    f = controlled_uniform_frame(ctx, id, total, opts);
+    const f64 expected_center = (f64)target_row * stride + row_h * 0.5 - vp * 0.5;
+    ASSERT_TRUE_MSG(fabs(f.result.scroll_offset - expected_center) < 1e-6, "Center centers row in viewport");
+    ASSERT_TRUE_MSG(f.result.visible_start < target_row && target_row < f.result.visible_end,
+                    "Center keeps target_row inside visible range");
+
+    fl_list_uniform_scroll_to_row(id, target_row, FlListUniformAlign_Bottom);
+    f = controlled_uniform_frame(ctx, id, total, opts);
+    const f64 expected_bottom = (f64)target_row * stride + row_h - vp;
+    ASSERT_TRUE_MSG(fabs(f.result.scroll_offset - expected_bottom) < 1e-6, "Bottom places row at viewport bottom");
+    ASSERT_EQ_MSG(target_row + 1u, f.result.visible_end, "Bottom alignment ends right after target_row");
+
+    // Out-of-bounds row is ignored.
+    fl_list_uniform_scroll_to_row(id, total, FlListUniformAlign_Top);
+    f = controlled_uniform_frame(ctx, id, total, opts);
+    ASSERT_TRUE_MSG(fabs(f.result.scroll_offset - expected_bottom) < 1e-6, "out-of-bounds row leaves offset unchanged");
+}
+
+UTEST(list_scroll, scroll_to_row_defers_until_first_measured_frame) {
+    FlUiCtx* ctx = wheel_list_fixture();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    const FlString id = FL_S("uniform_defer_align");
+    const u32 total = 1000000u;
+    const u32 target_row = 750000u;
+    const FlListUniformOpts opts = { .height_hint = 24.0f, .gap = 2.0f };
+
+    fl_list_uniform_scroll_to_row(id, target_row, FlListUniformAlign_Center);
+
+    // Frame 1: viewport has not been measured yet, command stays deferred.
+    ControlledUniformFrame f1 = controlled_uniform_frame(ctx, id, total, opts);
+    ASSERT_FALSE_MSG(f1.result.viewport_measured, "frame 1 is unmeasured");
+    ASSERT_EQ_MSG(0u, f1.result.visible_start, "unmeasured visible_start is 0");
+    ASSERT_EQ_MSG(0u, f1.result.visible_end, "unmeasured visible_end is 0");
+
+    // Frame 2: viewport is now measured, deferred command resolves automatically.
+    ControlledUniformFrame f2 = controlled_uniform_frame(ctx, id, total, opts);
+    const f64 expected = (f64)target_row * 26.0 + 12.0 - 120.0;
+    ASSERT_TRUE_MSG(f2.result.viewport_measured, "frame 2 is measured");
+    ASSERT_TRUE_MSG(fabs(f2.result.scroll_offset - expected) < 1e-6,
+                    "deferred scroll_to_row resolves on first measured frame");
+    ASSERT_TRUE_MSG(f2.result.visible_start <= target_row && target_row < f2.result.visible_end,
+                    "target row is visible on frame 2");
+}
+
+UTEST(list_scroll, ensure_visible_respects_margin_and_defers_on_first_frame) {
+    FlUiCtx* ctx = wheel_list_fixture();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    const FlString id = FL_S("uniform_ensure_visible");
+    const u32 total = 1000000u;
+    const FlListUniformOpts opts = { .height_hint = 24.0f, .gap = 2.0f };
+    const f32 margin = 30.0f;
+
+    // First-frame deferred ensure_visible.
+    fl_list_uniform_ensure_visible(id, 200000u, margin);
+    ControlledUniformFrame f1 = controlled_uniform_frame(ctx, id, total, opts);
+    ASSERT_FALSE_MSG(f1.result.viewport_measured, "frame 1 is unmeasured");
+
+    ControlledUniformFrame f2 = controlled_uniform_frame(ctx, id, total, opts);
+    const f64 row_bottom = 200000.0 * 26.0 + 24.0;
+    const f64 expected_down = row_bottom + (f64)margin - 240.0;
+    ASSERT_TRUE_MSG(f2.result.viewport_measured, "frame 2 is measured");
+    ASSERT_TRUE_MSG(fabs(f2.result.scroll_offset - expected_down) < 1e-6,
+                    "deferred ensure_visible scrolls down with margin");
+
+    // Row already inside [offset + margin, offset + vp - margin] does not scroll.
+    const f64 before = f2.result.scroll_offset;
+    fl_list_uniform_ensure_visible(id, 199996u, margin);
+    ControlledUniformFrame f3 = controlled_uniform_frame(ctx, id, total, opts);
+    ASSERT_TRUE_MSG(fabs(f3.result.scroll_offset - before) < 1e-9, "already-visible row inside margin does not scroll");
+
+    // Row above the inset top scrolls up minimally with margin.
+    fl_list_uniform_ensure_visible(id, 199990u, margin);
+    ControlledUniformFrame f4 = controlled_uniform_frame(ctx, id, total, opts);
+    const f64 expected_up = 199990.0 * 26.0 - (f64)margin;
+    ASSERT_TRUE_MSG(fabs(f4.result.scroll_offset - expected_up) < 1e-6, "row above inset top scrolls up with margin");
+}
+
+UTEST(list_scroll, uniform_result_and_commands_use_logical_units_at_non_unit_scale) {
+    FlUiCtx* ctx = wheel_list_fixture_scaled(1.5f);
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    const FlString id = FL_S("uniform_scaled_logical");
+    const u32 total = 100000u;
+    const FlListUniformOpts opts = { .height_hint = 24.0f, .gap = 2.0f };
+
+    fl_list_uniform_scroll_to_row(id, 50000u, FlListUniformAlign_Top);
+    controlled_uniform_frame(ctx, id, total, opts);
+    ControlledUniformFrame f = controlled_uniform_frame(ctx, id, total, opts);
+
+    ASSERT_TRUE_MSG(f.result.viewport_measured, "measured at 1.5x scale");
+    ASSERT_NEAR_MSG(300.0f, f.result.viewport_width, 0.5f, "viewport_width is reported in logical pixels");
+    ASSERT_NEAR_MSG(240.0f, f.result.viewport_height, 0.5f, "viewport_height is reported in logical pixels");
+    ASSERT_EQ_MSG(50000u, f.result.visible_start, "Top alignment starts at row 50000 at 1.5x scale");
+    ASSERT_TRUE_MSG(f.result.visible_end > 50000u && f.result.visible_end <= 50012u,
+                    "exact visible_end matches viewport height at 1.5x scale");
+
+    // Verify logical get/set round-trip and ensure_visible margin scaling at 1.5x.
+    const f64 logical_target = 100000.25;
+    fl_list_uniform_set_scroll_offset(id, logical_target);
+    ControlledUniformFrame f_set = controlled_uniform_frame(ctx, id, total, opts);
+    ASSERT_TRUE_MSG(fabs(fl_list_uniform_scroll_offset(id) - logical_target) < 1e-6,
+                    "scroll_offset round-trips in logical pixels at 1.5x");
+    ASSERT_TRUE_MSG(fabs(f_set.result.scroll_offset - logical_target) < 1e-6,
+                    "result.scroll_offset matches logical target at 1.5x");
+
+    fl_list_uniform_ensure_visible(id, 5000u, 30.0f);
+    ControlledUniformFrame f_ev = controlled_uniform_frame(ctx, id, total, opts);
+    // At 1.5x: row_px = 36, gap_px = 3, stride_px = 39, vp = 360 px, margin = 45 px.
+    // Row 5000 is below current offset (150000.375 px), so it scrolls down to (195000 + 36 + 45 - 360) / 1.5 = 129814.
+    ASSERT_TRUE_MSG(fabs(f_ev.result.scroll_offset - 129814.0) < 1e-4,
+                    "ensure_visible scales logical margin cleanly at 1.5x");
+    wheel_list_fixture();
+}
+
+UTEST(list_scroll, fractional_row_height_exact_range_matches_million_row_alignment) {
+    FlUiCtx* ctx = wheel_list_fixture();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    const FlString id = FL_S("uniform_frac_million");
+    const u32 total = 1000050u;
+    const u32 target_row = 1000000u;
+    const FlListUniformOpts opts = { .height_hint = 15.2f, .gap = 2.0f };
+
+    fl_list_uniform_scroll_to_row(id, target_row, FlListUniformAlign_Top);
+    const ControlledUniformSpec spec = { .total = total, .opts = opts, .height = 172.0f };
+    controlled_uniform_frame_spec(ctx, id, spec);
+    ControlledUniformFrame f = controlled_uniform_frame_spec(ctx, id, spec);
+
+    ASSERT_EQ_MSG(target_row, f.result.visible_start, "fractional height top-align starts at exact row 1,000,000");
+    ASSERT_EQ_MSG(target_row + 10u, f.result.visible_end,
+                  "172px viewport with 17.2px stride shows exactly 10 rows without off-by-one drift");
+}
+
+UTEST(list_scroll, first_frame_controlled_offset_preserved_on_short_viewport) {
+    FlUiCtx* ctx = wheel_list_fixture();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    const FlString id = FL_S("uniform_short_vp_restore");
+    const u32 total = 100u;
+    const FlListUniformOpts opts = { .height_hint = 24.0f, .gap = 2.0f };
+    // 100 * 26 - 52 = 2548 is valid for a 52px viewport, though > 5-row fallback max_scroll (2472).
+    const f64 initial_offset = 2548.0;
+
+    fl_list_uniform_set_scroll_offset(id, initial_offset);
+    const ControlledUniformSpec spec = { .total = total, .opts = opts, .height = 52.0f };
+    controlled_uniform_frame_spec(ctx, id, spec);
+    ControlledUniformFrame f2 = controlled_uniform_frame_spec(ctx, id, spec);
+
+    ASSERT_TRUE_MSG(f2.result.viewport_measured, "short viewport measured on frame 2");
+    ASSERT_NEAR_MSG(52.0f, f2.result.viewport_height, 0.01f, "short viewport height");
+    ASSERT_TRUE_MSG(fabs(f2.result.scroll_offset - initial_offset) < 1e-6,
+                    "initial offset near end of short viewport is not lost to 5-row fallback clamp");
+}
+
+static ControlledUniformFrame collapsed_uniform_frame(FlUiCtx* ctx, FlString id, u32 total, FlListUniformOpts opts) {
+    ControlledUniformFrame out = { 0 };
+    ui_input_set_mouse_position(ctx, 150.0f, 120.0f);
+    ui_input_update(ctx, 1.0f / 60.0f);
+    ctx->input_state.mouse.wheel_x_cached = 0.0f;
+    ctx->input_state.mouse.wheel_y_cached = 0.0f;
+
+    ui_update_begin(ctx);
+    // Parent is 240px tall and its first child takes all 240px, leaving 0px height for the list container.
+    ui_layout_area(.sizing = { sizing_fixed(300), sizing_fixed(240) }, .direction = FlLayoutDirection_TopToBottom) {
+        ui_layout_area(.sizing = { sizing_grow(), sizing_fixed(240) }) {}
+        out.range = fl_list_uniform_begin(id, total, opts);
+        for (u32 i = out.range.start; i < out.range.end; i++) {
+            fl_list_uniform_item_begin(i);
+            ui_layout_area(.sizing = { sizing_grow(), sizing_fixed(24) }) {}
+            fl_list_uniform_item_end();
+        }
+        out.result = fl_list_uniform_end_result();
+    }
+    ui_update_end(ctx, 1.0f / 60.0f);
+    return out;
+}
+
+UTEST(list_scroll, collapsed_list_clears_measurement_and_defers_scroll_until_reopened) {
+    FlUiCtx* ctx = wheel_list_fixture();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    const FlString id = FL_S("uniform_collapse_reopen");
+    const u32 total = 1000u;
+    const FlListUniformOpts opts = { .height_hint = 24.0f, .gap = 2.0f };
+
+    // Measure at 240px.
+    const ControlledUniformSpec open_spec = { .total = total, .opts = opts, .height = 240.0f };
+    controlled_uniform_frame_spec(ctx, id, open_spec);
+    ControlledUniformFrame open = controlled_uniform_frame_spec(ctx, id, open_spec);
+    ASSERT_TRUE_MSG(open.result.viewport_measured, "initially measured");
+
+    // Collapse to 0px height and queue scroll_to_row while collapsed.
+    collapsed_uniform_frame(ctx, id, total, opts);
+    fl_list_uniform_scroll_to_row(id, 500u, FlListUniformAlign_Center);
+    ControlledUniformFrame collapsed = collapsed_uniform_frame(ctx, id, total, opts);
+    ASSERT_FALSE_MSG(collapsed.result.viewport_measured, "collapsed list reports unmeasured");
+    ASSERT_EQ_MSG(0u, collapsed.result.visible_start, "collapsed visible_start is 0");
+    ASSERT_EQ_MSG(0u, collapsed.result.visible_end, "collapsed visible_end is 0");
+
+    // Reopen at 160px height: deferred command resolves against 160px (not stale 240px).
+    const ControlledUniformSpec reopen_spec = { .total = total, .opts = opts, .height = 160.0f };
+    controlled_uniform_frame_spec(ctx, id, reopen_spec);
+    ControlledUniformFrame reopened = controlled_uniform_frame_spec(ctx, id, reopen_spec);
+    const f64 expected = 500.0 * 26.0 + 12.0 - 80.0;
+    ASSERT_TRUE_MSG(reopened.result.viewport_measured, "reopened list is measured");
+    ASSERT_NEAR_MSG(160.0f, reopened.result.viewport_height, 0.01f, "reopened height is 160");
+    ASSERT_TRUE_MSG(fabs(reopened.result.scroll_offset - expected) < 1e-6,
+                    "deferred scroll_to_row resolves against reopened 160px height");
+}
+
+UTEST(list_scroll, skipped_frame_preserves_cached_viewport_and_controlled_offset) {
+    FlUiCtx* ctx = wheel_list_fixture();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    const FlListUniformOpts opts = { .height_hint = 24.0f, .gap = 2.0f };
+
+    // Tall viewport: hiding for a frame (retiring item_state) must not drop back to the 5-row estimate.
+    const FlString id_tall = FL_S("uniform_skip_tall");
+    const ControlledUniformSpec tall_spec = { .total = 100u, .opts = opts, .height = 560.0f };
+    controlled_uniform_frame_spec(ctx, id_tall, tall_spec);
+    ControlledUniformFrame before_tall = controlled_uniform_frame_spec(ctx, id_tall, tall_spec);
+
+    // Short viewport (< 5 rows) at a controlled offset near the end.
+    const FlString id_short = FL_S("uniform_skip_short");
+    const ControlledUniformSpec short_spec = { .total = 100u, .opts = opts, .height = 52.0f };
+    const f64 end_offset = 2548.0;
+    fl_list_uniform_set_scroll_offset(id_short, end_offset);
+    controlled_uniform_frame_spec(ctx, id_short, short_spec);
+    ControlledUniformFrame before_short = controlled_uniform_frame_spec(ctx, id_short, short_spec);
+    ASSERT_TRUE_MSG(fabs(before_short.result.scroll_offset - end_offset) < 1e-6, "short offset established");
+
+    // Emit an empty frame so retire_stale_items drops both lists from item_state.
+    ui_update_begin(ctx);
+    ui_layout_area(.sizing = { sizing_fixed(300), sizing_fixed(240) }) {}
+    ui_update_end(ctx, 1.0f / 60.0f);
+
+    ControlledUniformFrame after_tall = controlled_uniform_frame_spec(ctx, id_tall, tall_spec);
+    ASSERT_TRUE_MSG(after_tall.result.viewport_measured, "tall list stays measured on reshown frame");
+    ASSERT_EQ_MSG(before_tall.range.end, after_tall.range.end, "tall draw range is unchanged on reshown frame");
+
+    ControlledUniformFrame after_short = controlled_uniform_frame_spec(ctx, id_short, short_spec);
+    ASSERT_TRUE_MSG(after_short.result.viewport_measured, "short list stays measured on reshown frame");
+    ASSERT_TRUE_MSG(fabs(after_short.result.scroll_offset - end_offset) < 1e-6,
+                    "short viewport preserves exact controlled f64 offset across a skipped frame");
+}
+
+UTEST(list_scroll, ensure_visible_is_stable_for_oversized_rows_and_preserves_wheel_when_noop) {
+    FlUiCtx* ctx = wheel_list_fixture();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    const u32 total = 100u;
+
+    // Oversized 300px row in 240px viewport must not oscillate across repeated ensure_visible calls.
+    const FlString id_tall = FL_S("uniform_oversized_row");
+    const FlListUniformOpts tall_opts = { .height_hint = 300.0f, .gap = 2.0f };
+    controlled_uniform_frame(ctx, id_tall, total, tall_opts);
+    controlled_uniform_frame(ctx, id_tall, total, tall_opts);
+
+    fl_list_uniform_ensure_visible(id_tall, 10u, 20.0f);
+    ControlledUniformFrame t1 = controlled_uniform_frame(ctx, id_tall, total, tall_opts);
+    fl_list_uniform_ensure_visible(id_tall, 10u, 20.0f);
+    ControlledUniformFrame t2 = controlled_uniform_frame(ctx, id_tall, total, tall_opts);
+    ASSERT_TRUE_MSG(fabs(t1.result.scroll_offset - 10.0 * 302.0) < 1e-6, "oversized row aligns to top");
+    ASSERT_TRUE_MSG(fabs(t2.result.scroll_offset - t1.result.scroll_offset) < 1e-9,
+                    "repeated ensure_visible on oversized row does not oscillate");
+
+    // No-op ensure_visible must not cancel wheel scrolling while the row stays inside the inset viewport.
+    const FlString id_wheel = FL_S("uniform_noop_wheel");
+    const FlListUniformOpts opts = { .height_hint = 24.0f, .gap = 2.0f };
+    const ControlledUniformSpec idle_spec = { .total = total, .opts = opts };
+    const ControlledUniformSpec wheel_spec = { .total = total, .opts = opts, .wheel_y = -1.0f };
+    controlled_uniform_frame_spec(ctx, id_wheel, idle_spec);
+    controlled_uniform_frame_spec(ctx, id_wheel, idle_spec);
+    fl_list_uniform_scroll_to_row(id_wheel, 10u, FlListUniformAlign_Top);
+    ControlledUniformFrame start = controlled_uniform_frame_spec(ctx, id_wheel, idle_spec);
+
+    // Row 15 is well inside [260 + 20, 500 - 20]; scrolling down one notch still leaves row 15 inside.
+    fl_list_uniform_ensure_visible(id_wheel, 15u, 20.0f);
+    controlled_uniform_frame_spec(ctx, id_wheel, wheel_spec);
+    ControlledUniformFrame after = { 0 };
+    for_count(i, 10) {
+        fl_list_uniform_ensure_visible(id_wheel, 15u, 20.0f);
+        after = controlled_uniform_frame_spec(ctx, id_wheel, idle_spec);
+    }
+    ASSERT_TRUE_MSG(after.result.scroll_offset > start.result.scroll_offset + 10.0,
+                    "no-op ensure_visible lets wheel smooth-scroll advance");
+}
+
+UTEST(list_scroll, scroll_exact_visible_range_handles_gaps_and_non_finite_inputs) {
+    // Viewport lying entirely inside the gap [24, 26) between row 0 and row 1 yields empty range [1, 1).
+    ScrollRange in_gap = scroll_exact_visible_range(24.5, 1.0, 24.0, 26.0, 1000u);
+    ASSERT_EQ_MSG(1u, in_gap.start, "gap start");
+    ASSERT_EQ_MSG(1u, in_gap.end, "gap end equals start");
+
+    ScrollRange nan_off = scroll_exact_visible_range((f64)NAN, 240.0, 24.0, 26.0, 1000u);
+    ASSERT_EQ_MSG(0u, nan_off.start, "NaN offset start");
+    ASSERT_EQ_MSG(0u, nan_off.end, "NaN offset end");
+
+    ScrollRange inf_vp = scroll_exact_visible_range(0.0, (f64)INFINITY, 24.0, 26.0, 1000u);
+    ASSERT_EQ_MSG(0u, inf_vp.start, "Inf viewport start");
+    ASSERT_EQ_MSG(0u, inf_vp.end, "Inf viewport end");
+
+    ScrollRange tiny_stride = scroll_exact_visible_range(100.0, 240.0, 1.0e-30, 1.0e-30, 1000u);
+    ASSERT_EQ_MSG(1000u, tiny_stride.start, "tiny stride clamps to total");
+    ASSERT_EQ_MSG(1000u, tiny_stride.end, "tiny stride clamps to total");
 }

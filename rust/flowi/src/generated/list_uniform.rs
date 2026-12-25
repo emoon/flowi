@@ -9,7 +9,8 @@
 /// A scrolling list of same-height rows, addressed by index.
 ///
 /// Each frame, call `ListUniform::begin` with the number of rows. For each index in the range it returns, call
-/// `ListUniform::item_begin`, draw the row, and call `ListUniform::item_end`. Then call `ListUniform::end`.
+/// `ListUniform::item_begin`, draw the row, and call `ListUniform::item_end`. Then call `ListUniform::end` or
+/// `ListUniform::end_result`.
 ///
 /// Only the rows on screen are drawn. This list only scrolls: for selection, keyboard navigation and row
 /// dragging, use `List::begin`.
@@ -45,6 +46,56 @@ impl ListUniform {
     pub fn end() {
         let _frame = crate::frame_thread::frame_thread_guard("ListUniform::end");
         unsafe { crate::sys::fl_list_uniform_end() }
+    }
+
+    /// Ends the list and returns the measured viewport, scroll offset and exact visible row range for this frame.
+    #[inline]
+    pub fn end_result() -> crate::sys::ListUniformResult {
+        let _frame = crate::frame_thread::frame_thread_guard("ListUniform::end_result");
+        unsafe { crate::sys::fl_list_uniform_end_result() }
+    }
+
+    /// Returns the vertical scroll offset of list `id`, in logical pixels (0 if the list has no state yet).
+    #[inline]
+    pub fn scroll_offset(id: impl AsRef<str>) -> f64 {
+        let id = id.as_ref();
+        let _frame = crate::frame_thread::frame_thread_guard("ListUniform::scroll_offset");
+        unsafe { crate::sys::fl_list_uniform_scroll_offset(crate::sys::RawStr::borrow(id)) }
+    }
+
+    /// Sets the vertical scroll offset of list `id`, in logical pixels.
+    ///
+    /// Cancels any smooth scroll or pending row scroll command. Negative or non-finite values clamp to 0;
+    /// `ListUniform::begin` clamps values past the end of the list once the viewport is measured.
+    #[inline]
+    pub fn set_scroll_offset(id: impl AsRef<str>, offset: f64) {
+        let id = id.as_ref();
+        let _frame = crate::frame_thread::frame_thread_guard("ListUniform::set_scroll_offset");
+        unsafe { crate::sys::fl_list_uniform_set_scroll_offset(crate::sys::RawStr::borrow(id), offset) }
+    }
+
+    /// Scrolls list `id` so that the zero-based `row` is placed at `align` inside the viewport.
+    ///
+    /// If the viewport has not been measured yet, the command is deferred until the first measured frame.
+    /// A row past the last row is ignored.
+    #[inline]
+    pub fn scroll_to_row(id: impl AsRef<str>, row: u32, align: crate::sys::ListUniformAlign) {
+        let id = id.as_ref();
+        let _frame = crate::frame_thread::frame_thread_guard("ListUniform::scroll_to_row");
+        unsafe { crate::sys::fl_list_uniform_scroll_to_row(crate::sys::RawStr::borrow(id), row, align) }
+    }
+
+    /// Scrolls list `id` by the smallest amount needed to keep the zero-based `row` inside the viewport with
+    /// `margin` logical pixels of breathing room on top and bottom.
+    ///
+    /// If the row is already inside the inset viewport, the scroll position and any active smooth scroll are left
+    /// alone. If the viewport has not been measured yet, the command is deferred until the first measured frame.
+    /// A row past the last row is ignored.
+    #[inline]
+    pub fn ensure_visible(id: impl AsRef<str>, row: u32, margin: f32) {
+        let id = id.as_ref();
+        let _frame = crate::frame_thread::frame_thread_guard("ListUniform::ensure_visible");
+        unsafe { crate::sys::fl_list_uniform_ensure_visible(crate::sys::RawStr::borrow(id), row, margin) }
     }
 }
 

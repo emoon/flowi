@@ -163,6 +163,11 @@ pub use crate::sys::{
 /// [`List::begin`] takes, and the per-frame [`ListResult`] [`List::end`] returns) are this crate's own.
 pub use crate::sys::ListRange;
 
+/// The value types for [`ListUniform`]: alignment mode ([`ListUniformAlign`]), per-frame options
+/// ([`ListUniformOpts`]), the buffered draw window returned by [`ListUniform::begin`] ([`ListUniformRange`]),
+/// and the measured viewport and exact visible range returned by [`ListUniform::end`] ([`ListUniformResult`]).
+pub use crate::sys::{ListUniformAlign, ListUniformOpts, ListUniformRange, ListUniformResult};
+
 /// Where a [`List`] drag-reorder lands, relative to a target stable id. A [`List`] yields
 /// Before or After.
 pub use crate::sys::DropRelationship;
@@ -407,7 +412,7 @@ pub fn natural_cmp_bytes(a: &[u8], b: &[u8]) -> std::cmp::Ordering {
 pub use crate::sys::DockSide;
 /// The fill/close flags [`Painter::polyline`] takes.
 pub use crate::sys::PolylineFlags;
-pub use frame_thread::{CollapsibleHeader, DragInt, Modal, ModalScope, PopupScope};
+pub use frame_thread::{CollapsibleHeader, DragInt, ListUniform, Modal, ModalScope, PopupScope};
 pub use generated::background::Background;
 pub use generated::button::Button;
 pub use generated::cell::Cell;
@@ -683,6 +688,10 @@ mod public_surface_guard {
         crate::LayoutSizingMinMax = crate::sys::LayoutSizingMinMax,
         crate::LayoutSizingType = crate::sys::LayoutSizingType,
         crate::ListRange = crate::sys::ListRange,
+        crate::ListUniformAlign = crate::sys::ListUniformAlign,
+        crate::ListUniformOpts = crate::sys::ListUniformOpts,
+        crate::ListUniformRange = crate::sys::ListUniformRange,
+        crate::ListUniformResult = crate::sys::ListUniformResult,
         crate::LogLevel = crate::sys::LogLevel,
         crate::MenuClosePolicy = crate::sys::MenuClosePolicy,
         crate::MouseButton = crate::sys::MouseButton,

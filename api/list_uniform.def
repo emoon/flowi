@@ -1,3 +1,13 @@
+/// How `ListUniform::scroll_to_row` positions the target row inside the viewport.
+enum ListUniformAlign {
+    /// Place the row at the top edge of the viewport.
+    Top = 0,
+    /// Center the row vertically in the viewport.
+    Center,
+    /// Place the row at the bottom edge of the viewport.
+    Bottom,
+}
+
 /// Options for `ListUniform::begin`.
 #[attributes(Copy)]
 struct ListUniformOpts {
@@ -29,10 +39,32 @@ struct ListUniformRange {
     total: u32,
 }
 
+/// The measured viewport and visible row range of a `ListUniform` for one frame.
+///
+/// This is returned by `ListUniform::end_result`.
+#[attributes(Copy)]
+struct ListUniformResult {
+    /// The current vertical scroll offset after this frame's input and scrollbar interaction, in logical pixels.
+    scroll_offset: f64,
+    /// The measured width of the list viewport, in logical pixels (0 until measured).
+    viewport_width: f32,
+    /// The measured height of the list viewport, in logical pixels (0 until measured).
+    viewport_height: f32,
+    /// The index of the first row intersecting the measured viewport (inclusive; 0 when unmeasured or the list
+    /// has no rows; equals `visible_end` when no row intersects).
+    visible_start: u32,
+    /// The index after the last row intersecting the measured viewport (exclusive; 0 when unmeasured or the list
+    /// has no rows; equals `visible_start` when no row intersects).
+    visible_end: u32,
+    /// Whether the viewport dimensions have been measured by layout.
+    viewport_measured: bool,
+}
+
 /// A scrolling list of same-height rows, addressed by index.
 ///
 /// Each frame, call `ListUniform::begin` with the number of rows. For each index in the range it returns, call
-/// `ListUniform::item_begin`, draw the row, and call `ListUniform::item_end`. Then call `ListUniform::end`.
+/// `ListUniform::item_begin`, draw the row, and call `ListUniform::item_end`. Then call `ListUniform::end` or
+/// `ListUniform::end_result`.
 ///
 /// Only the rows on screen are drawn. This list only scrolls: for selection, keyboard navigation and row
 /// dragging, use `List::begin`.
@@ -48,4 +80,25 @@ api ListUniform {
     item_end()
     /// Ends the list.
     end()
+    /// Ends the list and returns the measured viewport, scroll offset and exact visible row range for this frame.
+    end_result() -> ListUniformResult
+    /// Returns the vertical scroll offset of list `id`, in logical pixels (0 if the list has no state yet).
+    [borrowed] scroll_offset(id: String) -> f64
+    /// Sets the vertical scroll offset of list `id`, in logical pixels.
+    ///
+    /// Cancels any smooth scroll or pending row scroll command. Negative or non-finite values clamp to 0;
+    /// `ListUniform::begin` clamps values past the end of the list once the viewport is measured.
+    [borrowed] set_scroll_offset(id: String, offset: f64)
+    /// Scrolls list `id` so that the zero-based `row` is placed at `align` inside the viewport.
+    ///
+    /// If the viewport has not been measured yet, the command is deferred until the first measured frame.
+    /// A row past the last row is ignored.
+    [borrowed] scroll_to_row(id: String, row: u32, align: ListUniformAlign)
+    /// Scrolls list `id` by the smallest amount needed to keep the zero-based `row` inside the viewport with
+    /// `margin` logical pixels of breathing room on top and bottom.
+    ///
+    /// If the row is already inside the inset viewport, the scroll position and any active smooth scroll are left
+    /// alone. If the viewport has not been measured yet, the command is deferred until the first measured frame.
+    /// A row past the last row is ignored.
+    [borrowed] ensure_visible(id: String, row: u32, margin: f32)
 }

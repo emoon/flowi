@@ -586,7 +586,12 @@ void fl_list_uniform_item_end(void) {
 
 void fl_list_uniform_end(void) {
     FlUiCtx* self = g_ui_ctx;
-    list_uniform_end(self->list_uniform_ctx);
+    (void)list_uniform_end(self->list_uniform_ctx);
+}
+
+FlListUniformResult fl_list_uniform_end_result(void) {
+    FlUiCtx* self = g_ui_ctx;
+    return list_uniform_end(self->list_uniform_ctx);
 }
 
 // SelectionSet (ui_selection.def).

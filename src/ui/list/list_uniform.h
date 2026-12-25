@@ -53,7 +53,7 @@ FlLayoutId list_uniform_row_begin(FlListUniformContext* self, u32 index, FlLayou
 
 void list_uniform_item_begin(FlListUniformContext* self, u32 index);
 void list_uniform_item_end(FlListUniformContext* self);
-void list_uniform_end(FlListUniformContext* self);
+FlListUniformResult list_uniform_end(FlListUniformContext* self);
 
 // Scroll introspection / drive. Keyed by the container's string id so a caller may read/drive a list outside its
 // begin->end scope. All no-op / return 0 or false for an unknown id.

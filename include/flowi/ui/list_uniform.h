@@ -3,6 +3,7 @@
 #pragma once
 
 #include <flowi/fl_api.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <flowi/core/string.h>
 #include <flowi/ui/scrollbar_display.h>
@@ -10,6 +11,16 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+// How `fl_list_uniform_scroll_to_row` positions the target row inside the viewport.
+typedef enum FlListUniformAlign {
+    // Place the row at the top edge of the viewport.
+    FlListUniformAlign_Top = 0,
+    // Center the row vertically in the viewport.
+    FlListUniformAlign_Center = 1,
+    // Place the row at the bottom edge of the viewport.
+    FlListUniformAlign_Bottom = 2,
+} FlListUniformAlign;
 
 // Options for `fl_list_uniform_begin`.
 typedef struct FlListUniformOpts {
@@ -40,10 +51,31 @@ typedef struct FlListUniformRange {
     uint32_t total;
 } FlListUniformRange;
 
+// The measured viewport and visible row range of a `ListUniform` for one frame.
+//
+// This is returned by `fl_list_uniform_end_result`.
+typedef struct FlListUniformResult {
+    // The current vertical scroll offset after this frame's input and scrollbar interaction, in logical pixels.
+    double scroll_offset;
+    // The measured width of the list viewport, in logical pixels (0 until measured).
+    float viewport_width;
+    // The measured height of the list viewport, in logical pixels (0 until measured).
+    float viewport_height;
+    // The index of the first row intersecting the measured viewport (inclusive; 0 when unmeasured or the list
+    // has no rows; equals `visible_end` when no row intersects).
+    uint32_t visible_start;
+    // The index after the last row intersecting the measured viewport (exclusive; 0 when unmeasured or the list
+    // has no rows; equals `visible_start` when no row intersects).
+    uint32_t visible_end;
+    // Whether the viewport dimensions have been measured by layout.
+    bool viewport_measured;
+} FlListUniformResult;
+
 // A scrolling list of same-height rows, addressed by index.
 //
 // Each frame, call `fl_list_uniform_begin` with the number of rows. For each index in the range it returns, call
-// `fl_list_uniform_item_begin`, draw the row, and call `fl_list_uniform_item_end`. Then call `fl_list_uniform_end`.
+// `fl_list_uniform_item_begin`, draw the row, and call `fl_list_uniform_item_end`. Then call `fl_list_uniform_end` or
+// `fl_list_uniform_end_result`.
 //
 // Only the rows on screen are drawn. This list only scrolls: for selection, keyboard navigation and row
 // dragging, use `fl_list_begin`.
@@ -57,6 +89,27 @@ FL_API void fl_list_uniform_item_begin(uint32_t index);
 FL_API void fl_list_uniform_item_end(void);
 // Ends the list.
 FL_API void fl_list_uniform_end(void);
+// Ends the list and returns the measured viewport, scroll offset and exact visible row range for this frame.
+FL_API FlListUniformResult fl_list_uniform_end_result(void);
+// Returns the vertical scroll offset of list `id`, in logical pixels (0 if the list has no state yet).
+FL_API double fl_list_uniform_scroll_offset(FlString id);
+// Sets the vertical scroll offset of list `id`, in logical pixels.
+//
+// Cancels any smooth scroll or pending row scroll command. Negative or non-finite values clamp to 0;
+// `fl_list_uniform_begin` clamps values past the end of the list once the viewport is measured.
+FL_API void fl_list_uniform_set_scroll_offset(FlString id, double offset);
+// Scrolls list `id` so that the zero-based `row` is placed at `align` inside the viewport.
+//
+// If the viewport has not been measured yet, the command is deferred until the first measured frame.
+// A row past the last row is ignored.
+FL_API void fl_list_uniform_scroll_to_row(FlString id, uint32_t row, FlListUniformAlign align);
+// Scrolls list `id` by the smallest amount needed to keep the zero-based `row` inside the viewport with
+// `margin` logical pixels of breathing room on top and bottom.
+//
+// If the row is already inside the inset viewport, the scroll position and any active smooth scroll are left
+// alone. If the viewport has not been measured yet, the command is deferred until the first measured frame.
+// A row past the last row is ignored.
+FL_API void fl_list_uniform_ensure_visible(FlString id, uint32_t row, float margin);
 
 
 #ifdef __cplusplus

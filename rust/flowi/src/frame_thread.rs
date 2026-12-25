@@ -165,6 +165,157 @@ fn open_frame_guard(entry_point: &str) -> MutexGuard<'static, Option<FrameOwner>
     owner
 }
 
+/// Panic unless a live [`Application`](crate::Application) with a UI context owns this thread or
+/// an active native UI frame is open on this thread (for C-driven hosts).
+fn ui_context_or_open_frame_guard(entry_point: &str) -> MutexGuard<'static, Option<FrameOwner>> {
+    let owner = frame_thread_guard(entry_point);
+    let has_app_ui = owner.is_some_and(|o| o.has_ui_ctx);
+    // SAFETY: `fl_frame_is_open` reads calling-thread-local state only (no shared global access).
+    if !has_app_ui && !unsafe { sys::fl_frame_is_open() } {
+        drop(owner);
+        panic!(
+            "flowi: {entry_point} requires a live Application with a UI context or an active UI frame"
+        );
+    }
+    owner
+}
+
+/// A scrolling list of same-height rows, addressed by index.
+///
+/// Each frame, call [`ListUniform::begin`] with the number of rows. For each index in the range it
+/// returns, call [`ListUniform::item_begin`], draw the row, and call [`ListUniform::item_end`].
+/// Then call [`ListUniform::end`] to close the list and inspect the measured viewport and exact
+/// visible row range.
+pub struct ListUniform;
+
+impl ListUniform {
+    /// Starts a list of `total_count` rows and returns the range of rows to draw.
+    ///
+    /// # Panics
+    /// Panics unless an active UI frame is open on the calling thread.
+    #[inline]
+    pub fn begin(
+        id: impl AsRef<str>,
+        total_count: u32,
+        opts: sys::ListUniformOpts,
+    ) -> sys::ListUniformRange {
+        let id = id.as_ref();
+        let _frame = open_frame_guard("ListUniform::begin");
+        // SAFETY: `_frame` verified an active native UI frame on this thread; `fl_frame_str`
+        // copies `id` into the frame arena for the duration of the list scope.
+        unsafe {
+            sys::fl_list_uniform_begin(
+                sys::fl_frame_str(id.as_ptr().cast(), id.len()),
+                total_count,
+                opts,
+            )
+        }
+    }
+
+    /// Starts the row at `index`.
+    ///
+    /// # Panics
+    /// Panics unless an active UI frame is open on the calling thread.
+    #[inline]
+    pub fn item_begin(index: u32) {
+        let _frame = open_frame_guard("ListUniform::item_begin");
+        // SAFETY: `_frame` verified an active native UI frame on this thread.
+        unsafe { sys::fl_list_uniform_item_begin(index) }
+    }
+
+    /// Ends the row started with [`ListUniform::item_begin`].
+    ///
+    /// # Panics
+    /// Panics unless an active UI frame is open on the calling thread.
+    #[inline]
+    pub fn item_end() {
+        let _frame = open_frame_guard("ListUniform::item_end");
+        // SAFETY: `_frame` verified an active native UI frame on this thread.
+        unsafe { sys::fl_list_uniform_item_end() }
+    }
+
+    /// Ends the list and returns the measured viewport, scroll offset and exact visible row range
+    /// for this frame.
+    ///
+    /// # Panics
+    /// Panics unless an active UI frame is open on the calling thread.
+    #[inline]
+    pub fn end() -> sys::ListUniformResult {
+        let _frame = open_frame_guard("ListUniform::end");
+        // SAFETY: `_frame` verified an active native UI frame on this thread.
+        unsafe { sys::fl_list_uniform_end_result() }
+    }
+
+    /// Returns the vertical scroll offset of list `id`, in logical pixels (0 if the list has no
+    /// state yet).
+    ///
+    /// # Panics
+    /// Panics unless a live [`Application`](crate::Application) with a UI context or an active UI
+    /// frame owns the calling thread.
+    #[inline]
+    pub fn scroll_offset(id: impl AsRef<str>) -> f64 {
+        let id = id.as_ref();
+        let _frame = ui_context_or_open_frame_guard("ListUniform::scroll_offset");
+        // SAFETY: `_frame` verified a live UI context on this thread; `RawStr::borrow` is valid
+        // for the synchronous hashmap lookup.
+        unsafe { sys::fl_list_uniform_scroll_offset(sys::RawStr::borrow(id)) }
+    }
+
+    /// Sets the vertical scroll offset of list `id`, in logical pixels.
+    ///
+    /// Cancels any smooth scroll or pending row scroll command. Negative or non-finite values
+    /// clamp to 0; [`ListUniform::begin`] clamps values past the end of the list once the
+    /// viewport is measured.
+    ///
+    /// # Panics
+    /// Panics unless a live [`Application`](crate::Application) with a UI context or an active UI
+    /// frame owns the calling thread.
+    #[inline]
+    pub fn set_scroll_offset(id: impl AsRef<str>, offset: f64) {
+        let id = id.as_ref();
+        let _frame = ui_context_or_open_frame_guard("ListUniform::set_scroll_offset");
+        // SAFETY: `_frame` verified a live UI context on this thread; `RawStr::borrow` is valid
+        // for the synchronous call and the C hashmap copies the key bytes into its arena.
+        unsafe { sys::fl_list_uniform_set_scroll_offset(sys::RawStr::borrow(id), offset) }
+    }
+
+    /// Scrolls list `id` so that the zero-based `row` is placed at `align` inside the viewport.
+    ///
+    /// If the viewport has not been measured yet, the command is deferred until the first measured
+    /// frame. A row past the last row is ignored.
+    ///
+    /// # Panics
+    /// Panics unless a live [`Application`](crate::Application) with a UI context or an active UI
+    /// frame owns the calling thread.
+    #[inline]
+    pub fn scroll_to_row(id: impl AsRef<str>, row: u32, align: sys::ListUniformAlign) {
+        let id = id.as_ref();
+        let _frame = ui_context_or_open_frame_guard("ListUniform::scroll_to_row");
+        // SAFETY: `_frame` verified a live UI context on this thread; `RawStr::borrow` is valid
+        // for the synchronous call and the C hashmap copies the key bytes into its arena.
+        unsafe { sys::fl_list_uniform_scroll_to_row(sys::RawStr::borrow(id), row, align) }
+    }
+
+    /// Scrolls list `id` by the smallest amount needed to keep the zero-based `row` inside the
+    /// viewport with `margin` logical pixels of breathing room on top and bottom.
+    ///
+    /// If the row is already inside the inset viewport, the scroll position and any active smooth
+    /// scroll are left alone. If the viewport has not been measured yet, the command is deferred
+    /// until the first measured frame. A row past the last row is ignored.
+    ///
+    /// # Panics
+    /// Panics unless a live [`Application`](crate::Application) with a UI context or an active UI
+    /// frame owns the calling thread.
+    #[inline]
+    pub fn ensure_visible(id: impl AsRef<str>, row: u32, margin: f32) {
+        let id = id.as_ref();
+        let _frame = ui_context_or_open_frame_guard("ListUniform::ensure_visible");
+        // SAFETY: `_frame` verified a live UI context on this thread; `RawStr::borrow` is valid
+        // for the synchronous call and the C hashmap copies the key bytes into its arena.
+        unsafe { sys::fl_list_uniform_ensure_visible(sys::RawStr::borrow(id), row, margin) }
+    }
+}
+
 /// An integer scrub field with horizontal drag, hover steppers, keyboard stepping, and inline text
 /// editing.
 ///

@@ -641,6 +641,17 @@ impl SelectionSet {
     }
 }
 
+impl Default for sys::ListUniformOpts {
+    fn default() -> Self {
+        Self {
+            height_hint: 0.0,
+            gap: 0.0,
+            scroll_to: 0,
+            scrollbar_mode: sys::ScrollbarDisplayMode::Never,
+        }
+    }
+}
+
 impl Default for SelectionSet {
     fn default() -> Self {
         Self::new()

@@ -242,8 +242,13 @@ EXPORTS
     fl_list_request_focus
     fl_list_uniform_begin
     fl_list_uniform_end
+    fl_list_uniform_end_result
+    fl_list_uniform_ensure_visible
     fl_list_uniform_item_begin
     fl_list_uniform_item_end
+    fl_list_uniform_scroll_offset
+    fl_list_uniform_scroll_to_row
+    fl_list_uniform_set_scroll_offset
     fl_localization_init
     fl_localization_set_language
     fl_localize_fmt

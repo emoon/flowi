@@ -35,3 +35,8 @@ typedef struct ScrollRange {
 // Index range [start, end) of items intersecting the viewport for a uniform
 // virtualized list of item_stride-spaced items, padded by buffer items on each side.
 ScrollRange scroll_visible_range(f64 scroll_offset, f32 viewport, f32 item_stride, u32 total_count, u32 buffer);
+
+// Exact index range [start, end) of rows intersecting [scroll_offset, scroll_offset + viewport),
+// where each row occupies [i * item_stride, i * item_stride + item_height).
+ScrollRange scroll_exact_visible_range(f64 scroll_offset, f64 viewport, f64 item_height, f64 item_stride,
+                                       u32 total_count);

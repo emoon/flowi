@@ -37,3 +37,39 @@ ScrollRange scroll_visible_range(f64 scroll_offset, f32 viewport, f32 item_strid
 
     return (ScrollRange) { .start = (u32)first, .end = (u32)last };
 }
+
+static bool positive_finite(f64 v) {
+    return isfinite(v) && v > 0.0;
+}
+
+static bool exact_visible_inputs_valid(f64 scroll_offset, f64 viewport, f64 item_height, f64 item_stride,
+                                       u32 total_count) {
+    if (total_count == 0 || !isfinite(scroll_offset)) {
+        return false;
+    }
+    return positive_finite(viewport) && positive_finite(item_height) && positive_finite(item_stride);
+}
+
+ScrollRange scroll_exact_visible_range(f64 scroll_offset, f64 viewport, f64 item_height, f64 item_stride,
+                                       u32 total_count) {
+    if (!exact_visible_inputs_valid(scroll_offset, viewport, item_height, item_stride, total_count)) {
+        return (ScrollRange) { 0 };
+    }
+
+    f64 hi = scroll_offset + viewport;
+    if (!positive_finite(hi)) {
+        return (ScrollRange) { 0 };
+    }
+
+    f64 total = (f64)total_count;
+    f64 first = floor((scroll_offset - item_height) / item_stride) + 1.0;
+    f64 last = ceil(hi / item_stride);
+    if (!isfinite(first) || !isfinite(last)) {
+        return (ScrollRange) { 0 };
+    }
+
+    first = clamp(first, 0.0, total);
+    last = clamp(last, first, total);
+
+    return (ScrollRange) { .start = (u32)first, .end = (u32)last };
+}
