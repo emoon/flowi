@@ -181,9 +181,114 @@ fn verify_small_asymmetric_and_custom_churn() {
     );
 }
 
+fn verify_text_measure_cache_evicts_stale_entries() {
+    const FONT_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/assets/test_font.ttf");
+    let settings = AppSettings::new(512, 256)
+        .with_title("clay_text_cache_evict")
+        .headless(true)
+        .with_max_elements(1024)
+        .with_max_text_cache_words(256);
+    let mut app = Application::with_settings(settings);
+    let font = flowi::Font::load(FONT_PATH, 16);
+    assert!(
+        flowi::Font::ensure_loaded(),
+        "test font must load synchronously before text cache test"
+    );
+    let line_h = flowi::Font::metrics(font, 0.0).line_height;
+    assert!(
+        line_h > 0.0,
+        "test font must have non-zero line height so Clay caches measured words"
+    );
+    let text_cfg = TextConfig {
+        font: Some(font),
+        color: Color::rgb(240, 240, 240),
+        no_wrap: true,
+        ..Default::default()
+    };
+    let mut state = 0u32;
+    let rows = 4u32;
+    for tick in 0..40u32 {
+        state = tick;
+        app.tick(&mut state, |cur| {
+            col! { "tc_root", width: grow!(), height: grow!() {
+                for row in 0..rows {
+                    let text = format!(
+                        "Display: 752x576 Beam ({cur},{row}) Hover ({row},{cur}) gen {cur}"
+                    );
+                    Text::styled(&text, text_cfg);
+                }
+                col! { "tc_sentinel", width: fixed!(48.0), height: fixed!(16.0), color: [220, 40, 200] {} }
+            }}
+        });
+    }
+    let fb = Readback::capture(&mut app);
+    let sentinel_y = ((rows as f32) * line_h + 8.0).round() as usize;
+    assert_ne!(
+        fb.px(24, 4),
+        SENTINEL_F1,
+        "text rows above sentinel must have measured non-zero height"
+    );
+    assert_eq!(
+        fb.px(24, sentinel_y),
+        SENTINEL_F1,
+        "sentinel below 4 measured multi-word rows must sit at y={sentinel_y}"
+    );
+}
+
+fn verify_text_measure_item_table_evicts_stale_entries() {
+    const FONT_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/assets/test_font.ttf");
+    let settings = AppSettings::new(256, 256)
+        .with_title("clay_text_item_evict")
+        .headless(true)
+        .with_max_elements(16)
+        .with_max_text_cache_words(4096);
+    let mut app = Application::with_settings(settings);
+    let font = flowi::Font::load(FONT_PATH, 16);
+    assert!(
+        flowi::Font::ensure_loaded(),
+        "test font must load synchronously before item cache test"
+    );
+    let line_h = flowi::Font::metrics(font, 0.0).line_height;
+    assert!(line_h > 0.0);
+    let text_cfg = TextConfig {
+        font: Some(font),
+        color: Color::rgb(240, 240, 240),
+        no_wrap: true,
+        ..Default::default()
+    };
+    let mut state = 0u32;
+    let rows = 3u32;
+    for tick in 0..20u32 {
+        state = tick;
+        app.tick(&mut state, |cur| {
+            col! { "ti_root", width: grow!(), height: grow!() {
+                for row in 0..rows {
+                    let text = format!("k{cur}_{row}");
+                    Text::styled(&text, text_cfg);
+                }
+                col! { "ti_sentinel", width: fixed!(48.0), height: fixed!(16.0), color: [220, 40, 200] {} }
+            }}
+        });
+    }
+    let fb = Readback::capture(&mut app);
+    let sentinel_y = ((rows as f32) * line_h + 8.0).round() as usize;
+    assert_ne!(
+        fb.px(24, 4),
+        SENTINEL_F1,
+        "single-word rows must measure non-zero height after item-table eviction"
+    );
+    assert_eq!(
+        fb.px(24, sentinel_y),
+        SENTINEL_F1,
+        "sentinel below 3 measured rows must sit at y={sentinel_y}"
+    );
+}
+
 #[test]
 fn clay_capacities_handle_dense_frames_and_overrides() {
     verify_default_app_capacity();
     verify_embedded_overrides_and_headroom();
     verify_small_asymmetric_and_custom_churn();
+    verify_text_measure_cache_evicts_stale_entries();
+    verify_text_measure_item_table_evicts_stale_entries();
 }

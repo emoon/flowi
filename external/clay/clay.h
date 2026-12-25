@@ -1436,6 +1436,7 @@ struct Clay_Context {
     bool externalScrollHandlingEnabled;
     uint32_t debugSelectedElementId;
     uint32_t generation;
+    bool measureTextCacheSweptThisGeneration;
     uintptr_t arenaResetOffset;
     void *measureTextUserData;
     void *queryScrollOffsetUserData;
@@ -1736,6 +1737,65 @@ Clay__MeasuredWord *Clay__AddMeasuredWord(Clay__MeasuredWord word, Clay__Measure
     }
 }
 
+static void Clay__ReleaseMeasuredWords(Clay_Context *context, int32_t wordIndex) {
+    while (wordIndex != -1) {
+        Clay__MeasuredWord *word = Clay__MeasuredWordArray_Get(&context->measuredWords, wordIndex);
+        int32_t next = word->next;
+        Clay__int32_tArray_Add(&context->measuredWordsFreeList, wordIndex);
+        wordIndex = next;
+    }
+}
+
+static void Clay__EvictStaleMeasureTextCache(Clay_Context *context) {
+    if (context->measureTextCacheSweptThisGeneration) {
+        return;
+    }
+    context->measureTextCacheSweptThisGeneration = true;
+    for (int32_t bucket = 0; bucket < context->measureTextHashMap.capacity; ++bucket) {
+        int32_t prevIndex = 0;
+        int32_t entryIndex = context->measureTextHashMap.internalArray[bucket];
+        while (entryIndex != 0) {
+            Clay__MeasureTextCacheItem *entry = Clay__MeasureTextCacheItemArray_Get(&context->measureTextHashMapInternal, entryIndex);
+            int32_t nextIndex = entry->nextIndex;
+            if (context->generation - entry->generation > 2) {
+                Clay__ReleaseMeasuredWords(context, entry->measuredWordsStartIndex);
+                Clay__MeasureTextCacheItemArray_Set(&context->measureTextHashMapInternal, entryIndex, CLAY__INIT(Clay__MeasureTextCacheItem) { .measuredWordsStartIndex = -1 });
+                Clay__int32_tArray_Add(&context->measureTextHashMapInternalFreeList, entryIndex);
+                if (prevIndex == 0) {
+                    context->measureTextHashMap.internalArray[bucket] = nextIndex;
+                } else {
+                    Clay__MeasureTextCacheItemArray_Get(&context->measureTextHashMapInternal, prevIndex)->nextIndex = nextIndex;
+                }
+            } else {
+                prevIndex = entryIndex;
+            }
+            entryIndex = nextIndex;
+        }
+    }
+}
+
+static bool Clay__EnsureMeasuredWordCapacity(Clay_Context *context) {
+    if (context->measuredWordsFreeList.length > 0 || context->measuredWords.length < context->measuredWords.capacity - 1) {
+        return true;
+    }
+    Clay__EvictStaleMeasureTextCache(context);
+    return context->measuredWordsFreeList.length > 0 || context->measuredWords.length < context->measuredWords.capacity - 1;
+}
+
+static Clay__MeasureTextCacheItem *Clay__MeasureTextCacheOverflow(Clay_Context *context, int32_t itemIndex, int32_t firstWordIndex) {
+    Clay__ReleaseMeasuredWords(context, firstWordIndex);
+    Clay__MeasureTextCacheItemArray_Set(&context->measureTextHashMapInternal, itemIndex, CLAY__INIT(Clay__MeasureTextCacheItem) { .measuredWordsStartIndex = -1 });
+    Clay__int32_tArray_Add(&context->measureTextHashMapInternalFreeList, itemIndex);
+    if (!context->booleanWarnings.maxTextMeasureCacheExceeded) {
+        context->errorHandler.errorHandlerFunction(CLAY__INIT(Clay_ErrorData) {
+            .errorType = CLAY_ERROR_TYPE_TEXT_MEASUREMENT_CAPACITY_EXCEEDED,
+            .errorText = CLAY_STRING("Clay has run out of space in it's internal text measurement cache. Try using Clay_SetMaxMeasureTextCacheWordCount() (default 16384, with 1 unit storing 1 measured word)."),
+            .userData = context->errorHandler.userData });
+        context->booleanWarnings.maxTextMeasureCacheExceeded = true;
+    }
+    return &Clay__MeasureTextCacheItem_DEFAULT;
+}
+
 Clay__MeasureTextCacheItem *Clay__MeasureTextCached(Clay_String *text, Clay_TextElementConfig *config) {
     Clay_Context* context = Clay_GetCurrentContext();
     #ifndef CLAY_WASM
@@ -1763,13 +1823,7 @@ Clay__MeasureTextCacheItem *Clay__MeasureTextCached(Clay_String *text, Clay_Text
         }
         // This element hasn't been seen in a few frames, delete the hash map item
         if (context->generation - hashEntry->generation > 2) {
-            // Add all the measured words that were included in this measurement to the freelist
-            int32_t nextWordIndex = hashEntry->measuredWordsStartIndex;
-            while (nextWordIndex != -1) {
-                Clay__MeasuredWord *measuredWord = Clay__MeasuredWordArray_Get(&context->measuredWords, nextWordIndex);
-                Clay__int32_tArray_Add(&context->measuredWordsFreeList, nextWordIndex);
-                nextWordIndex = measuredWord->next;
-            }
+            Clay__ReleaseMeasuredWords(context, hashEntry->measuredWordsStartIndex);
 
             int32_t nextIndex = hashEntry->nextIndex;
             Clay__MeasureTextCacheItemArray_Set(&context->measureTextHashMapInternal, elementIndex, CLAY__INIT(Clay__MeasureTextCacheItem) { .measuredWordsStartIndex = -1 });
@@ -1790,6 +1844,9 @@ Clay__MeasureTextCacheItem *Clay__MeasureTextCached(Clay_String *text, Clay_Text
     int32_t newItemIndex = 0;
     Clay__MeasureTextCacheItem newCacheItem = { .measuredWordsStartIndex = -1, .id = id, .generation = context->generation };
     Clay__MeasureTextCacheItem *measured = NULL;
+    if (context->measureTextHashMapInternalFreeList.length == 0 && context->measureTextHashMapInternal.length == context->measureTextHashMapInternal.capacity - 1) {
+        Clay__EvictStaleMeasureTextCache(context);
+    }
     if (context->measureTextHashMapInternalFreeList.length > 0) {
         newItemIndex = Clay__int32_tArray_GetValue(&context->measureTextHashMapInternalFreeList, context->measureTextHashMapInternalFreeList.length - 1);
         context->measureTextHashMapInternalFreeList.length--;
@@ -1819,16 +1876,6 @@ Clay__MeasureTextCacheItem *Clay__MeasureTextCached(Clay_String *text, Clay_Text
     Clay__MeasuredWord tempWord = { .next = -1 };
     Clay__MeasuredWord *previousWord = &tempWord;
     while (end < text->length) {
-        if (context->measuredWords.length == context->measuredWords.capacity - 1) {
-            if (!context->booleanWarnings.maxTextMeasureCacheExceeded) {
-                context->errorHandler.errorHandlerFunction(CLAY__INIT(Clay_ErrorData) {
-                    .errorType = CLAY_ERROR_TYPE_TEXT_MEASUREMENT_CAPACITY_EXCEEDED,
-                    .errorText = CLAY_STRING("Clay has run out of space in it's internal text measurement cache. Try using Clay_SetMaxMeasureTextCacheWordCount() (default 16384, with 1 unit storing 1 measured word)."),
-                    .userData = context->errorHandler.userData });
-                context->booleanWarnings.maxTextMeasureCacheExceeded = true;
-            }
-            return &Clay__MeasureTextCacheItem_DEFAULT;
-        }
         char current = text->chars[end];
         if (current == ' ' || current == '\n') {
             int32_t length = end - start;
@@ -1839,13 +1886,22 @@ Clay__MeasureTextCacheItem *Clay__MeasureTextCached(Clay_String *text, Clay_Text
             measured->minWidth = CLAY__MAX(dimensions.width, measured->minWidth);
             measuredHeight = CLAY__MAX(measuredHeight, dimensions.height);
             if (current == ' ') {
+                if (!Clay__EnsureMeasuredWordCapacity(context)) {
+                    return Clay__MeasureTextCacheOverflow(context, newItemIndex, tempWord.next);
+                }
                 dimensions.width += spaceWidth;
                 previousWord = Clay__AddMeasuredWord(CLAY__INIT(Clay__MeasuredWord) { .startOffset = start, .length = length + 1, .width = dimensions.width, .next = -1 }, previousWord);
                 lineWidth += dimensions.width;
             }
             if (current == '\n') {
                 if (length > 0) {
+                    if (!Clay__EnsureMeasuredWordCapacity(context)) {
+                        return Clay__MeasureTextCacheOverflow(context, newItemIndex, tempWord.next);
+                    }
                     previousWord = Clay__AddMeasuredWord(CLAY__INIT(Clay__MeasuredWord) { .startOffset = start, .length = length, .width = dimensions.width, .next = -1 }, previousWord);
+                }
+                if (!Clay__EnsureMeasuredWordCapacity(context)) {
+                    return Clay__MeasureTextCacheOverflow(context, newItemIndex, tempWord.next);
                 }
                 previousWord = Clay__AddMeasuredWord(CLAY__INIT(Clay__MeasuredWord) { .startOffset = end + 1, .length = 0, .width = 0, .next = -1 }, previousWord);
                 lineWidth += dimensions.width;
@@ -1858,6 +1914,9 @@ Clay__MeasureTextCacheItem *Clay__MeasureTextCached(Clay_String *text, Clay_Text
         end++;
     }
     if (end - start > 0) {
+        if (!Clay__EnsureMeasuredWordCapacity(context)) {
+            return Clay__MeasureTextCacheOverflow(context, newItemIndex, tempWord.next);
+        }
         Clay_Dimensions dimensions = Clay__MeasureText(CLAY__INIT(Clay_StringSlice) { .length = end - start, .chars = &text->chars[start], .baseChars = text->chars }, config, context->measureTextUserData);
         Clay__AddMeasuredWord(CLAY__INIT(Clay__MeasuredWord) { .startOffset = start, .length = end - start, .width = dimensions.width, .next = -1 }, previousWord);
         lineWidth += dimensions.width;
@@ -1879,12 +1938,7 @@ Clay__MeasureTextCacheItem *Clay__MeasureTextCached(Clay_String *text, Clay_Text
     // the string re-measures next frame and caches its real size once the font loads. Gated on length > 0 so
     // genuinely-empty strings still cache normally.
     if (text->length > 0 && measuredHeight == 0) {
-        int32_t releaseWordIndex = measured->measuredWordsStartIndex;
-        while (releaseWordIndex != -1) {
-            Clay__MeasuredWord *releaseWord = Clay__MeasuredWordArray_Get(&context->measuredWords, releaseWordIndex);
-            Clay__int32_tArray_Add(&context->measuredWordsFreeList, releaseWordIndex);
-            releaseWordIndex = releaseWord->next;
-        }
+        Clay__ReleaseMeasuredWords(context, measured->measuredWordsStartIndex);
         Clay__MeasureTextCacheItemArray_Set(&context->measureTextHashMapInternal, newItemIndex, CLAY__INIT(Clay__MeasureTextCacheItem) { .measuredWordsStartIndex = -1 });
         Clay__int32_tArray_Add(&context->measureTextHashMapInternalFreeList, newItemIndex);
         return &Clay__MeasureTextCacheItem_DEFAULT;
@@ -4753,6 +4807,7 @@ void Clay_BeginLayout(void) {
     Clay_Context* context = Clay_GetCurrentContext();
     Clay__InitializeEphemeralMemory(context);
     context->generation++;
+    context->measureTextCacheSweptThisGeneration = false;
     context->dynamicElementIndex = 0;
     // Set up the root container that covers the entire window
     Clay_Dimensions rootDimensions = {context->layoutDimensions.width, context->layoutDimensions.height};
@@ -5364,6 +5419,7 @@ void Clay_ResetMeasureTextCache(void) {
     context->measureTextHashMap.length = 0;
     context->measuredWords.length = 0;
     context->measuredWordsFreeList.length = 0;
+    context->measureTextCacheSweptThisGeneration = false;
 
     for (int32_t i = 0; i < context->measureTextHashMap.capacity; ++i) {
         context->measureTextHashMap.internalArray[i] = 0;
