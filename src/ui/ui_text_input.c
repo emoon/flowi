@@ -373,6 +373,7 @@ static void revert_and_unfocus(const TextField* f, FlLayoutId input_id, FlSignal
     signal->focused = false;
     signal->text_changed = false;
     state->was_focused_last_frame = false;
+    state->focused_sync_armed = false;
 }
 
 static void expire_stale_focus(FlTextInputState* state, u64 frame_counter) {
@@ -380,6 +381,7 @@ static void expire_stale_focus(FlTextInputState* state, u64 frame_counter) {
     if (!continuous) {
         state->was_focused_last_frame = false;
         state->snapshot.valid = false;
+        state->focused_sync_armed = false;
     }
     state->last_shown_frame = frame_counter;
     state->has_shown = true;
@@ -387,6 +389,7 @@ static void expire_stale_focus(FlTextInputState* state, u64 frame_counter) {
 
 static void on_focus_gained(const TextField* f, FlString label) {
     f->state->last_synced.valid = false;
+    f->state->focused_sync_armed = false;
     fl_text_input_commit_snapshot(f->state);
     open_virtual_keyboard(f, label);
 }
@@ -412,6 +415,7 @@ static void update_focused(const TextField* f, FlString label, FlLayoutId input_
 
     if (!signal->focused) {
         state->snapshot.valid = false;
+        state->focused_sync_armed = false;
         return;
     }
     if (gained) {

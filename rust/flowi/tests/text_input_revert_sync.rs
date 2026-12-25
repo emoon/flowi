@@ -1,7 +1,7 @@
 //! Headless integration tests for `TextInputConfig::revert_on_cancel`,
 //! `TextInputConfig::keep_snapshot_on_submit`, `TextInput::commit_snapshot`,
 //! `TextInput::set_text_keep_snapshot`, `TextInput::sync_text`, `TextInput::sync_text_focused`,
-//! and `TextInput::mark_synced`.
+//! `TextInput::arm_focused_sync`, `TextInput::sync_text_if_armed`, and `TextInput::mark_synced`.
 
 use flowi::{
     col, grow, Application, EmbeddedSettings, InputEvent, Key, KeyEvent, KeyEventType, KeyModifier,
@@ -13,10 +13,18 @@ mod common;
 
 static APP_LOCK: Mutex<()> = Mutex::new(());
 
+#[derive(Clone, Copy)]
+enum SyncMode {
+    UnfocusedOnly,
+    Focused,
+    IfArmed,
+    Skip,
+}
+
 struct Probe {
     input: TextInput,
     external: Option<String>,
-    sync_focused: bool,
+    sync_mode: SyncMode,
     keep_snapshot_on_submit: bool,
     signal: Option<Signal>,
 }
@@ -26,7 +34,7 @@ impl Probe {
         Self {
             input: TextInput::new(),
             external: external.map(str::to_string),
-            sync_focused: false,
+            sync_mode: SyncMode::UnfocusedOnly,
             keep_snapshot_on_submit: false,
             signal: None,
         }
@@ -39,10 +47,11 @@ impl Probe {
 
 fn frame(p: &mut Probe) {
     if let Some(ext) = &p.external {
-        if p.sync_focused {
-            p.input.sync_text_focused(ext);
-        } else {
-            p.input.sync_text(ext);
+        match p.sync_mode {
+            SyncMode::UnfocusedOnly => p.input.sync_text(ext),
+            SyncMode::Focused => p.input.sync_text_focused(ext),
+            SyncMode::IfArmed => p.input.sync_text_if_armed(ext),
+            SyncMode::Skip => {}
         }
     }
     col! { width: grow!(), height: grow!() {
@@ -192,6 +201,14 @@ fn sync_text_panics_outside_frame_after_application_teardown() {
         focused_result.is_err(),
         "sync_text_focused outside an active frame after Application teardown must panic"
     );
+
+    let armed_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        probe.input.sync_text_if_armed("after_teardown");
+    }));
+    assert!(
+        armed_result.is_err(),
+        "sync_text_if_armed outside an active frame after Application teardown must panic"
+    );
 }
 
 #[test]
@@ -237,7 +254,7 @@ fn sync_text_focused_accepts_external_update_and_preserves_draft_when_unchanged(
     let _guard = APP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut app = Application::new(320, 120, true);
     let mut probe = Probe::new(Some("0x80"));
-    probe.sync_focused = true;
+    probe.sync_mode = SyncMode::Focused;
 
     assert!(app.tick(&mut probe, frame), "initial sync tick");
     assert_eq!(probe.input.text(), "0x80");
@@ -371,7 +388,7 @@ fn single_line_rejects_crlf_and_keep_snapshot_preserves_revert() {
     let mut app =
         Application::embedded(EmbeddedSettings::new(320, 120)).expect("embedded flowi app");
     let mut probe = Probe::new(Some("orig"));
-    probe.sync_focused = true;
+    probe.sync_mode = SyncMode::Focused;
 
     emb_tick(&mut app, &mut probe);
     emb_focus(&mut app, &mut probe);
@@ -411,7 +428,7 @@ fn sync_text_focused_live_edit_step_back_and_escape_revert() {
     let mut app =
         Application::embedded(EmbeddedSettings::new(320, 120)).expect("embedded flowi app");
     let mut probe = Probe::new(Some("$000100"));
-    probe.sync_focused = true;
+    probe.sync_mode = SyncMode::Focused;
 
     emb_tick(&mut app, &mut probe);
     emb_focus(&mut app, &mut probe);
@@ -444,7 +461,7 @@ fn sync_text_focused_unparseable_draft_and_keep_snapshot_step() {
     let mut app =
         Application::embedded(EmbeddedSettings::new(320, 120)).expect("embedded flowi app");
     let mut probe = Probe::new(Some("$C01234"));
-    probe.sync_focused = true;
+    probe.sync_mode = SyncMode::Focused;
 
     // Unparseable draft: $C01234 -> echoed $C0 -> backspace to "$", external unchanged "$C0".
     emb_tick(&mut app, &mut probe);
@@ -508,7 +525,7 @@ fn mark_synced_preserves_non_canonical_draft_and_allows_step_back() {
     let mut app =
         Application::embedded(EmbeddedSettings::new(320, 120)).expect("embedded flowi app");
     let mut probe = Probe::new(Some("$C01234"));
-    probe.sync_focused = true;
+    probe.sync_mode = SyncMode::Focused;
 
     emb_tick(&mut app, &mut probe);
     emb_focus(&mut app, &mut probe);
@@ -565,5 +582,142 @@ fn mark_synced_preserves_non_canonical_draft_and_allows_step_back() {
         probe.input.text(),
         "$000100",
         "sync_text_focused back to original snapshot must update buffer"
+    );
+}
+
+#[test]
+fn arm_focused_sync_gates_live_updates() {
+    let _guard = APP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app =
+        Application::embedded(EmbeddedSettings::new(320, 120)).expect("embedded flowi app");
+    let mut probe = Probe::new(Some("$000100"));
+    probe.sync_mode = SyncMode::IfArmed;
+
+    emb_tick(&mut app, &mut probe);
+    assert_eq!(probe.input.text(), "$000100");
+    probe.external = Some("$000102".to_string());
+    emb_tick(&mut app, &mut probe);
+    assert_eq!(
+        probe.input.text(),
+        "$000102",
+        "unfocused sync_text_if_armed tracks external updates"
+    );
+
+    // Focus gain discards a prior arm (skip sync during focus transition).
+    probe.input.arm_focused_sync();
+    probe.sync_mode = SyncMode::Skip;
+    emb_focus(&mut app, &mut probe);
+    probe.sync_mode = SyncMode::IfArmed;
+    emb_tap_key(&mut app, &mut probe, Key::Backspace);
+    assert_eq!(probe.input.text(), "$00010");
+
+    // Live updates while focused and unarmed leave the draft and Escape snapshot intact.
+    probe.external = Some("$000200".to_string());
+    emb_tick(&mut app, &mut probe);
+    assert_eq!(
+        probe.input.text(),
+        "$00010",
+        "live update without arm must not overwrite focused draft"
+    );
+
+    // Arming applies one external update and rebases the snapshot, then disarms.
+    probe.input.arm_focused_sync();
+    probe.external = Some("$000204".to_string());
+    emb_tick(&mut app, &mut probe);
+    assert_eq!(
+        probe.input.text(),
+        "$000204",
+        "armed sync updates focused draft"
+    );
+
+    emb_tap_key(&mut app, &mut probe, Key::Backspace);
+    assert_eq!(probe.input.text(), "$00020");
+    probe.external = Some("$000300".to_string());
+    emb_tick(&mut app, &mut probe);
+    assert_eq!(
+        probe.input.text(),
+        "$00020",
+        "later unarmed live update leaves draft intact"
+    );
+
+    // Armed sync is consumed even when the external value matches the previous frame.
+    probe.input.arm_focused_sync();
+    emb_tick(&mut app, &mut probe);
+    assert_eq!(
+        probe.input.text(),
+        "$00020",
+        "armed sync with unchanged external value keeps draft"
+    );
+    probe.external = Some("$000400".to_string());
+    emb_tick(&mut app, &mut probe);
+    assert_eq!(
+        probe.input.text(),
+        "$00020",
+        "consumed arm does not apply on later live update"
+    );
+
+    // Live drift ($000204 -> $000400) advances last_synced so an armed step back to $000204 updates.
+    probe.input.arm_focused_sync();
+    probe.external = Some("$000204".to_string());
+    emb_tick(&mut app, &mut probe);
+    assert_eq!(
+        probe.input.text(),
+        "$000204",
+        "armed step back to initial snapshot after live drift updates draft"
+    );
+}
+
+#[test]
+fn arm_focused_sync_clears_on_escape_and_sync_text() {
+    let _guard = APP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app =
+        Application::embedded(EmbeddedSettings::new(320, 120)).expect("embedded flowi app");
+    let mut probe = Probe::new(Some("$000204"));
+    probe.sync_mode = SyncMode::IfArmed;
+
+    emb_tick(&mut app, &mut probe);
+    emb_focus(&mut app, &mut probe);
+    emb_tap_key(&mut app, &mut probe, Key::Backspace);
+    assert_eq!(probe.input.text(), "$00020");
+    probe.external = Some("$000300".to_string());
+    emb_tick(&mut app, &mut probe);
+    assert_eq!(probe.input.text(), "$00020");
+
+    // Escape restores the snapshot ($000204), not the unarmed live update ($000300).
+    emb_press_and_release(&mut app, &mut probe, Key::Escape);
+    assert!(probe.sig().cancelled);
+    assert_eq!(probe.input.text(), "$000204");
+
+    // Escape revert itself clears a pending arm (skipping sync on the Escape frame).
+    emb_focus(&mut app, &mut probe);
+    emb_tap_key(&mut app, &mut probe, Key::Backspace);
+    probe.input.arm_focused_sync();
+    probe.sync_mode = SyncMode::Skip;
+    emb_press_and_release(&mut app, &mut probe, Key::Escape);
+    probe.sync_mode = SyncMode::IfArmed;
+    assert!(probe.sig().cancelled);
+
+    // Refocus after Escape must not see the pre-Escape arm.
+    emb_focus(&mut app, &mut probe);
+    emb_tap_key(&mut app, &mut probe, Key::Backspace);
+    probe.external = Some("$000500".to_string());
+    emb_tick(&mut app, &mut probe);
+    assert_eq!(
+        probe.input.text(),
+        "$00030",
+        "Escape revert clears pending focused sync arm"
+    );
+
+    // sync_text consumes a pending arm.
+    probe.input.arm_focused_sync();
+    probe.sync_mode = SyncMode::UnfocusedOnly;
+    emb_tick(&mut app, &mut probe);
+    probe.sync_mode = SyncMode::IfArmed;
+    probe.external = Some("$000600".to_string());
+    emb_tick(&mut app, &mut probe);
+    assert_eq!(
+        probe.input.text(),
+        "$00030",
+        "sync_text consumes pending focused sync arm"
     );
 }

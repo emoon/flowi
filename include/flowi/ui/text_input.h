@@ -54,6 +54,21 @@ FL_API void fl_text_input_sync_text(FlTextInputState* state, FlString text);
 // `FlTextInputConfig.keep_snapshot_on_submit` if you validate and reject Enter submits so Enter does not advance
 // the snapshot ahead of the external value. Call this inside a frame callback.
 FL_API void fl_text_input_sync_text_focused(FlTextInputState* state, FlString text);
+// Arms a single focused external sync for the next sync call.
+//
+// Call this after an accepted focused edit action, such as a keyboard step, so the next
+// `fl_text_input_sync_text_if_armed` uses `fl_text_input_sync_text_focused` behavior while the field has focus.
+// The flag clears when consumed by any sync call (including rejected input), on focus change, or on
+// Escape revert.
+FL_API void fl_text_input_arm_focused_sync(FlTextInputState* state);
+// Replaces the text with a copy of `text` when unfocused, or when focused if `fl_text_input_arm_focused_sync`
+// was called and `text` differs from the last synced value.
+//
+// While focused and not armed, the text and revert snapshot are left intact while the last synced value
+// advances to `text`, so a later armed step back to an earlier value is still applied. Any call consumes
+// the armed flag (including rejected input). When armed while focused, this behaves like
+// `fl_text_input_sync_text_focused`. Call this inside a frame callback.
+FL_API void fl_text_input_sync_text_if_armed(FlTextInputState* state, FlString text);
 // Records `text` as the last synced external value without changing the text, cursor, selection, undo history,
 // or revert snapshot.
 //

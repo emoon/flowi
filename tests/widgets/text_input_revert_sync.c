@@ -3,18 +3,46 @@
 #include "widgets/common.h"
 #include <ui/ui_text_edit.h>
 
+typedef enum LiveSyncMode {
+    LiveSyncMode_Focused,
+    LiveSyncMode_UnfocusedOnly,
+    LiveSyncMode_IfArmed,
+    LiveSyncMode_Skip,
+} LiveSyncMode;
+
 typedef struct LiveSyncState {
     FlTextInputState* input;
     FlString external;
     FlSignal signal;
+    LiveSyncMode mode;
+    bool show_blur_target;
 } LiveSyncState;
+
+static void empty_frame(void* user_data) {
+    (void)user_data;
+}
 
 static void live_sync_frame(void* user_data) {
     LiveSyncState* st = (LiveSyncState*)user_data;
     g_ui_ctx->physical_keyboard_available = true;
-    fl_text_input_sync_text_focused(st->input, st->external);
+    switch (st->mode) {
+        case LiveSyncMode_Focused:
+            fl_text_input_sync_text_focused(st->input, st->external);
+            break;
+        case LiveSyncMode_UnfocusedOnly:
+            fl_text_input_sync_text(st->input, st->external);
+            break;
+        case LiveSyncMode_IfArmed:
+            fl_text_input_sync_text_if_armed(st->input, st->external);
+            break;
+        case LiveSyncMode_Skip:
+            break;
+    }
     ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {
         st->signal = fl_text_input_show(FL_S("live_sync_input"), st->input, .revert_on_cancel = true);
+        if (st->show_blur_target) {
+            fl_button(FL_S("blur_target"));
+        }
     }
 }
 
@@ -261,6 +289,151 @@ UTEST(input, text_input_mark_synced_non_canonical_draft_and_step_back) {
     fl_app_tick(app, &st, live_sync_frame);
     EXPECT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("$000100")),
                     "sync_text_focused back to original snapshot updates buffer");
+
+    fl_text_input_destroy(st.input);
+    fl_app_destroy(app);
+}
+
+UTEST(input, text_input_arm_focused_sync_gates_live_updates) {
+    LiveSyncState st = { .external = FL_S("$000100"), .mode = LiveSyncMode_IfArmed };
+    FlApp* app = nullptr;
+    live_sync_start(utest_result, &st, &app);
+    RETURN_IF_TEST_FAILED();
+
+    fl_text_input_arm_focused_sync(nullptr);
+    fl_text_input_sync_text_if_armed(nullptr, FL_S("ignored"));
+
+    // Unfocused sync_text_if_armed updates without arming.
+    fl_app_tick(app, &st, live_sync_frame);
+    EXPECT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("$000100")),
+                    "unfocused sync_text_if_armed populates initial value");
+    st.external = FL_S("$000102");
+    fl_app_tick(app, &st, live_sync_frame);
+    EXPECT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("$000102")),
+                    "unfocused sync_text_if_armed tracks external updates");
+
+    // Arming before gaining focus is cleared on focus gain (skip sync during focus transition).
+    fl_text_input_arm_focused_sync(st.input);
+    st.mode = LiveSyncMode_Skip;
+    live_sync_focus(app, &st);
+    st.mode = LiveSyncMode_IfArmed;
+    EXPECT_FALSE_MSG(st.input->focused_sync_armed, "focus gain clears focused_sync_armed");
+    live_sync_tap_key(app, &st, FlKey_Backspace);
+    ASSERT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("$00010")), "draft edited");
+
+    st.external = FL_S("$000200");
+    fl_app_tick(app, &st, live_sync_frame);
+    EXPECT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("$00010")),
+                    "live update without arm does not overwrite focused draft");
+
+    // Arming applies one external update and rebases snapshot, then disarms.
+    fl_text_input_arm_focused_sync(st.input);
+    st.external = FL_S("$000204");
+    fl_app_tick(app, &st, live_sync_frame);
+    EXPECT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("$000204")),
+                    "armed sync updates focused draft");
+
+    live_sync_tap_key(app, &st, FlKey_Backspace);
+    ASSERT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("$00020")), "post-step edit");
+    st.external = FL_S("$000300");
+    fl_app_tick(app, &st, live_sync_frame);
+    EXPECT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("$00020")),
+                    "subsequent unarmed live update leaves draft intact");
+
+    // Armed sync is consumed even when the external value equals the previous frame's value.
+    fl_text_input_arm_focused_sync(st.input);
+    st.external = FL_S("$000300");
+    fl_app_tick(app, &st, live_sync_frame);
+    EXPECT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("$00020")),
+                    "armed sync with unchanged external value keeps draft");
+    st.external = FL_S("$000400");
+    fl_app_tick(app, &st, live_sync_frame);
+    EXPECT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("$00020")),
+                    "consumed arm does not apply on later live update");
+
+    // Live drift ($000204 -> $000400) advances last_synced so an armed step back to $000204 still updates.
+    fl_text_input_arm_focused_sync(st.input);
+    st.external = FL_S("$000204");
+    fl_app_tick(app, &st, live_sync_frame);
+    EXPECT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("$000204")),
+                    "armed step back to initial snapshot after live drift updates draft");
+
+    fl_text_input_destroy(st.input);
+    fl_app_destroy(app);
+}
+
+UTEST(input, text_input_arm_focused_sync_clears_on_reject_escape_and_blur) {
+    LiveSyncState st = { .external = FL_S("$000204"), .mode = LiveSyncMode_IfArmed };
+    FlApp* app = nullptr;
+    live_sync_start(utest_result, &st, &app);
+    RETURN_IF_TEST_FAILED();
+
+    fl_app_tick(app, &st, live_sync_frame);
+    live_sync_focus(app, &st);
+    live_sync_tap_key(app, &st, FlKey_Backspace);
+    ASSERT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("$00020")), "draft before rejected sync");
+
+    // Rejected sync input still consumes the arm so the next live value cannot overwrite the draft.
+    fl_text_input_arm_focused_sync(st.input);
+    st.external = (FlString) { .data = nullptr, .length = 1, .is_static = 0 };
+    fl_app_tick(app, &st, live_sync_frame);
+    st.external = FL_S("$000500");
+    fl_app_tick(app, &st, live_sync_frame);
+    EXPECT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("$00020")),
+                    "rejected sync consumes arm before later live update");
+
+    // Escape restores the snapshot ($000204), not the unarmed live update ($000500).
+    live_sync_escape(app, &st);
+    EXPECT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("$000204")),
+                    "Escape restores rebased snapshot after unarmed live updates");
+
+    // Escape revert itself clears a pending focused_sync_armed (even without a prior sync call).
+    live_sync_focus(app, &st);
+    fl_text_input_arm_focused_sync(st.input);
+    st.mode = LiveSyncMode_Skip;
+    live_sync_escape(app, &st);
+    st.mode = LiveSyncMode_IfArmed;
+    EXPECT_TRUE_MSG(st.signal.cancelled, "Escape reports cancelled");
+    EXPECT_FALSE_MSG(st.input->focused_sync_armed, "Escape revert clears focused_sync_armed");
+
+    // Calling sync_text consumes a pending arm.
+    live_sync_focus(app, &st);
+    live_sync_tap_key(app, &st, FlKey_Backspace);
+    fl_text_input_arm_focused_sync(st.input);
+    st.mode = LiveSyncMode_UnfocusedOnly;
+    fl_app_tick(app, &st, live_sync_frame);
+    st.mode = LiveSyncMode_IfArmed;
+    EXPECT_FALSE_MSG(st.input->focused_sync_armed, "sync_text consumes focused_sync_armed");
+
+    // Blurring while still shown clears a pending arm via update_focused.
+    st.show_blur_target = true;
+    fl_app_tick(app, &st, live_sync_frame);
+    fl_text_input_arm_focused_sync(st.input);
+    st.mode = LiveSyncMode_Skip;
+    fl_app_inject_key(app, FlKey_Tab, true);
+    bool saw_blur = false;
+    for_count(f, 4) {
+        fl_app_tick(app, &st, live_sync_frame);
+        fl_app_inject_key(app, FlKey_Tab, false);
+        if (!st.signal.focused) {
+            saw_blur = true;
+            break;
+        }
+    }
+    st.mode = LiveSyncMode_IfArmed;
+    st.show_blur_target = false;
+    EXPECT_TRUE_MSG(saw_blur, "Tab blurred the text input");
+    EXPECT_FALSE_MSG(st.input->focused_sync_armed, "in-frame blur clears focused_sync_armed");
+
+    // Losing focus (frame gap) clears a pending arm.
+    live_sync_focus(app, &st);
+    fl_text_input_arm_focused_sync(st.input);
+    fl_app_tick(app, &st, empty_frame);
+    fl_app_tick(app, &st, empty_frame);
+    st.mode = LiveSyncMode_Skip;
+    fl_app_tick(app, &st, live_sync_frame);
+    st.mode = LiveSyncMode_IfArmed;
+    EXPECT_FALSE_MSG(st.input->focused_sync_armed, "frame gap clears focused_sync_armed");
 
     fl_text_input_destroy(st.input);
     fl_app_destroy(app);

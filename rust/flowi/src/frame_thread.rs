@@ -671,6 +671,28 @@ impl TextInput {
         unsafe { sys::fl_text_input_sync_text_focused(self.handle, sys::RawStr::borrow(text)) }
     }
 
+    /// Replaces the text with a copy of `text` when unfocused, or when focused if
+    /// [`TextInput::arm_focused_sync`] was called and `text` differs from the last synced value.
+    ///
+    /// While focused and not armed, the text and revert snapshot are left intact while the last
+    /// synced value advances to `text`, so a later armed step back to an earlier value is still
+    /// applied. Any call consumes the armed flag (including rejected input). When armed while
+    /// focused, this behaves like [`TextInput::sync_text_focused`]. Call this inside a frame
+    /// callback.
+    ///
+    /// # Panics
+    /// Panics when called outside an active UI frame or off the thread that owns the live
+    /// [`Application`](crate::Application).
+    #[inline]
+    pub fn sync_text_if_armed(&mut self, text: impl AsRef<str>) {
+        let text = text.as_ref();
+        let _frame = open_frame_guard("TextInput::sync_text_if_armed");
+        // SAFETY: self.handle is the live handle fl_text_input_create returned; RawStr::borrow is valid for
+        // the call (C copies the bytes before returning); and _frame guarantees an active UI frame with a
+        // live `g_ui_ctx` on the calling thread.
+        unsafe { sys::fl_text_input_sync_text_if_armed(self.handle, sys::RawStr::borrow(text)) }
+    }
+
     /// Emit the text-input widget for this handle labelled label and return its interaction Signal.
     /// The Signal's text_changed, submitted (Enter) and cancelled (Escape) are true only on the frame they
     /// happen. Call inside a frame callback.

@@ -46,6 +46,17 @@ impl TextInput {
         unsafe { crate::sys::fl_text_input_set_text_keep_snapshot(self.handle, crate::sys::RawStr::borrow(text)) }
     }
 
+    /// Arms a single focused external sync for the next sync call.
+    ///
+    /// Call this after an accepted focused edit action, such as a keyboard step, so the next
+    /// `TextInput::sync_text_if_armed` uses `TextInput::sync_text_focused` behavior while the field has focus.
+    /// The flag clears when consumed by any sync call (including rejected input), on focus change, or on
+    /// Escape revert.
+    #[inline]
+    pub fn arm_focused_sync(&mut self) {
+        unsafe { crate::sys::fl_text_input_arm_focused_sync(self.handle) }
+    }
+
     /// Records `text` as the last synced external value without changing the text, cursor, selection, undo history,
     /// or revert snapshot.
     ///

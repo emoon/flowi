@@ -47,6 +47,7 @@ struct FlTextInputState {
     u64 focus_gained_frame;
     bool focus_requested;
     bool select_all_requested;
+    bool focused_sync_armed;
     FlArena* arena;
 };
 

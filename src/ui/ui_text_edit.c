@@ -289,25 +289,51 @@ void fl_text_input_clear(FlTextInputState* state) {
     sync_baselines_to_buffer(state);
 }
 
-void fl_text_input_sync_text(FlTextInputState* state, FlString text) {
-    if (!can_sync_text(state, text) || is_state_focused(state)) {
+static void sync_focused_buffer(FlTextInputState* state, FlString text) {
+    const FlString baseline
+        = state->last_synced.valid ? saved_text_view(&state->last_synced) : saved_text_view(&state->snapshot);
+    if (fl_string_equals(baseline, text)) {
         return;
     }
     sync_buffer_to_text(state, text);
 }
 
-void fl_text_input_sync_text_focused(FlTextInputState* state, FlString text) {
-    if (!can_sync_text(state, text)) {
+static void sync_text_with_policy(FlTextInputState* state, FlString text, bool allow_focused, bool record_unarmed) {
+    if (!text_input_has_buffer(state)) {
+        return;
+    }
+    state->focused_sync_armed = false;
+    if (!text_fits_editor(text)) {
         return;
     }
     if (is_state_focused(state)) {
-        const FlString baseline
-            = state->last_synced.valid ? saved_text_view(&state->last_synced) : saved_text_view(&state->snapshot);
-        if (fl_string_equals(baseline, text)) {
-            return;
+        if (allow_focused) {
+            sync_focused_buffer(state, text);
+        } else if (record_unarmed) {
+            saved_text_store(state->arena, &state->last_synced, text);
         }
+        return;
     }
     sync_buffer_to_text(state, text);
+}
+
+void fl_text_input_sync_text(FlTextInputState* state, FlString text) {
+    sync_text_with_policy(state, text, false, false);
+}
+
+void fl_text_input_sync_text_focused(FlTextInputState* state, FlString text) {
+    sync_text_with_policy(state, text, true, false);
+}
+
+void fl_text_input_arm_focused_sync(FlTextInputState* state) {
+    if (!text_input_has_buffer(state)) {
+        return;
+    }
+    state->focused_sync_armed = true;
+}
+
+void fl_text_input_sync_text_if_armed(FlTextInputState* state, FlString text) {
+    sync_text_with_policy(state, text, state && state->focused_sync_armed, true);
 }
 
 void fl_text_input_mark_synced(FlTextInputState* state, FlString text) {
