@@ -55,7 +55,7 @@ FlTextInputState* ui_text_input_create(uint32_t capacity);
 // Free a handle from ui_text_input_create along with its arena. No-op on nullptr.
 void ui_text_input_destroy(FlTextInputState* state);
 
-void ui_text_input_set_text(FlTextInputState* state, FlString text);
+bool ui_text_input_set_text(FlTextInputState* state, FlString text);
 
 FlString ui_text_input_get_text(const FlTextInputState* state);
 

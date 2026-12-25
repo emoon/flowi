@@ -19,18 +19,35 @@ extern "C" {
     /// Does nothing if `state` is null.
     pub fn fl_text_input_destroy(state: *mut crate::sys::TextInputState);
     /// Replaces the text with a copy of `text` and moves the cursor to the end.
+    ///
+    /// If the field has focus, this also updates the revert snapshot used by `TextInputConfig.revert_on_cancel`.
     pub fn fl_text_input_set_text(state: *mut crate::sys::TextInputState, text: crate::sys::RawStr);
     /// Replaces the text with a copy of `text` if the field does not have focus.
     ///
     /// Call this inside a frame callback with the external value so updates show while unfocused without overwriting
     /// in-progress edits while focused.
     pub fn fl_text_input_sync_text(state: *mut crate::sys::TextInputState, text: crate::sys::RawStr);
+    /// Replaces the text with a copy of `text` when unfocused, or when focused and `text` differs from the revert
+    /// snapshot.
+    ///
+    /// While focused, an accepted external update replaces the buffer and rebases the revert snapshot (or only
+    /// rebases the snapshot if the buffer already matches `text`), while an unchanged external value leaves the
+    /// user's draft intact. Set `TextInputConfig.keep_snapshot_on_submit` if you validate and reject Enter submits
+    /// so Enter does not advance the snapshot ahead of the external value. Call this inside a frame callback.
+    pub fn fl_text_input_sync_text_focused(state: *mut crate::sys::TextInputState, text: crate::sys::RawStr);
+    /// Updates the revert snapshot to the current text.
+    ///
+    /// Call this after accepting a submit when `TextInputConfig.keep_snapshot_on_submit` is true so a later Escape
+    /// restores the accepted text instead of an earlier snapshot.
+    pub fn fl_text_input_commit_snapshot(state: *mut crate::sys::TextInputState);
     /// Returns the current text.
     ///
     /// The string points into the field's buffer. It stays valid until the text next changes, from code or from the
     /// user typing, or until you free the field.
     pub fn fl_text_input_get_text(state: *mut crate::sys::TextInputState) -> crate::sys::RawStr;
     /// Removes all text and moves the cursor to the start.
+    ///
+    /// If the field has focus, this also updates the revert snapshot used by `TextInputConfig.revert_on_cancel`.
     pub fn fl_text_input_clear(state: *mut crate::sys::TextInputState);
     /// Gives the text field keyboard focus the next time it is shown.
     ///

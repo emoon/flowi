@@ -30,18 +30,35 @@ FL_API FlTextInputState* fl_text_input_create(uint32_t capacity);
 // Does nothing if `state` is null.
 FL_API void fl_text_input_destroy(FlTextInputState* state);
 // Replaces the text with a copy of `text` and moves the cursor to the end.
+//
+// If the field has focus, this also updates the revert snapshot used by `FlTextInputConfig.revert_on_cancel`.
 FL_API void fl_text_input_set_text(FlTextInputState* state, FlString text);
 // Replaces the text with a copy of `text` if the field does not have focus.
 //
 // Call this inside a frame callback with the external value so updates show while unfocused without overwriting
 // in-progress edits while focused.
 FL_API void fl_text_input_sync_text(FlTextInputState* state, FlString text);
+// Replaces the text with a copy of `text` when unfocused, or when focused and `text` differs from the revert
+// snapshot.
+//
+// While focused, an accepted external update replaces the buffer and rebases the revert snapshot (or only
+// rebases the snapshot if the buffer already matches `text`), while an unchanged external value leaves the
+// user's draft intact. Set `FlTextInputConfig.keep_snapshot_on_submit` if you validate and reject Enter submits
+// so Enter does not advance the snapshot ahead of the external value. Call this inside a frame callback.
+FL_API void fl_text_input_sync_text_focused(FlTextInputState* state, FlString text);
+// Updates the revert snapshot to the current text.
+//
+// Call this after accepting a submit when `FlTextInputConfig.keep_snapshot_on_submit` is true so a later Escape
+// restores the accepted text instead of an earlier snapshot.
+FL_API void fl_text_input_commit_snapshot(FlTextInputState* state);
 // Returns the current text.
 //
 // The string points into the field's buffer. It stays valid until the text next changes, from code or from the
 // user typing, or until you free the field.
 FL_API FlString fl_text_input_get_text(FlTextInputState* state);
 // Removes all text and moves the cursor to the start.
+//
+// If the field has focus, this also updates the revert snapshot used by `FlTextInputConfig.revert_on_cancel`.
 FL_API void fl_text_input_clear(FlTextInputState* state);
 // Gives the text field keyboard focus the next time it is shown.
 //

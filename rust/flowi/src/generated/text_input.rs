@@ -26,10 +26,21 @@ impl Drop for TextInput {
 
 impl TextInput {
     /// Replaces the text with a copy of `text` and moves the cursor to the end.
+    ///
+    /// If the field has focus, this also updates the revert snapshot used by `TextInputConfig.revert_on_cancel`.
     #[inline]
     pub fn set_text(&mut self, text: impl AsRef<str>) {
         let text = text.as_ref();
         unsafe { crate::sys::fl_text_input_set_text(self.handle, crate::sys::RawStr::borrow(text)) }
+    }
+
+    /// Updates the revert snapshot to the current text.
+    ///
+    /// Call this after accepting a submit when `TextInputConfig.keep_snapshot_on_submit` is true so a later Escape
+    /// restores the accepted text instead of an earlier snapshot.
+    #[inline]
+    pub fn commit_snapshot(&mut self) {
+        unsafe { crate::sys::fl_text_input_commit_snapshot(self.handle) }
     }
 
     /// Returns the current text.
@@ -42,6 +53,8 @@ impl TextInput {
     }
 
     /// Removes all text and moves the cursor to the start.
+    ///
+    /// If the field has focus, this also updates the revert snapshot used by `TextInputConfig.revert_on_cancel`.
     #[inline]
     pub fn clear(&mut self) {
         unsafe { crate::sys::fl_text_input_clear(self.handle) }

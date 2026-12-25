@@ -1,6 +1,7 @@
 #include "ui_text_input.h"
 #include <core/arena.h>
 #include <core/core.h>
+#include <flowi/ui/text_input.h>
 #include <platform/clipboard.h>
 #include <core/sprintf.h>
 #include "external/clay/clay.h"
@@ -9,7 +10,6 @@
 #include <ui/ui_types.h>
 #include "ui.h"
 #include "ui_private.h"
-#include "ui_text_buffer.h"
 #include "ui_text_edit.h"
 #include "ui_tokens.h"
 #include "ui_variant_helpers.h"
@@ -349,27 +349,15 @@ static void open_virtual_keyboard(const TextField* f, FlString label) {
     ctx->vk_target_text_input = f->state;
 }
 
-// Snapshot the buffer on focus gain so Escape can restore it when revert_on_cancel is enabled.
-static void snapshot_text(FlTextInputState* state) {
-    if (state->buffer_length > 0) {
-        const u32 needed = state->buffer_length + 1;
-        text_buffer_grow(state->arena, &state->snapshot_buffer, &state->snapshot_capacity, 0, needed);
-        memory_copy(state->snapshot_buffer, state->snapshot_capacity, state->buffer, state->buffer_length);
-        state->snapshot_buffer[state->buffer_length] = '\0';
-    }
-    state->snapshot_length = state->buffer_length;
-    state->has_snapshot = true;
-}
-
-// Restore the pre-focus snapshot and release keyboard focus on Escape while preserving signal->cancelled.
+// Restore the latest snapshot and release keyboard focus on Escape while preserving signal->cancelled.
 static void revert_and_unfocus(const TextField* f, FlLayoutId input_id, FlSignal* signal) {
     FlTextInputState* state = f->state;
     if (state->has_snapshot) {
         const FlString snapshot = { .data = state->snapshot_buffer, .length = state->snapshot_length, .is_static = 0 };
+        state->has_snapshot = false;
         ui_text_input_set_text(state, snapshot);
         state->scroll_offset_x = 0.0f;
         state->target_scroll_x = 0.0f;
-        state->has_snapshot = false;
     }
 
     const u32 clay_id = ui_layout_id_to_clay_id(input_id);
@@ -397,22 +385,17 @@ static void expire_stale_focus(FlTextInputState* state, u64 frame_counter) {
 }
 
 static void on_focus_gained(const TextField* f, FlString label) {
-    if (f->cfg->revert_on_cancel) {
-        snapshot_text(f->state);
-    }
+    fl_text_input_commit_snapshot(f->state);
     open_virtual_keyboard(f, label);
 }
 
 static bool handle_revert_or_submit(const TextField* f, FlLayoutId input_id, FlSignal* signal) {
-    if (!f->cfg->revert_on_cancel) {
-        return false;
-    }
-    if (signal->cancelled) {
+    if (f->cfg->revert_on_cancel && signal->cancelled) {
         revert_and_unfocus(f, input_id, signal);
         return true;
     }
-    if (signal->submitted) {
-        snapshot_text(f->state);
+    if (signal->submitted && !f->cfg->keep_snapshot_on_submit) {
+        fl_text_input_commit_snapshot(f->state);
     }
     return false;
 }

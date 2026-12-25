@@ -443,6 +443,7 @@ EXPORTS
     fl_tab_bar_impl
     fl_text_emit
     fl_text_input_clear
+    fl_text_input_commit_snapshot
     fl_text_input_create
     fl_text_input_destroy
     fl_text_input_get_text
@@ -451,6 +452,7 @@ EXPORTS
     fl_text_input_show
     fl_text_input_show_impl
     fl_text_input_sync_text
+    fl_text_input_sync_text_focused
     fl_text_measure
     fl_text_offset_to_x
     fl_text_styled

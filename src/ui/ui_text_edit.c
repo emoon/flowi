@@ -186,9 +186,23 @@ static bool text_fits_editor(FlString text) {
     return text.length == 0 || text.data != nullptr;
 }
 
-void ui_text_input_set_text(FlTextInputState* state, FlString text) {
-    if (!text_input_has_buffer(state) || !text_fits_editor(text)) {
+void fl_text_input_commit_snapshot(FlTextInputState* state) {
+    if (!text_input_has_buffer(state)) {
         return;
+    }
+    if (state->buffer_length > 0) {
+        const u32 needed = state->buffer_length + 1;
+        text_buffer_grow(state->arena, &state->snapshot_buffer, &state->snapshot_capacity, 0, needed);
+        memory_copy(state->snapshot_buffer, state->snapshot_capacity, state->buffer, state->buffer_length);
+        state->snapshot_buffer[state->buffer_length] = '\0';
+    }
+    state->snapshot_length = state->buffer_length;
+    state->has_snapshot = true;
+}
+
+bool ui_text_input_set_text(FlTextInputState* state, FlString text) {
+    if (!text_input_has_buffer(state) || !text_fits_editor(text)) {
+        return false;
     }
 
     if (text.length >= state->buffer_capacity) {
@@ -199,12 +213,14 @@ void ui_text_input_set_text(FlTextInputState* state, FlString text) {
     }
 
     if (text.length > 0) {
-        memory_copy(state->buffer, state->buffer_capacity, text.data, text.length);
+        // text may overlap state->buffer.
+        memmove(state->buffer, text.data, text.length);
     }
     state->buffer_length = (u32)text.length;
     state->buffer[state->buffer_length] = '\0';
 
     reset_editor_state(state, (int)text.length);
+    return true;
 }
 
 static bool is_state_focused(const FlTextInputState* state) {
@@ -214,16 +230,49 @@ static bool is_state_focused(const FlTextInputState* state) {
     return state->has_shown && (g_ui_ctx->frame_counter <= state->last_shown_frame + 1);
 }
 
+static bool can_sync_text(const FlTextInputState* state, FlString text) {
+    return text_input_has_buffer(state) && text_fits_editor(text);
+}
+
+static FlString current_snapshot(const FlTextInputState* state) {
+    return (FlString) { .data = state->snapshot_buffer, .length = state->snapshot_length, .is_static = 0 };
+}
+
+static void apply_synced_text(FlTextInputState* state, FlString text) {
+    if (!ui_text_input_set_text(state, text)) {
+        return;
+    }
+    state->scroll_offset_x = 0.0f;
+    state->target_scroll_x = 0.0f;
+    if (state->has_snapshot) {
+        fl_text_input_commit_snapshot(state);
+    }
+}
+
 void fl_text_input_sync_text(FlTextInputState* state, FlString text) {
-    if (!text_input_has_buffer(state) || is_state_focused(state)) {
+    if (!can_sync_text(state, text) || is_state_focused(state)) {
         return;
     }
     if (fl_string_equals(ui_text_input_get_text(state), text)) {
         return;
     }
-    ui_text_input_set_text(state, text);
-    state->scroll_offset_x = 0.0f;
-    state->target_scroll_x = 0.0f;
+    apply_synced_text(state, text);
+}
+
+void fl_text_input_sync_text_focused(FlTextInputState* state, FlString text) {
+    if (!can_sync_text(state, text)) {
+        return;
+    }
+    const bool focused = is_state_focused(state);
+    const FlString baseline = focused ? current_snapshot(state) : ui_text_input_get_text(state);
+    if (fl_string_equals(baseline, text)) {
+        return;
+    }
+    if (focused && fl_string_equals(ui_text_input_get_text(state), text)) {
+        fl_text_input_commit_snapshot(state);
+        return;
+    }
+    apply_synced_text(state, text);
 }
 
 FlString ui_text_input_get_text(const FlTextInputState* state) {

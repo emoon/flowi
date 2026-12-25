@@ -510,10 +510,17 @@ pub struct TextInputConfig {
     ///
     /// While a borderless input has focus, Up and Down do not move focus to another widget.
     pub borderless: bool,
-    /// Whether pressing Escape restores the text as of focus gain (or the last Enter) and clears focus.
+    /// Whether pressing Escape restores the latest revert snapshot and clears focus.
     ///
-    /// `Signal.cancelled` is still true on the frame Escape is pressed.
+    /// The snapshot is taken on focus gain and updated on Enter (unless `keep_snapshot_on_submit` is true), on
+    /// `fl_text_input_commit_snapshot`, and on focused `fl_text_input_set_text`, `fl_text_input_clear` and
+    /// `fl_text_input_sync_text_focused`. `Signal.cancelled` is still true on the frame Escape is pressed.
     pub revert_on_cancel: bool,
+    /// Whether pressing Enter leaves the revert snapshot unchanged instead of updating it.
+    ///
+    /// Use this with `revert_on_cancel` when you validate submitted text and reject invalid values. Call
+    /// `fl_text_input_commit_snapshot` when you accept a submit so a later Escape restores the accepted text.
+    pub keep_snapshot_on_submit: bool,
     /// The settings shared by every widget.
     pub widget: crate::sys::WidgetConfig,
 }
@@ -533,6 +540,7 @@ const _: () = {
     assert!(core::mem::offset_of!(TextInputConfig, show_character_count) == 68, "TextInputConfig.show_character_count offset drift");
     assert!(core::mem::offset_of!(TextInputConfig, borderless) == 69, "TextInputConfig.borderless offset drift");
     assert!(core::mem::offset_of!(TextInputConfig, revert_on_cancel) == 70, "TextInputConfig.revert_on_cancel offset drift");
+    assert!(core::mem::offset_of!(TextInputConfig, keep_snapshot_on_submit) == 71, "TextInputConfig.keep_snapshot_on_submit offset drift");
     assert!(core::mem::offset_of!(TextInputConfig, widget) == 72, "TextInputConfig.widget offset drift");
 };
 

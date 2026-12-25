@@ -643,6 +643,29 @@ impl TextInput {
         unsafe { sys::fl_text_input_sync_text(self.handle, sys::RawStr::borrow(text)) }
     }
 
+    /// Replaces the text with a copy of `text` when unfocused, or when focused and `text` differs
+    /// from the revert snapshot.
+    ///
+    /// While focused, an accepted external update replaces the buffer and rebases the revert
+    /// snapshot (or only rebases the snapshot if the buffer already matches `text`), while an
+    /// unchanged external value leaves the user's draft intact. Set
+    /// [`TextInputConfig::keep_snapshot_on_submit`](crate::TextInputConfig#structfield.keep_snapshot_on_submit)
+    /// if you validate and reject Enter submits so Enter does not advance the snapshot ahead of the
+    /// external value. Call this inside a frame callback.
+    ///
+    /// # Panics
+    /// Panics when called outside an active UI frame or off the thread that owns the live
+    /// [`Application`](crate::Application).
+    #[inline]
+    pub fn sync_text_focused(&mut self, text: impl AsRef<str>) {
+        let text = text.as_ref();
+        let _frame = open_frame_guard("TextInput::sync_text_focused");
+        // SAFETY: self.handle is the live handle fl_text_input_create returned; RawStr::borrow is valid for
+        // the call (C copies the bytes before returning); and _frame guarantees an active UI frame with a
+        // live `g_ui_ctx` on the calling thread.
+        unsafe { sys::fl_text_input_sync_text_focused(self.handle, sys::RawStr::borrow(text)) }
+    }
+
     /// Emit the text-input widget for this handle labelled label and return its interaction Signal.
     /// The Signal's text_changed, submitted (Enter) and cancelled (Escape) are true only on the frame they
     /// happen. Call inside a frame callback.

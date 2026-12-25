@@ -1,4 +1,6 @@
-//! Headless integration tests for `TextInputConfig::revert_on_cancel` and `TextInput::sync_text`.
+//! Headless integration tests for `TextInputConfig::revert_on_cancel`,
+//! `TextInputConfig::keep_snapshot_on_submit`, `TextInput::commit_snapshot`,
+//! `TextInput::sync_text`, and `TextInput::sync_text_focused`.
 
 use flowi::{col, grow, Application, Key, Signal, TextInput, TextInputConfig};
 use std::sync::Mutex;
@@ -10,6 +12,8 @@ static APP_LOCK: Mutex<()> = Mutex::new(());
 struct Probe {
     input: TextInput,
     external: Option<String>,
+    sync_focused: bool,
+    keep_snapshot_on_submit: bool,
     signal: Option<Signal>,
 }
 
@@ -18,6 +22,8 @@ impl Probe {
         Self {
             input: TextInput::new(),
             external: external.map(str::to_string),
+            sync_focused: false,
+            keep_snapshot_on_submit: false,
             signal: None,
         }
     }
@@ -29,13 +35,18 @@ impl Probe {
 
 fn frame(p: &mut Probe) {
     if let Some(ext) = &p.external {
-        p.input.sync_text(ext);
+        if p.sync_focused {
+            p.input.sync_text_focused(ext);
+        } else {
+            p.input.sync_text(ext);
+        }
     }
     col! { width: grow!(), height: grow!() {
         p.signal = Some(p.input.show(
             "Field",
             TextInputConfig {
                 revert_on_cancel: true,
+                keep_snapshot_on_submit: p.keep_snapshot_on_submit,
                 ..Default::default()
             },
         ));
@@ -169,4 +180,138 @@ fn sync_text_panics_outside_frame_after_application_teardown() {
         result.is_err(),
         "sync_text outside an active frame after Application teardown must panic"
     );
+
+    let focused_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        probe.input.sync_text_focused("after_teardown");
+    }));
+    assert!(
+        focused_result.is_err(),
+        "sync_text_focused outside an active frame after Application teardown must panic"
+    );
+}
+
+#[test]
+fn set_text_and_request_focus_rebase_revert_snapshot() {
+    let _guard = APP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = Application::new(320, 120, true);
+    let mut probe = Probe::new(None);
+
+    probe.input.set_text("0x80");
+    focus(&mut app, &mut probe);
+
+    // Focused set_text rebases snapshot so Escape restores "0x82".
+    probe.input.set_text("0x82");
+    assert!(app.tick(&mut probe, frame), "post set_text tick");
+    tap_key(&mut app, &mut probe, Key::Backspace);
+    assert_eq!(probe.input.text(), "0x8");
+
+    app.inject_key(Key::Escape, true);
+    assert!(app.tick(&mut probe, frame), "escape press tick");
+    assert_eq!(probe.input.text(), "0x82");
+    app.inject_key(Key::Escape, false);
+    assert!(app.tick(&mut probe, frame), "escape release tick");
+
+    // request_focus with new text on an already-focused field rebases snapshot.
+    probe.input.set_text("alpha");
+    focus(&mut app, &mut probe);
+    probe.input.set_text("beta");
+    probe.input.request_focus(true);
+    assert!(app.tick(&mut probe, frame), "request_focus update tick");
+    tap_key(&mut app, &mut probe, Key::Backspace);
+    assert_eq!(probe.input.text(), "");
+
+    app.inject_key(Key::Escape, true);
+    assert!(
+        app.tick(&mut probe, frame),
+        "escape after request_focus tick"
+    );
+    assert_eq!(probe.input.text(), "beta");
+}
+
+#[test]
+fn sync_text_focused_accepts_external_update_and_preserves_draft_when_unchanged() {
+    let _guard = APP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = Application::new(320, 120, true);
+    let mut probe = Probe::new(Some("0x80"));
+    probe.sync_focused = true;
+
+    assert!(app.tick(&mut probe, frame), "initial sync tick");
+    assert_eq!(probe.input.text(), "0x80");
+
+    focus(&mut app, &mut probe);
+    tap_key(&mut app, &mut probe, Key::Backspace);
+    assert_eq!(probe.input.text(), "0x8");
+
+    // Caller ignores step (external stays "0x80"): in-progress draft is preserved.
+    assert!(app.tick(&mut probe, frame), "unchanged external tick");
+    assert_eq!(probe.input.text(), "0x8");
+
+    // Caller accepts step (external changes to "0x82"): buffer updates and snapshot rebases.
+    probe.external = Some("0x82".to_string());
+    assert!(app.tick(&mut probe, frame), "accepted external step tick");
+    assert_eq!(probe.input.text(), "0x82");
+
+    tap_key(&mut app, &mut probe, Key::Backspace);
+    assert_eq!(probe.input.text(), "0x8");
+
+    app.inject_key(Key::Escape, true);
+    assert!(
+        app.tick(&mut probe, frame),
+        "escape after accepted step tick"
+    );
+    assert!(probe.sig().cancelled);
+    assert_eq!(probe.input.text(), "0x82");
+}
+
+#[test]
+fn keep_snapshot_on_submit_preserves_snapshot_on_rejected_enter() {
+    let _guard = APP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = Application::new(320, 120, true);
+    let mut probe = Probe::new(None);
+    probe.keep_snapshot_on_submit = true;
+
+    probe.input.set_text("$C0");
+    focus(&mut app, &mut probe);
+
+    tap_key(&mut app, &mut probe, Key::Backspace);
+    tap_key(&mut app, &mut probe, Key::Backspace);
+    assert_eq!(probe.input.text(), "$");
+
+    // Rejected Enter: caller does not call commit_snapshot.
+    app.inject_key(Key::Enter, true);
+    assert!(app.tick(&mut probe, frame), "rejected enter press tick");
+    assert!(probe.sig().submitted);
+    app.inject_key(Key::Enter, false);
+    assert!(app.tick(&mut probe, frame), "rejected enter release tick");
+
+    app.inject_key(Key::Escape, true);
+    assert!(
+        app.tick(&mut probe, frame),
+        "escape after rejected enter tick"
+    );
+    assert_eq!(probe.input.text(), "$C0");
+    app.inject_key(Key::Escape, false);
+    assert!(app.tick(&mut probe, frame), "escape release tick");
+
+    // Accepted Enter: caller calls commit_snapshot.
+    focus(&mut app, &mut probe);
+    tap_key(&mut app, &mut probe, Key::Backspace);
+    assert_eq!(probe.input.text(), "$C");
+
+    app.inject_key(Key::Enter, true);
+    assert!(app.tick(&mut probe, frame), "accepted enter press tick");
+    assert!(probe.sig().submitted);
+    probe.input.commit_snapshot();
+    app.inject_key(Key::Enter, false);
+    assert!(app.tick(&mut probe, frame), "accepted enter release tick");
+
+    tap_key(&mut app, &mut probe, Key::Backspace);
+    assert_eq!(probe.input.text(), "$");
+
+    app.inject_key(Key::Escape, true);
+    assert!(
+        app.tick(&mut probe, frame),
+        "escape after committed enter tick"
+    );
+    assert_eq!(probe.input.text(), "$C");
 }

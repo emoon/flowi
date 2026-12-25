@@ -341,10 +341,17 @@ typedef struct FlTextInputConfig {
     //
     // While a borderless input has focus, Up and Down do not move focus to another widget.
     bool borderless;
-    // Whether pressing Escape restores the text as of focus gain (or the last Enter) and clears focus.
+    // Whether pressing Escape restores the latest revert snapshot and clears focus.
     //
-    // `FlSignal.cancelled` is still true on the frame Escape is pressed.
+    // The snapshot is taken on focus gain and updated on Enter (unless `keep_snapshot_on_submit` is true), on
+    // `fl_text_input_commit_snapshot`, and on focused `fl_text_input_set_text`, `fl_text_input_clear` and
+    // `fl_text_input_sync_text_focused`. `FlSignal.cancelled` is still true on the frame Escape is pressed.
     bool revert_on_cancel;
+    // Whether pressing Enter leaves the revert snapshot unchanged instead of updating it.
+    //
+    // Use this with `revert_on_cancel` when you validate submitted text and reject invalid values. Call
+    // `fl_text_input_commit_snapshot` when you accept a submit so a later Escape restores the accepted text.
+    bool keep_snapshot_on_submit;
     // The settings shared by every widget.
     FlWidgetConfig widget;
 } FlTextInputConfig;

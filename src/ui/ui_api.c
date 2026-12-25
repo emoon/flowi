@@ -84,7 +84,9 @@ void fl_text_input_destroy(FlTextInputState* state) {
 }
 
 void fl_text_input_set_text(FlTextInputState* state, FlString text) {
-    ui_text_input_set_text(state, text);
+    if (ui_text_input_set_text(state, text) && state->has_snapshot) {
+        fl_text_input_commit_snapshot(state);
+    }
 }
 
 FlString fl_text_input_get_text(FlTextInputState* state) {
@@ -93,6 +95,9 @@ FlString fl_text_input_get_text(FlTextInputState* state) {
 
 void fl_text_input_clear(FlTextInputState* state) {
     ui_text_input_clear(state);
+    if (state && state->has_snapshot) {
+        fl_text_input_commit_snapshot(state);
+    }
 }
 
 void fl_text_input_request_focus(FlTextInputState* state, bool select_all) {
