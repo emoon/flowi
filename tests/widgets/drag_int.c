@@ -493,3 +493,198 @@ UTEST(ui_drag_int, teardown_and_focus_loss_during_press_and_active_drag) {
     fl_app_destroy(d.app);
     d.app = nullptr;
 }
+
+static void di_inline_submit(DiApp* d, i32 cx, i32 cy, FlString text) {
+    di_click_at(d, cx, cy);
+    di_ticks(d, 1);
+    fl_app_inject_text(d->app, text);
+    di_ticks(d, 1);
+    di_key_tap(d, FlKey_Enter);
+}
+
+UTEST(ui_drag_int, off_grid_max_step_down_and_signed_midpoint_rounding) {
+    DI_APP(d, 100, 0, 100, ((FlDragIntConfig) { .width = 200.0f, .height = 32.0f, .step = 16 }));
+    di_ticks(&d, 2);
+
+    const i32 cx = di_center_x(&d);
+    const i32 cy = di_center_y(&d);
+    const i32 left_x = (i32)(d.p.rect.pos.x + 8.0f);
+    const i32 right_x = (i32)(d.p.rect.pos.x + d.p.rect.size.x - 8.0f);
+
+    di_click_at(&d, left_x, cy);
+    ASSERT_TRUE_CHECKS(
+        TRUE_CHECK(d.p.value == 96, "stepper dec from off-grid max 100 lands on 96"),
+        TRUE_CHECK(d.p.last.changed && d.p.last.committed, "stepper dec reports changed and committed"), );
+    di_click_at(&d, left_x, cy);
+    ASSERT_EQ_MSG(80, d.p.value, "second stepper dec lands on 80");
+
+    d.p.set_focus = true;
+    di_ticks(&d, 2);
+    di_key_tap(&d, FlKey_End);
+    ASSERT_EQ_MSG(100, d.p.value, "End jumps to off-grid max 100");
+    di_key_tap(&d, FlKey_Down);
+    ASSERT_EQ_MSG(96, d.p.value, "keyboard Down from off-grid max 100 lands on 96");
+    di_click_at(&d, right_x, cy);
+    ASSERT_EQ_MSG(100, d.p.value, "stepper inc from 96 clamps to max 100");
+
+    d.p.min_val = -100;
+    d.p.max_val = 100;
+    d.p.value = -100;
+    d.p.set_focus = true;
+    di_ticks(&d, 2);
+    di_key_tap(&d, FlKey_Up);
+    ASSERT_EQ_MSG(-96, d.p.value, "keyboard Up from off-grid min -100 lands on -96");
+
+    d.p.min_val = -64;
+    d.p.max_val = 64;
+    d.p.cfg.step = 2;
+    d.p.value = 0;
+    di_ticks(&d, 2);
+
+    di_inline_submit(&d, cx, cy, FL_S("-15"));
+    ASSERT_EQ_MSG(-16, d.p.value, "negative midpoint -15 snaps away from zero to -16");
+    di_inline_submit(&d, cx, cy, FL_S("15"));
+    ASSERT_EQ_MSG(16, d.p.value, "positive midpoint 15 snaps away from zero to 16");
+    di_inline_submit(&d, cx, cy, FL_S("-1"));
+    ASSERT_EQ_MSG(-2, d.p.value, "negative midpoint -1 snaps away from zero to -2");
+}
+
+static bool di_read_green_pixel(DiApp* d, i32 x, i32 y, u8* out_green) {
+    FlPixelReadback buf;
+    if (!fl_app_read_pixels(d->app, &buf)) {
+        return false;
+    }
+    const u8* px = (const u8*)buf.pixels + (size_t)y * (size_t)buf.stride + (size_t)x * 3u;
+    *out_green = px[1];
+    return true;
+}
+
+UTEST(ui_drag_int, disabled_renders_dimmed_and_suppresses_input) {
+    DI_APP(d, 100, 0, 100,
+           ((FlDragIntConfig) { .width = 200.0f,
+                                .height = 32.0f,
+                                .step = 5,
+                                .show_fill = true,
+                                .fill_color = ui_color(40, 180, 90, 255) }));
+    di_ticks(&d, 2);
+    u8 enabled_green = 0;
+    const bool enabled_ok = di_read_green_pixel(&d, 100, 16, &enabled_green);
+
+    d.p.cfg.disabled = true;
+    di_ticks(&d, 2);
+    u8 disabled_green = 0;
+    const bool disabled_ok = di_read_green_pixel(&d, 100, 16, &disabled_green);
+    ASSERT_TRUE_CHECKS(TRUE_CHECK(enabled_ok && disabled_ok, "enabled and disabled readbacks must succeed"),
+                       TRUE_CHECK(enabled_green > 120, "enabled fill bar paints bright green"),
+                       TRUE_CHECK(disabled_green + 40 < enabled_green, "disabled fill bar renders clearly dimmed"), );
+
+    d.p.value = 50;
+    di_ticks(&d, 1);
+    const i32 cx = di_center_x(&d);
+    const i32 cy = di_center_y(&d);
+    const i32 left_x = (i32)(d.p.rect.pos.x + 8.0f);
+
+    di_begin_drag(&d, cx, cy, 20.0f);
+    ASSERT_TRUE_CHECKS(
+        TRUE_CHECK(d.p.value == 50, "disabled DragInt ignores drag scrubbing"),
+        TRUE_CHECK(!d.p.last.changed && !d.p.last.committed && !d.p.last.signal.dragging,
+                   "disabled drag reports no change, commit, or dragging"),
+        TRUE_CHECK(!d.p.last.signal.hovered, "disabled DragInt reports hovered=false"),
+        TRUE_CHECK(!fl_app_headless_relative_mouse_mode(d.app), "disabled DragInt never enters relative mouse mode"),
+        TRUE_CHECK(fl_app_headless_cursor_shape(d.app) != FlCursorShape_ResizeH,
+                   "disabled DragInt does not request ResizeH cursor"), );
+    fl_app_inject_mouse_button(d.app, FlMouseButton_Left, false);
+    di_ticks(&d, 1);
+
+    di_click_at(&d, cx, cy);
+    ASSERT_FALSE_MSG(d.p.last.editing, "disabled DragInt does not enter inline edit on click");
+    di_click_at(&d, left_x, cy);
+    ASSERT_EQ_MSG(50, d.p.value, "disabled DragInt ignores stepper clicks");
+
+    d.p.set_focus = true;
+    di_ticks(&d, 2);
+    di_key_tap(&d, FlKey_Up);
+    di_key_tap(&d, FlKey_Enter);
+    ASSERT_TRUE_CHECKS(TRUE_CHECK(!d.p.last.signal.focused, "disabled DragInt releases focus"),
+                       TRUE_CHECK(d.p.value == 50 && !d.p.last.editing, "disabled DragInt ignores keyboard input"), );
+
+    d.p.value = 250;
+    di_ticks(&d, 1);
+    ASSERT_TRUE_CHECKS(TRUE_CHECK(d.p.value == 250, "disabled DragInt leaves out-of-range value untouched"),
+                       TRUE_CHECK(!d.p.last.changed, "disabled DragInt does not report changed"), );
+}
+
+UTEST(ui_drag_int, disabling_tears_down_active_drag_edit_and_stepper_press) {
+    DI_APP(d, 50, 0, 100, ((FlDragIntConfig) { .width = 200.0f, .height = 32.0f, .step = 5 }));
+    di_ticks(&d, 2);
+
+    const i32 cx = di_center_x(&d);
+    const i32 cy = di_center_y(&d);
+    const i32 left_x = (i32)(d.p.rect.pos.x + 8.0f);
+
+    di_begin_drag(&d, cx, cy, 10.0f);
+    ASSERT_TRUE_CHECKS(TRUE_CHECK(d.p.value == 60, "enabled drag scrubs to 60"),
+                       TRUE_CHECK(fl_app_headless_relative_mouse_mode(d.app), "enabled drag enters relative mode"), );
+
+    d.p.cfg.disabled = true;
+    fl_app_inject_mouse_delta(d.app, 20.0f, 0.0f);
+    di_ticks(&d, 1);
+    ASSERT_TRUE_CHECKS(
+        TRUE_CHECK(d.p.value == 60, "disabling mid-drag stops further scrubbing"),
+        TRUE_CHECK(!d.p.last.signal.dragging && !d.p.last.changed, "disabling mid-drag clears dragging and changed"),
+        TRUE_CHECK(!fl_app_headless_relative_mouse_mode(d.app), "disabling mid-drag releases relative mouse mode"), );
+    fl_app_inject_mouse_button(d.app, FlMouseButton_Left, false);
+    di_ticks(&d, 1);
+
+    d.p.cfg.disabled = false;
+    di_ticks(&d, 2);
+    di_click_at(&d, cx, cy);
+    ASSERT_TRUE_MSG(d.p.last.editing, "enabled click enters inline edit");
+
+    d.p.cfg.disabled = true;
+    fl_app_inject_text(d.app, FL_S("99"));
+    di_ticks(&d, 1);
+    di_key_tap(&d, FlKey_Enter);
+    ASSERT_TRUE_CHECKS(TRUE_CHECK(!d.p.last.editing, "disabling mid-edit exits inline edit mode"),
+                       TRUE_CHECK(d.p.value == 60, "disabling mid-edit ignores typed text and Enter"), );
+
+    d.p.cfg.disabled = false;
+    di_ticks(&d, 2);
+    di_hover_at(&d, left_x, cy);
+    fl_app_inject_mouse_button(d.app, FlMouseButton_Left, true);
+    di_ticks(&d, 1);
+    d.p.cfg.disabled = true;
+    di_ticks(&d, 1);
+    d.p.cfg.disabled = false;
+    fl_app_inject_mouse_button(d.app, FlMouseButton_Left, false);
+    di_ticks(&d, 1);
+    ASSERT_TRUE_CHECKS(
+        TRUE_CHECK(d.p.value == 60, "disabling mid-stepper-press cancels pending stepper click"),
+        TRUE_CHECK(!d.p.last.committed && !d.p.last.changed, "cancelled stepper release does not commit"), );
+
+    d.p.cfg.disabled = true;
+    di_hover_at(&d, left_x, cy);
+    fl_app_inject_mouse_button(d.app, FlMouseButton_Left, true);
+    di_ticks(&d, 1);
+    d.p.cfg.disabled = false;
+    fl_app_inject_mouse_button(d.app, FlMouseButton_Left, false);
+    di_ticks(&d, 1);
+    ASSERT_TRUE_CHECKS(TRUE_CHECK(d.p.value == 60, "press while disabled then re-enable and release does not step"),
+                       TRUE_CHECK(!d.p.last.committed && !d.p.last.changed,
+                                  "press-while-disabled release reports no change or commit"), );
+
+    di_hover_at(&d, left_x, cy);
+    fl_app_inject_mouse_button(d.app, FlMouseButton_Left, true);
+    di_ticks(&d, 1);
+    d.p.cfg.disabled = true;
+    d.p.cfg.hide_steppers = true;
+    di_ticks(&d, 1);
+    d.p.cfg.disabled = false;
+    d.p.cfg.hide_steppers = false;
+    di_ticks(&d, 1);
+    fl_app_inject_mouse_button(d.app, FlMouseButton_Left, false);
+    di_ticks(&d, 1);
+    ASSERT_TRUE_CHECKS(
+        TRUE_CHECK(d.p.value == 60, "disabling with hide_steppers cancels held stepper capture"),
+        TRUE_CHECK(!d.p.last.committed && !d.p.last.changed, "restored stepper release reports no change or commit"), );
+}

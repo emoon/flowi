@@ -429,8 +429,11 @@ impl DragInt {
     /// Draws an integer scrub field bound to `value` in `[min, max]` and returns its
     /// [`DragIntResult`](crate::DragIntResult).
     ///
-    /// When `min <= max`, `value` is clamped to `[min, max]` and snapped to
-    /// [`DragIntConfig::step`](crate::DragIntConfig#structfield.step) on edits.
+    /// When [`DragIntConfig::disabled`](crate::DragIntConfig#structfield.disabled) is true, the
+    /// field renders dimmed, `value` is left untouched, and a zeroed `DragIntResult` is returned.
+    /// Otherwise, when `min <= max`, `value` is clamped to `[min, max]` and snapped to
+    /// [`DragIntConfig::step`](crate::DragIntConfig#structfield.step) (multiples from 0, midpoints
+    /// away from zero) on edits.
     ///
     /// # Panics
     /// Panics unless an active UI frame is open on the calling thread.

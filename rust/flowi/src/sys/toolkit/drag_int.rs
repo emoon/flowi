@@ -11,6 +11,8 @@ pub struct DragIntConfig {
     /// An empty, over-long, or unsupported format falls back to "%d".
     pub format: crate::sys::RawStr,
     /// The increment used by steppers, keyboard Up and Down, and drag snapping (0 or negative uses 1).
+    ///
+    /// Edits snap to multiples of `step` from 0 (midpoints round away from zero), with `min` and `max` always reachable.
     pub step: i32,
     /// The horizontal drag sensitivity, in value units per logical pixel (0 or negative uses 1.0).
     pub speed: f32,
@@ -24,6 +26,8 @@ pub struct DragIntConfig {
     pub hide_steppers: bool,
     /// Whether to disable click and keyboard inline text entry.
     pub no_inline_edit: bool,
+    /// Whether the field is disabled (non-interactive, unfocusable, and dimmed).
+    pub disabled: bool,
     /// The width of the field, in logical pixels (0 grows to fill its parent).
     pub width: f32,
     /// The height of the field, in logical pixels (0 uses `widget.size`, or `WidgetHeight::SM` when `WidgetSize::Default`).
@@ -50,6 +54,7 @@ const _: () = {
     assert!(core::mem::offset_of!(DragIntConfig, show_fill) == 28, "DragIntConfig.show_fill offset drift");
     assert!(core::mem::offset_of!(DragIntConfig, hide_steppers) == 29, "DragIntConfig.hide_steppers offset drift");
     assert!(core::mem::offset_of!(DragIntConfig, no_inline_edit) == 30, "DragIntConfig.no_inline_edit offset drift");
+    assert!(core::mem::offset_of!(DragIntConfig, disabled) == 31, "DragIntConfig.disabled offset drift");
     assert!(core::mem::offset_of!(DragIntConfig, width) == 32, "DragIntConfig.width offset drift");
     assert!(core::mem::offset_of!(DragIntConfig, height) == 36, "DragIntConfig.height offset drift");
     assert!(core::mem::offset_of!(DragIntConfig, corner_radius) == 40, "DragIntConfig.corner_radius offset drift");
@@ -98,8 +103,9 @@ const _: () = {
 extern "C" {
     /// Draws an integer scrub field bound to `value` in `[min, max]` and returns its `DragIntResult`.
     ///
-    /// If `value` is null, nothing is drawn and a zeroed `DragIntResult` is returned. When `min` is less than or
-    /// equal to `max`, `value` is clamped to `[min, max]` and snapped to `DragIntConfig.step` on edits.
+    /// If `value` is null, nothing is drawn and a zeroed `DragIntResult` is returned. When `DragIntConfig.disabled` is true,
+    /// the field renders dimmed, `value` is left untouched, and a zeroed `DragIntResult` is returned. Otherwise, when `min` is
+    /// less than or equal to `max`, `value` is clamped to `[min, max]` and snapped to `DragIntConfig.step` on edits.
     pub fn fl_drag_int_impl(label: crate::sys::RawStr, value: *mut i32, min: i32, max: i32, config: crate::sys::DragIntConfig) -> crate::sys::DragIntResult;
 }
 

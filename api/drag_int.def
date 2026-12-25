@@ -9,6 +9,8 @@ struct DragIntConfig {
     /// An empty, over-long, or unsupported format falls back to "%d".
     format: String,
     /// The increment used by steppers, keyboard Up and Down, and drag snapping (0 or negative uses 1).
+    ///
+    /// Edits snap to multiples of `step` from 0 (midpoints round away from zero), with `min` and `max` always reachable.
     step: i32,
     /// The horizontal drag sensitivity, in value units per logical pixel (0 or negative uses 1.0).
     speed: f32,
@@ -22,6 +24,8 @@ struct DragIntConfig {
     hide_steppers: bool,
     /// Whether to disable click and keyboard inline text entry.
     no_inline_edit: bool,
+    /// Whether the field is disabled (non-interactive, unfocusable, and dimmed).
+    disabled: bool,
     /// The width of the field, in logical pixels (0 grows to fill its parent).
     width: f32,
     /// The height of the field, in logical pixels (0 uses `widget.size`, or `WidgetHeight::SM` when `WidgetSize::Default`).
@@ -67,7 +71,8 @@ struct DragIntResult {
 api DragInt {
     /// Draws an integer scrub field bound to `value` in `[min, max]` and returns its `DragIntResult`.
     ///
-    /// If `value` is null, nothing is drawn and a zeroed `DragIntResult` is returned. When `min` is less than or
-    /// equal to `max`, `value` is clamped to `[min, max]` and snapped to `DragIntConfig.step` on edits.
+    /// If `value` is null, nothing is drawn and a zeroed `DragIntResult` is returned. When `DragIntConfig.disabled` is true,
+    /// the field renders dimmed, `value` is left untouched, and a zeroed `DragIntResult` is returned. Otherwise, when `min` is
+    /// less than or equal to `max`, `value` is clamped to `[min, max]` and snapped to `DragIntConfig.step` on edits.
     [manual] [rust_doc(DragInt::new)] new_impl(label: String, value: *i32, min: i32, max: i32, config: DragIntConfig) -> DragIntResult
 }

@@ -24,6 +24,8 @@ typedef struct FlDragIntConfig {
     // An empty, over-long, or unsupported format falls back to "%d".
     FlString format;
     // The increment used by steppers, keyboard Up and Down, and drag snapping (0 or negative uses 1).
+    //
+    // Edits snap to multiples of `step` from 0 (midpoints round away from zero), with `min` and `max` always reachable.
     int32_t step;
     // The horizontal drag sensitivity, in value units per logical pixel (0 or negative uses 1.0).
     float speed;
@@ -37,6 +39,8 @@ typedef struct FlDragIntConfig {
     bool hide_steppers;
     // Whether to disable click and keyboard inline text entry.
     bool no_inline_edit;
+    // Whether the field is disabled (non-interactive, unfocusable, and dimmed).
+    bool disabled;
     // The width of the field, in logical pixels (0 grows to fill its parent).
     float width;
     // The height of the field, in logical pixels (0 uses `widget.size`, or `FlWidgetHeight_SM` when `FlWidgetSize_Default`).
@@ -79,8 +83,9 @@ typedef struct FlDragIntResult {
 // `FlDragIntConfig.no_inline_edit` is set.
 // Draws an integer scrub field bound to `value` in `[min, max]` and returns its `FlDragIntResult`.
 //
-// If `value` is null, nothing is drawn and a zeroed `FlDragIntResult` is returned. When `min` is less than or
-// equal to `max`, `value` is clamped to `[min, max]` and snapped to `FlDragIntConfig.step` on edits.
+// If `value` is null, nothing is drawn and a zeroed `FlDragIntResult` is returned. When `FlDragIntConfig.disabled` is true,
+// the field renders dimmed, `value` is left untouched, and a zeroed `FlDragIntResult` is returned. Otherwise, when `min` is
+// less than or equal to `max`, `value` is clamped to `[min, max]` and snapped to `FlDragIntConfig.step` on edits.
 FL_API FlDragIntResult fl_drag_int_impl(FlString label, int32_t* value, int32_t min, int32_t max, FlDragIntConfig config);
 
 // Designated-initializer convenience macro - routes directly to the fl_* body.

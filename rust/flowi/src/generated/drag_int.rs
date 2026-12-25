@@ -23,6 +23,8 @@ pub struct DragIntConfig<'a> {
     /// An empty, over-long, or unsupported format falls back to "%d".
     pub format: &'a str,
     /// The increment used by steppers, keyboard Up and Down, and drag snapping (0 or negative uses 1).
+    ///
+    /// Edits snap to multiples of `step` from 0 (midpoints round away from zero), with `min` and `max` always reachable.
     pub step: i32,
     /// The horizontal drag sensitivity, in value units per logical pixel (0 or negative uses 1.0).
     pub speed: f32,
@@ -36,6 +38,8 @@ pub struct DragIntConfig<'a> {
     pub hide_steppers: bool,
     /// Whether to disable click and keyboard inline text entry.
     pub no_inline_edit: bool,
+    /// Whether the field is disabled (non-interactive, unfocusable, and dimmed).
+    pub disabled: bool,
     /// The width of the field, in logical pixels (0 grows to fill its parent).
     pub width: f32,
     /// The height of the field, in logical pixels (0 uses `widget.size`, or `WidgetHeight::SM` when `WidgetSize::Default`).
@@ -70,6 +74,7 @@ impl Default for DragIntConfig<'_> {
             show_fill: zero.show_fill,
             hide_steppers: zero.hide_steppers,
             no_inline_edit: zero.no_inline_edit,
+            disabled: zero.disabled,
             width: zero.width,
             height: zero.height,
             corner_radius: zero.corner_radius,
@@ -99,6 +104,7 @@ impl DragIntConfig<'_> {
                 show_fill: self.show_fill,
                 hide_steppers: self.hide_steppers,
                 no_inline_edit: self.no_inline_edit,
+                disabled: self.disabled,
                 width: self.width,
                 height: self.height,
                 corner_radius: self.corner_radius,

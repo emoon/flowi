@@ -21,6 +21,7 @@ struct Probe {
     max: i32,
     step: i32,
     show_fill: bool,
+    disabled: bool,
     visible: bool,
     set_focus: bool,
     last: Option<DragIntResult>,
@@ -35,6 +36,7 @@ impl Probe {
             max,
             step: 1,
             show_fill: false,
+            disabled: false,
             visible: true,
             set_focus: false,
             last: None,
@@ -63,6 +65,7 @@ fn frame(p: &mut Probe) {
                     format: "%d bpm",
                     step: p.step,
                     show_fill: p.show_fill,
+                    disabled: p.disabled,
                     width: 200.0,
                     height: 32.0,
                     fill_color: Color { r: 40, g: 160, b: 90, a: 255 },
@@ -377,4 +380,114 @@ fn drag_int_rejects_worker_thread_during_open_frame() {
         "DragInt::new on a worker thread must panic"
     );
     app.end_frame();
+}
+
+#[test]
+fn disabled_suppresses_edits_and_releases_active_drag() {
+    let _guard = APP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = Application::new(320, 160, true);
+    let mut p = Probe::new(50, 0, 100);
+    p.step = 5;
+    p.disabled = true;
+
+    common::tick_n(&mut app, &mut p, frame, 2, "settle disabled");
+    let pos = common::center(p.rect);
+    let left_x = (p.rect.pos.x + 8.0) as i32;
+
+    begin_drag(&mut app, &mut p, DragGesture { pos, dx: 20.0 });
+    let r = p.res();
+    assert_eq!(
+        (
+            p.value,
+            r.changed,
+            r.committed,
+            r.signal.dragging,
+            r.signal.hovered,
+            app.headless_relative_mouse_mode(),
+        ),
+        (50, false, false, false, false, false),
+    );
+    app.inject_mouse_button(MouseButton::Left, false);
+    assert!(app.tick(&mut p, frame), "disabled release tick");
+
+    common::click_at(&mut app, &mut p, frame, left_x, pos.1);
+    assert_eq!((p.value, p.res().editing), (50, false));
+
+    p.set_focus = true;
+    common::tick_n(&mut app, &mut p, frame, 2, "disabled focus attempt");
+    app.inject_key(Key::Up, true);
+    assert!(app.tick(&mut p, frame), "disabled up tick");
+    app.inject_key(Key::Up, false);
+    assert_eq!((p.value, p.res().signal.focused), (50, false));
+
+    p.disabled = false;
+    common::tick_n(&mut app, &mut p, frame, 2, "re-enable");
+    begin_drag(&mut app, &mut p, DragGesture { pos, dx: 10.0 });
+    assert_eq!((p.value, app.headless_relative_mouse_mode()), (60, true));
+
+    p.disabled = true;
+    app.inject_mouse_delta(15.0, 0.0);
+    assert!(app.tick(&mut p, frame), "disable mid-drag tick");
+    assert_eq!(
+        (
+            p.value,
+            p.res().signal.dragging,
+            app.headless_relative_mouse_mode()
+        ),
+        (60, false, false),
+    );
+    app.inject_mouse_button(MouseButton::Left, false);
+    assert!(app.tick(&mut p, frame), "post-disable release tick");
+}
+
+fn emb_inline_submit(app: &mut Application, p: &mut Probe, pos: Vec2, text: &str) {
+    emb_click(app, p, pos);
+    emb_tick(app, p);
+    app.push_input(InputEvent::TextInput(TextInputEvent {
+        text: RawStr::borrow(text),
+        timestamp: 0,
+    }));
+    emb_tick(app, p);
+    app.push_input(emb_key(Key::Enter, KeyEventType::Down));
+    emb_tick(app, p);
+    app.push_input(emb_key(Key::Enter, KeyEventType::Up));
+    emb_tick(app, p);
+}
+
+#[test]
+fn off_grid_max_step_down_and_negative_midpoint_rounding() {
+    let _guard = APP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app =
+        Application::embedded(EmbeddedSettings::new(320, 160)).expect("embedded flowi app");
+    let mut p = Probe::new(100, 0, 100);
+    p.step = 16;
+
+    app.push_input(emb_mouse_move(Vec2::new(300.0, 140.0)));
+    emb_tick(&mut app, &mut p);
+    emb_tick(&mut app, &mut p);
+
+    let center = Vec2::new(
+        p.rect.pos.x + p.rect.size.x * 0.5,
+        p.rect.pos.y + p.rect.size.y * 0.5,
+    );
+    let left_stepper = Vec2::new(p.rect.pos.x + 8.0, center.y);
+
+    emb_click(&mut app, &mut p, left_stepper);
+    assert_eq!(p.value, 96, "step down from off-grid max 100 lands on 96");
+    assert!(p.res().changed && p.res().committed);
+
+    emb_click(&mut app, &mut p, left_stepper);
+    assert_eq!(p.value, 80, "second step down lands on 80");
+
+    p.min = -64;
+    p.max = 64;
+    p.step = 2;
+    p.value = 0;
+    emb_tick(&mut app, &mut p);
+
+    emb_inline_submit(&mut app, &mut p, center, "-15");
+    assert_eq!(p.value, -16, "-15 midpoint snaps away from zero to -16");
+
+    emb_inline_submit(&mut app, &mut p, center, "15");
+    assert_eq!(p.value, 16, "+15 midpoint snaps away from zero to +16");
 }

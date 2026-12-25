@@ -5,6 +5,7 @@
 #include "input_actions.h"
 #include "layout.h"
 #include "painter.h"
+#include "ui_color_utils.h"
 #include "ui_private.h"
 #include "ui_text_input.h"
 #include "ui_tokens.h"
@@ -159,11 +160,24 @@ static i32 drag_int_clamp_and_snap(i64 raw, const DragIntRange* range) {
         return (i32)raw;
     }
 
-    const i64 origin = (range->min_val == INT32_MIN) ? 0 : (i64)range->min_val;
-    const i64 offset = raw - origin;
     const i64 half = range->step / 2;
-    const i64 q = offset >= 0 ? (offset + half) / range->step : -((-offset + half) / range->step);
-    return drag_int_clamp_i64(origin + q * range->step, range);
+    const i64 q = raw >= 0 ? (raw + half) / range->step : -((-raw + half) / range->step);
+    return drag_int_clamp_i64(q * range->step, range);
+}
+
+static i64 drag_int_floor_div(i64 a, i64 b) {
+    return a >= 0 ? a / b : -((-a + b - 1) / b);
+}
+
+static i64 drag_int_ceil_div(i64 a, i64 b) {
+    return a >= 0 ? (a + b - 1) / b : a / b;
+}
+
+static i32 drag_int_step_grid(i32 prev, i64 step_count, const DragIntRange* range) {
+    const i64 step = range->step;
+    const i64 q = step_count > 0 ? drag_int_ceil_div((i64)prev + 1, step) + (step_count - 1)
+                                 : drag_int_floor_div((i64)prev - 1, step) + (step_count + 1);
+    return drag_int_clamp_i64(q * step, range);
 }
 
 static bool drag_int_parse_value(FlString text, const DragIntRange* range, i32* out_value) {
@@ -421,12 +435,16 @@ static void drag_int_finish_edit(const DragIntContext* d, UiDragIntState* di, Fl
     }
 }
 
+static FlLayoutId drag_int_edit_id(u32 body_clay_id) {
+    return (FlLayoutId) { .name = FL_S("drag_int_edit"), .id = (i32)ui_item_id_seed(body_clay_id, 3u) };
+}
+
 static FlDragIntResult drag_int_run_edit(const DragIntContext* d, UiDragIntState* di, bool just_entered) {
     FlDragIntResult res = { 0 };
     di->edit_last_frame = d->ui->frame_counter;
     ui_track_element(d->body_id);
 
-    const FlLayoutId edit_id = { .name = FL_S("drag_int_edit"), .id = (i32)ui_item_id_seed(d->body_clay_id, 3u) };
+    const FlLayoutId edit_id = drag_int_edit_id(d->body_clay_id);
     const u32 edit_clay_id = ui_layout_id_to_clay_id(edit_id);
     const FlColor bg = ui_hit_testable(d->theme.surface.elevated, 1);
     FlSignal ti_sig = { 0 };
@@ -554,16 +572,18 @@ static void drag_int_update_active_drag(const DragIntContext* d, UiDragIntState*
     }
 }
 
-static void drag_int_apply_step(const DragIntContext* d, i64 delta, FlDragIntResult* res) {
-    if (!d->range.nonempty || delta == 0) {
-        return;
-    }
-    const i32 prev = *d->value;
-    const i32 next = drag_int_clamp_and_snap((i64)prev + delta, &d->range);
-    *d->value = next;
-    if (next != prev) {
+static void drag_int_set_value(const DragIntContext* d, i32 next, FlDragIntResult* res) {
+    if (next != *d->value) {
+        *d->value = next;
         res->committed = true;
     }
+}
+
+static void drag_int_apply_step(const DragIntContext* d, i64 step_count, FlDragIntResult* res) {
+    if (!d->range.nonempty || step_count == 0) {
+        return;
+    }
+    drag_int_set_value(d, drag_int_step_grid(*d->value, step_count, &d->range), res);
 }
 
 static void drag_int_apply_arrow_step(const DragIntContext* d, FlDragIntResult* res) {
@@ -573,9 +593,9 @@ static void drag_int_apply_arrow_step(const DragIntContext* d, FlDragIntResult* 
     fl_consume_nav_up();
     fl_consume_nav_down();
     if (step_up) {
-        drag_int_apply_step(d, d->range.step * mult, res);
+        drag_int_apply_step(d, mult, res);
     } else if (step_down) {
-        drag_int_apply_step(d, -d->range.step * mult, res);
+        drag_int_apply_step(d, -mult, res);
     }
 }
 
@@ -588,11 +608,11 @@ static void drag_int_apply_keyboard(const DragIntContext* d, FlSignal body_sig, 
         return;
     }
     if (ui_key_pressed(FlKey_Home)) {
-        drag_int_apply_step(d, (i64)d->range.min_val - (i64)*d->value, res);
+        drag_int_set_value(d, d->range.min_val, res);
         return;
     }
     if (ui_key_pressed(FlKey_End)) {
-        drag_int_apply_step(d, (i64)d->range.max_val - (i64)*d->value, res);
+        drag_int_set_value(d, d->range.max_val, res);
         return;
     }
     drag_int_apply_arrow_step(d, res);
@@ -628,7 +648,8 @@ static void drag_int_draw_fill(const DragIntContext* d, const ItemState* item) {
         return;
     }
 
-    const FlColor fill_color = d->cfg.fill_color.a > 0 ? d->cfg.fill_color : d->theme.surface.selected;
+    const FlColor base_fill = d->cfg.fill_color.a > 0 ? d->cfg.fill_color : d->theme.surface.selected;
+    const FlColor fill_color = d->cfg.disabled ? ui_color_with_alpha(base_fill, (u8)(base_fill.a / 3)) : base_fill;
     const float inner_r = fmaxf(d->box.radius - inset, 0.0f);
     painter_rect_rounded(d->ui->painter, (FlRect) { inset, inset, fill_w, inner_h }, inner_r, fill_color);
 }
@@ -673,11 +694,18 @@ static void drag_int_draw_stepper(const DragIntContext* d, FlLayoutId id, bool r
     }
 }
 
+static FlColor drag_int_resolve_text_color(const DragIntContext* d, FlColor fallback) {
+    if (d->cfg.disabled) {
+        return d->theme.interactive.disabled;
+    }
+    return d->cfg.widget.text_color.a > 0 ? d->cfg.widget.text_color : fallback;
+}
+
 static void drag_int_draw_content(const DragIntContext* d, FlColor text_color) {
     const FlString value_str = drag_int_format_value(d->ui->render_frame_allocator, d->cfg.format, *d->value);
     const FlLayoutAlignmentX align_x = d->label.length > 0 ? LayoutAlignmentX_Left : LayoutAlignmentX_Center;
     const u16 pad_h = d->box.show_steppers ? (u16)FlSpacing_XS : (u16)FlSpacing_SM;
-    const FlColor label_color = d->cfg.widget.text_color.a > 0 ? d->cfg.widget.text_color : d->theme.text.secondary;
+    const FlColor label_color = drag_int_resolve_text_color(d, d->theme.text.secondary);
 
     ui_layout_area(.sizing = { sizing_grow(0), sizing_grow() }, .direction = LayoutDirection_LeftToRight,
                    .child_alignment = { .x = align_x, .y = LayoutAlignmentY_Center },
@@ -756,22 +784,31 @@ static bool drag_int_owns_id(u32 stored_id, u32 clay_id) {
 static void drag_int_dispatch_idle(const DragIntContext* d, const DragIntSignals* sigs, FlDragIntResult* res,
                                    bool* out_edit) {
     if (sigs->dec.clicked) {
-        drag_int_apply_step(d, -d->range.step, res);
+        drag_int_apply_step(d, -1, res);
     } else if (sigs->inc.clicked) {
-        drag_int_apply_step(d, d->range.step, res);
+        drag_int_apply_step(d, 1, res);
     } else {
         drag_int_apply_keyboard(d, sigs->body, res, out_edit);
     }
+}
+
+static FlColor drag_int_resolve_border(const DragIntContext* d, const ItemState* item, bool is_dragging) {
+    if (d->cfg.disabled) {
+        return d->theme.border.default_color;
+    }
+    if (is_dragging) {
+        return d->theme.border.focus;
+    }
+    return ui_apply_focus_border(d->theme.border.default_color, item, &d->theme);
 }
 
 static void drag_int_render_body(const DragIntContext* d, const DragIntSignals* sigs, bool is_dragging,
                                  bool any_hovered) {
     ItemState* item = hashmap_get(&d->ui->shared->item_state, d->body_clay_id);
     const FlColor base_bg = d->cfg.widget.color.a > 0 ? d->cfg.widget.color : d->theme.surface.elevated;
-    const FlColor bg = ui_hit_testable(ui_apply_state_color(base_bg, item), 1);
-    const FlColor border
-        = is_dragging ? d->theme.border.focus : ui_apply_focus_border(d->theme.border.default_color, item, &d->theme);
-    const FlColor text_color = d->cfg.widget.text_color.a > 0 ? d->cfg.widget.text_color : d->theme.text.primary;
+    const FlColor bg = ui_hit_testable(d->cfg.disabled ? base_bg : ui_apply_state_color(base_bg, item), 1);
+    const FlColor border = drag_int_resolve_border(d, item, is_dragging);
+    const FlColor text_color = drag_int_resolve_text_color(d, d->theme.text.primary);
     const bool show_chrome = (any_hovered || sigs->body.focused) && !is_dragging;
 
     ui_layout_area_id(d->body_id, .sizing = d->box.sizing, .direction = LayoutDirection_LeftToRight,
@@ -789,22 +826,84 @@ static void drag_int_render_body(const DragIntContext* d, const DragIntSignals* 
     }
 }
 
+static void drag_int_clear_item_capture(FlUiCtx* ui, u32 clay_id) {
+    if (ui->hot_id == clay_id) {
+        ui->hot_id = 0;
+    }
+    if (ui->active_id == clay_id) {
+        ui->active_id = 0;
+    }
+    if (ui->focused_id == clay_id) {
+        ui->focused_id = 0;
+    }
+    ItemState* item = hashmap_get(&ui->shared->item_state, clay_id);
+    if (item != nullptr) {
+        item->state.focused = false;
+        item->state.focused_t = 0.0f;
+    }
+}
+
+static void drag_int_disable_item(FlUiCtx* ui, FlLayoutId id, FlWidgetConfig cfg, bool register_item) {
+    if (register_item) {
+        ui_item_behavior(id, (FlItemFlags)0, cfg);
+    }
+    drag_int_clear_item_capture(ui, ui_layout_id_to_clay_id(id));
+}
+
+static void drag_int_release_disabled_state(const DragIntContext* d, UiDragIntState* di) {
+    if (drag_int_owns_id(di->press_widget_id, d->body_clay_id)) {
+        di->press_widget_id = 0;
+    }
+    if (drag_int_owns_id(di->drag_widget_id, d->body_clay_id)) {
+        drag_int_release_hidden_capture(d->ui, /*schedule_warp=*/true);
+    }
+    if (drag_int_owns_id(di->edit_widget_id, d->body_clay_id)) {
+        const u32 edit_clay_id = ui_layout_id_to_clay_id(drag_int_edit_id(d->body_clay_id));
+        if (d->ui->focused_id == edit_clay_id) {
+            d->ui->focused_id = 0;
+        }
+        drag_int_clear_edit_state(di);
+    }
+}
+
+static FlDragIntResult drag_int_run_disabled(const DragIntContext* d, UiDragIntState* di) {
+    const FlLayoutId dec_id = drag_int_stepper_id(d->body_clay_id, /*right=*/false);
+    const FlLayoutId inc_id = drag_int_stepper_id(d->body_clay_id, /*right=*/true);
+    const FlWidgetConfig child_cfg = { .focusable = FlFocusable_No };
+
+    drag_int_release_disabled_state(d, di);
+    drag_int_disable_item(d->ui, d->body_id, d->cfg.widget, /*register_item=*/true);
+    drag_int_disable_item(d->ui, dec_id, child_cfg, d->box.show_steppers);
+    drag_int_disable_item(d->ui, inc_id, child_cfg, d->box.show_steppers);
+
+    const DragIntSignals empty_sigs = { .dec_id = dec_id, .inc_id = inc_id };
+    drag_int_render_body(d, &empty_sigs, /*is_dragging=*/false, /*any_hovered=*/false);
+    return (FlDragIntResult) { 0 };
+}
+
+static bool drag_int_any_hovered(const DragIntSignals* sigs) {
+    return sigs->body.hovered || sigs->dec.hovered || sigs->inc.hovered;
+}
+
 FlDragIntResult fl_drag_int_impl(FlString label, i32* value, i32 min_val, i32 max_val, FlDragIntConfig cfg) {
     if (value == nullptr) {
         return (FlDragIntResult) { 0 };
     }
 
     const DragIntContext d = drag_int_init_ctx(label, value, min_val, max_val, cfg);
-    *value = drag_int_clamp_only(*value, &d.range);
-
     UiDragIntState* di = &d.ui->drag_int;
+    if (cfg.disabled) {
+        return drag_int_run_disabled(&d, di);
+    }
+
+    *value = drag_int_clamp_only(*value, &d.range);
     if (drag_int_owns_id(di->edit_widget_id, d.body_clay_id)) {
         return drag_int_run_edit(&d, di, /*just_entered=*/false);
     }
 
     const DragIntSignals sigs = drag_int_poll_signals(&d);
     FlDragIntResult res = { .signal = sigs.body };
-    res.signal.hovered = sigs.body.hovered || sigs.dec.hovered || sigs.inc.hovered;
+    res.signal.hovered = drag_int_any_hovered(&sigs);
     bool enter_edit = false;
 
     if (drag_int_owns_id(di->drag_widget_id, d.body_clay_id)) {
