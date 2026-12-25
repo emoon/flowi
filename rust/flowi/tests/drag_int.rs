@@ -20,6 +20,8 @@ struct Probe {
     min: i32,
     max: i32,
     step: i32,
+    format: &'static str,
+    hide_steppers: bool,
     show_fill: bool,
     disabled: bool,
     visible: bool,
@@ -35,6 +37,8 @@ impl Probe {
             min,
             max,
             step: 1,
+            format: "%d bpm",
+            hide_steppers: false,
             show_fill: false,
             disabled: false,
             visible: true,
@@ -62,9 +66,10 @@ fn frame(p: &mut Probe) {
                 p.min,
                 p.max,
                 DragIntConfig {
-                    format: "%d bpm",
+                    format: p.format,
                     step: p.step,
                     show_fill: p.show_fill,
+                    hide_steppers: p.hide_steppers,
                     disabled: p.disabled,
                     width: 200.0,
                     height: 32.0,
@@ -235,13 +240,7 @@ fn emb_btn_data(pos: Vec2) -> MouseButtonData {
 }
 
 fn emb_key(key: Key, event_type: KeyEventType) -> InputEvent<'static> {
-    InputEvent::Key(KeyEvent {
-        r#type: event_type,
-        key,
-        modifiers: KeyModifier::empty(),
-        repeat: false,
-        timestamp: 0,
-    })
+    emb_key_mod(key, event_type, KeyModifier::empty())
 }
 
 fn emb_tick(app: &mut Application, p: &mut Probe) {
@@ -490,4 +489,140 @@ fn off_grid_max_step_down_and_negative_midpoint_rounding() {
 
     emb_inline_submit(&mut app, &mut p, center, "15");
     assert_eq!(p.value, 16, "+15 midpoint snaps away from zero to +16");
+}
+
+fn emb_key_mod(key: Key, event_type: KeyEventType, modifiers: KeyModifier) -> InputEvent<'static> {
+    InputEvent::Key(KeyEvent {
+        r#type: event_type,
+        key,
+        modifiers,
+        repeat: false,
+        timestamp: 0,
+    })
+}
+
+fn emb_key_tap(app: &mut Application, p: &mut Probe, key: Key, modifiers: KeyModifier) {
+    app.push_input(emb_key_mod(key, KeyEventType::Down, modifiers));
+    emb_tick(app, p);
+    app.push_input(emb_key_mod(key, KeyEventType::Up, KeyModifier::empty()));
+    emb_tick(app, p);
+}
+
+#[test]
+fn inline_edit_up_down_stepping_and_escape_revert() {
+    let _guard = APP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app =
+        Application::embedded(EmbeddedSettings::new(320, 160)).expect("embedded flowi app");
+    let mut p = Probe::new(50, -100, 100);
+    p.step = 5;
+
+    app.push_input(emb_mouse_move(Vec2::new(300.0, 140.0)));
+    emb_tick(&mut app, &mut p);
+    emb_tick(&mut app, &mut p);
+    let center = Vec2::new(
+        p.rect.pos.x + p.rect.size.x * 0.5,
+        p.rect.pos.y + p.rect.size.y * 0.5,
+    );
+
+    // Click to enter inline edit -> Up twice -> Enter commits 60.
+    emb_click(&mut app, &mut p, center);
+    assert!(p.res().editing);
+    emb_tick(&mut app, &mut p);
+
+    emb_key_tap(&mut app, &mut p, Key::Up, KeyModifier::empty());
+    assert!(p.res().editing);
+    assert_eq!(p.value, 50, "draft step must not commit bound value yet");
+    emb_key_tap(&mut app, &mut p, Key::Up, KeyModifier::empty());
+    emb_key_tap(&mut app, &mut p, Key::Enter, KeyModifier::empty());
+    assert_eq!(p.value, 60);
+    assert!(!p.res().editing);
+
+    // Re-enter at 60 -> Shift+Down steps draft by 10 * step to 10 -> Enter commits 10.
+    emb_click(&mut app, &mut p, center);
+    emb_tick(&mut app, &mut p);
+    emb_key_tap(&mut app, &mut p, Key::Down, KeyModifier::SHIFT);
+    emb_key_tap(&mut app, &mut p, Key::Enter, KeyModifier::empty());
+    assert_eq!(p.value, 10);
+
+    // Re-enter at 10 -> Shift+Up steps draft -> Escape with Shift held reverts to 10.
+    emb_click(&mut app, &mut p, center);
+    emb_tick(&mut app, &mut p);
+    emb_key_tap(&mut app, &mut p, Key::Up, KeyModifier::SHIFT);
+    app.push_input(emb_key_mod(
+        Key::Escape,
+        KeyEventType::Down,
+        KeyModifier::SHIFT,
+    ));
+    emb_tick(&mut app, &mut p);
+    assert_eq!(p.value, 10);
+    assert!(p.res().cancelled && !p.res().committed && !p.res().editing);
+    app.push_input(emb_key_mod(
+        Key::Escape,
+        KeyEventType::Up,
+        KeyModifier::empty(),
+    ));
+    emb_tick(&mut app, &mut p);
+
+    // Same-tick typed draft "72" + Up replaces selection first and steps onto 75 on Enter.
+    emb_click(&mut app, &mut p, center);
+    emb_tick(&mut app, &mut p);
+    app.push_input(InputEvent::TextInput(TextInputEvent {
+        text: RawStr::borrow("72"),
+        timestamp: 0,
+    }));
+    app.push_input(emb_key(Key::Up, KeyEventType::Down));
+    emb_tick(&mut app, &mut p);
+    app.push_input(emb_key(Key::Up, KeyEventType::Up));
+    emb_tick(&mut app, &mut p);
+    emb_key_tap(&mut app, &mut p, Key::Enter, KeyModifier::empty());
+    assert_eq!(p.value, 75);
+}
+
+#[test]
+fn signed_format_crossing_zero_renders_without_plus_zero_or_dropped_plus() {
+    let _guard = APP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = Application::new(320, 160, true);
+    app.set_test_dt(1.0 / 60.0);
+    let mut p = Probe::new(0, -4, 4);
+    p.step = 2;
+    p.hide_steppers = true;
+    p.format = "%d";
+    p.set_focus = true;
+
+    common::tick_n(&mut app, &mut p, frame, 60, "settle focused 0");
+    let ref_zero = app.read_pixels().expect("zero readback").pixels;
+
+    p.format = "+%d";
+    assert!(app.tick(&mut p, frame), "literal +0 reference");
+    let ref_plus_zero = app.read_pixels().expect("+0 readback").pixels;
+    assert_ne!(ref_zero, ref_plus_zero, "'0' and '+0' must differ visually");
+
+    p.format = "%+d";
+    p.value = 2;
+    assert!(app.tick(&mut p, frame), "+2 reference");
+    let ref_plus_two = app.read_pixels().expect("+2 readback").pixels;
+
+    // Step 2 -> 0: same-frame pixels must match "0", never "+0".
+    app.inject_key(Key::Down, true);
+    assert!(app.tick(&mut p, frame), "step 2 -> 0");
+    assert_eq!(p.value, 0);
+    assert_eq!(
+        app.read_pixels().expect("2->0 readback").pixels,
+        ref_zero,
+        "stepping 2 -> 0 must render '0' on the exact step frame"
+    );
+    app.inject_key(Key::Down, false);
+    assert!(app.tick(&mut p, frame), "down release");
+
+    // Step 0 -> 2: same-frame pixels must match "+2", never dropping "+".
+    app.inject_key(Key::Up, true);
+    assert!(app.tick(&mut p, frame), "step 0 -> 2");
+    assert_eq!(p.value, 2);
+    assert_eq!(
+        app.read_pixels().expect("0->2 readback").pixels,
+        ref_plus_two,
+        "stepping 0 -> 2 must render '+2' on the exact step frame"
+    );
+    app.inject_key(Key::Up, false);
+    assert!(app.tick(&mut p, frame), "up release");
 }

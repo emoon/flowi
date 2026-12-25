@@ -21,7 +21,8 @@ typedef struct FlDragIntConfig {
     // The display format for the value, using literal text plus one signed integer conversion (`%d` or `%i`, with
     // optional flags, bounded width and precision, and `%%` for a literal percent; max 128 bytes).
     //
-    // An empty, over-long, or unsupported format falls back to "%d".
+    // The `+` sign flag is omitted when the value is 0 (so `"%+d"` renders `+2`, `0`, and `-2`). An empty,
+    // over-long, or unsupported format falls back to "%d".
     FlString format;
     // The increment used by steppers, keyboard Up and Down, and drag snapping (0 or negative uses 1).
     //
@@ -79,8 +80,8 @@ typedef struct FlDragIntResult {
 // Call it inside a frame callback. Drag horizontally to scrub the value (hold Shift to scale by
 // `FlDragIntConfig.shift_scale`), click the hover `<` or `>` steppers, or focus the field and press Up or Down to
 // step (Shift multiplies the keyboard step by 10; Home and End jump to the range bounds). Click the field or
-// activate it with the keyboard to type a value inline (Enter commits and Escape reverts), unless
-// `FlDragIntConfig.no_inline_edit` is set.
+// activate it with the keyboard to type a value inline (Up and Down step the draft value, Enter commits, and
+// Escape reverts), unless `FlDragIntConfig.no_inline_edit` is set.
 // Draws an integer scrub field bound to `value` in `[min, max]` and returns its `FlDragIntResult`.
 //
 // If `value` is null, nothing is drawn and a zeroed `FlDragIntResult` is returned. When `FlDragIntConfig.disabled` is true,

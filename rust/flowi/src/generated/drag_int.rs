@@ -20,7 +20,8 @@ pub struct DragIntConfig<'a> {
     /// The display format for the value, using literal text plus one signed integer conversion (`%d` or `%i`, with
     /// optional flags, bounded width and precision, and `%%` for a literal percent; max 128 bytes).
     ///
-    /// An empty, over-long, or unsupported format falls back to "%d".
+    /// The `+` sign flag is omitted when the value is 0 (so `"%+d"` renders `+2`, `0`, and `-2`). An empty,
+    /// over-long, or unsupported format falls back to "%d".
     pub format: &'a str,
     /// The increment used by steppers, keyboard Up and Down, and drag snapping (0 or negative uses 1).
     ///

@@ -180,13 +180,13 @@ static i32 drag_int_step_grid(i32 prev, i64 step_count, const DragIntRange* rang
     return drag_int_clamp_i64(q * step, range);
 }
 
-static bool drag_int_parse_value(FlString text, const DragIntRange* range, i32* out_value) {
+static bool drag_int_parse_value(FlString text, const DragIntRange* range, bool snap, i32* out_value) {
     if (!range->valid) {
         return false;
     }
     const StringParseResultI64 parsed = fl_string_parse_i64(text);
     if (parsed.status == StringParseStatus_Success) {
-        *out_value = drag_int_clamp_and_snap(parsed.value, range);
+        *out_value = snap ? drag_int_clamp_and_snap(parsed.value, range) : drag_int_clamp_i64(parsed.value, range);
         return true;
     }
     if (parsed.status == StringParseStatus_Overflow) {
@@ -217,9 +217,43 @@ static bool drag_int_format_copy_cstr(FlString format, char out[UI_DRAG_INT_FORM
     return true;
 }
 
-static FlString drag_int_format_value(FlArena* arena, FlString format, i32 value) {
+static char* drag_int_find_conversion(char* fmt) {
+    for (char* p = fmt; *p != '\0'; p++) {
+        if (*p != '%') {
+            continue;
+        }
+        if (p[1] == '%') {
+            p++;
+            continue;
+        }
+        return p + 1;
+    }
+    return nullptr;
+}
+
+static void drag_int_strip_plus_flag(char* fmt) {
+    char* dst = drag_int_find_conversion(fmt);
+    if (dst == nullptr) {
+        return;
+    }
+    const char* src = dst;
+    while (*src != '\0' && strchr("-+ ", *src) != nullptr) {
+        if (*src != '+') {
+            *dst++ = *src;
+        }
+        src++;
+    }
+    if (dst != src) {
+        memmove(dst, src, strlen(src) + 1);
+    }
+}
+
+FlString ui_drag_int_format_value(FlArena* arena, FlString format, i32 value) {
     char fmt_buf[UI_DRAG_INT_FORMAT_MAX_LEN + 1];
-    const char* cfmt = drag_int_format_copy_cstr(format, fmt_buf) ? fmt_buf : nullptr;
+    char* cfmt = drag_int_format_copy_cstr(format, fmt_buf) ? fmt_buf : nullptr;
+    if (value == 0 && ui_slider_format_is_valid(cfmt, true)) {
+        drag_int_strip_plus_flag(cfmt);
+    }
     return ui_slider_format_value(arena, cfmt, (double)value, true);
 }
 
@@ -371,7 +405,7 @@ static void drag_int_commit_edit_text(const DragIntContext* d, UiDragIntState* d
         return;
     }
     i32 parsed = di->edit_start_value;
-    if (drag_int_parse_value(text, &d->range, &parsed)) {
+    if (drag_int_parse_value(text, &d->range, /*snap=*/true, &parsed)) {
         *d->value = parsed;
         res->committed = true;
     } else {
@@ -402,16 +436,56 @@ static void drag_int_handoff_focus_to_body(const DragIntContext* d) {
     ctx->focused_id = d->body_clay_id;
 }
 
+static void drag_int_clear_item_capture(FlUiCtx* ui, u32 clay_id) {
+    if (ui->hot_id == clay_id) {
+        ui->hot_id = 0;
+    }
+    if (ui->active_id == clay_id) {
+        ui->active_id = 0;
+    }
+    if (ui->focused_id == clay_id) {
+        ui->focused_id = 0;
+    }
+    ItemState* item = hashmap_get(&ui->shared->item_state, clay_id);
+    if (item != nullptr) {
+        item->state.focused = false;
+        item->state.focused_t = 0.0f;
+    }
+}
+
+static void drag_int_cancel_edit(const DragIntContext* d, UiDragIntState* di, u32 edit_clay_id, FlDragIntResult* res) {
+    *d->value = drag_int_clamp_only(di->edit_start_value, &d->range);
+    drag_int_clear_item_capture(d->ui, edit_clay_id);
+    di->edit_input->was_focused_last_frame = false;
+    di->edit_input->snapshot.valid = false;
+    di->edit_input->last_synced.valid = false;
+    res->signal.focused = false;
+    res->signal.text_changed = false;
+    res->signal.cancelled = true;
+    res->cancelled = true;
+    drag_int_clear_edit_state(di);
+}
+
+static bool drag_int_edit_cancelled(FlUiCtx* ui, FlSignal ti_sig) {
+    return ti_sig.cancelled || drag_int_cancel_pressed(ui);
+}
+
+static void drag_int_blur_edit(const DragIntContext* d, UiDragIntState* di, u32 edit_clay_id, FlDragIntResult* res) {
+    if (d->ui->focused_id == edit_clay_id) {
+        d->ui->focused_id = 0;
+    }
+    drag_int_commit_edit_text(d, di, /*force_commit=*/false, res);
+    drag_int_clear_edit_state(di);
+}
+
 static void drag_int_finish_edit(const DragIntContext* d, UiDragIntState* di, FlSignal ti_sig, u32 edit_clay_id,
                                  FlDragIntResult* res) {
     res->signal = ti_sig;
     di->edit_had_focus = di->edit_had_focus || ti_sig.focused;
     di->edit_dirty = di->edit_dirty || ti_sig.text_changed;
 
-    if (ti_sig.cancelled) {
-        *d->value = drag_int_clamp_only(di->edit_start_value, &d->range);
-        res->cancelled = true;
-        drag_int_clear_edit_state(di);
+    if (drag_int_edit_cancelled(d->ui, ti_sig)) {
+        drag_int_cancel_edit(d, di, edit_clay_id, res);
         return;
     }
     if (ti_sig.submitted) {
@@ -421,11 +495,7 @@ static void drag_int_finish_edit(const DragIntContext* d, UiDragIntState* di, Fl
         return;
     }
     if (drag_int_edit_blurred(di, d->ui, ti_sig, edit_clay_id)) {
-        if (d->ui->focused_id == edit_clay_id) {
-            d->ui->focused_id = 0;
-        }
-        drag_int_commit_edit_text(d, di, /*force_commit=*/false, res);
-        drag_int_clear_edit_state(di);
+        drag_int_blur_edit(d, di, edit_clay_id, res);
         return;
     }
 
@@ -439,6 +509,54 @@ static FlLayoutId drag_int_edit_id(u32 body_clay_id) {
     return (FlLayoutId) { .name = FL_S("drag_int_edit"), .id = (i32)ui_item_id_seed(body_clay_id, 3u) };
 }
 
+static i64 drag_int_read_arrow_step(FlUiCtx* ctx) {
+    const i64 mult = drag_int_shift_held(ctx) ? UI_DRAG_INT_KEY_SHIFT_MULT : 1;
+    const bool step_up = fl_nav_up_pressed() || ui_key_pressed(FlKey_Up);
+    const bool step_down = fl_nav_down_pressed() || ui_key_pressed(FlKey_Down);
+    fl_consume_nav_up();
+    fl_consume_nav_down();
+    if (step_up) {
+        return mult;
+    }
+    return step_down ? -mult : 0;
+}
+
+static bool drag_int_edit_can_step(const DragIntContext* d, u32 edit_clay_id) {
+    if (!d->range.nonempty || d->ui->focused_id != edit_clay_id) {
+        return false;
+    }
+    if (drag_int_cancel_pressed(d->ui)) {
+        return false;
+    }
+    return !ui_key_pressed(FlKey_Enter) && !ui_key_pressed(FlKey_Kp_Enter);
+}
+
+static void drag_int_step_edit_draft(const DragIntContext* d, UiDragIntState* di, u32 edit_clay_id,
+                                     const FlTextInputConfig* ti_cfg) {
+    if (!drag_int_edit_can_step(d, edit_clay_id)) {
+        return;
+    }
+    const i64 step_count = drag_int_read_arrow_step(d->ui);
+    if (step_count == 0) {
+        return;
+    }
+    if (d->ui->text_input_this_frame.length > 0) {
+        if (ui_text_input_paste(di->edit_input, ti_cfg, d->ui->text_input_this_frame)) {
+            di->edit_dirty = true;
+        }
+        d->ui->text_input_this_frame = (FlString) { 0 };
+    }
+    const FlString cur = ui_text_input_get_text(di->edit_input);
+    i32 base = drag_int_clamp_only(*d->value, &d->range);
+    drag_int_parse_value(cur, &d->range, /*snap=*/false, &base);
+    const i32 next = drag_int_step_grid(base, step_count, &d->range);
+    const FlString text = fl_sprintf_arena(d->ui->render_frame_allocator, "%d", next);
+    if (!fl_string_equals(cur, text)) {
+        ui_text_input_set_text(di->edit_input, text);
+        di->edit_dirty = true;
+    }
+}
+
 static FlDragIntResult drag_int_run_edit(const DragIntContext* d, UiDragIntState* di, bool just_entered) {
     FlDragIntResult res = { 0 };
     di->edit_last_frame = d->ui->frame_counter;
@@ -446,6 +564,16 @@ static FlDragIntResult drag_int_run_edit(const DragIntContext* d, UiDragIntState
 
     const FlLayoutId edit_id = drag_int_edit_id(d->body_clay_id);
     const u32 edit_clay_id = ui_layout_id_to_clay_id(edit_id);
+    const FlTextInputConfig ti_cfg = {
+        .max_length = UI_DRAG_INT_EDIT_MAX_LEN,
+        .allowed_chars = FL_S("0123456789+-"),
+        .borderless = true,
+        .revert_on_cancel = true,
+        .widget = { .id_index = edit_id.id },
+    };
+    if (!just_entered) {
+        drag_int_step_edit_draft(d, di, edit_clay_id, &ti_cfg);
+    }
     const FlColor bg = ui_hit_testable(d->theme.surface.elevated, 1);
     FlSignal ti_sig = { 0 };
 
@@ -453,13 +581,6 @@ static FlDragIntResult drag_int_run_edit(const DragIntContext* d, UiDragIntState
                       .child_alignment = ui_align(Left, Center), .padding = fl_padding_hv(FlSpacing_SM, 0),
                       .radius = corner_radius(d->box.radius), .color = bg,
                       .border = fl_border(d->theme.border.focus, d->box.border_width)) {
-        const FlTextInputConfig ti_cfg = {
-            .max_length = UI_DRAG_INT_EDIT_MAX_LEN,
-            .allowed_chars = FL_S("0123456789+-"),
-            .borderless = true,
-            .revert_on_cancel = true,
-            .widget = { .id_index = edit_id.id },
-        };
         ti_sig = ui_text_input(edit_id.name, di->edit_input, ti_cfg);
     }
 
@@ -586,19 +707,6 @@ static void drag_int_apply_step(const DragIntContext* d, i64 step_count, FlDragI
     drag_int_set_value(d, drag_int_step_grid(*d->value, step_count, &d->range), res);
 }
 
-static void drag_int_apply_arrow_step(const DragIntContext* d, FlDragIntResult* res) {
-    const i64 mult = drag_int_shift_held(d->ui) ? UI_DRAG_INT_KEY_SHIFT_MULT : 1;
-    const bool step_up = fl_nav_up_pressed() || ui_key_pressed(FlKey_Up);
-    const bool step_down = fl_nav_down_pressed() || ui_key_pressed(FlKey_Down);
-    fl_consume_nav_up();
-    fl_consume_nav_down();
-    if (step_up) {
-        drag_int_apply_step(d, mult, res);
-    } else if (step_down) {
-        drag_int_apply_step(d, -mult, res);
-    }
-}
-
 static void drag_int_apply_keyboard(const DragIntContext* d, FlSignal body_sig, FlDragIntResult* res, bool* out_edit) {
     if (!body_sig.focused || !d->range.valid) {
         return;
@@ -615,7 +723,7 @@ static void drag_int_apply_keyboard(const DragIntContext* d, FlSignal body_sig, 
         drag_int_set_value(d, d->range.max_val, res);
         return;
     }
-    drag_int_apply_arrow_step(d, res);
+    drag_int_apply_step(d, drag_int_read_arrow_step(d->ui), res);
 }
 
 static FlVec2 drag_int_logical_size(const DragIntContext* d, const ItemState* item) {
@@ -702,7 +810,7 @@ static FlColor drag_int_resolve_text_color(const DragIntContext* d, FlColor fall
 }
 
 static void drag_int_draw_content(const DragIntContext* d, FlColor text_color) {
-    const FlString value_str = drag_int_format_value(d->ui->render_frame_allocator, d->cfg.format, *d->value);
+    const FlString value_str = ui_drag_int_format_value(d->ui->render_frame_allocator, d->cfg.format, *d->value);
     const FlLayoutAlignmentX align_x = d->label.length > 0 ? LayoutAlignmentX_Left : LayoutAlignmentX_Center;
     const u16 pad_h = d->box.show_steppers ? (u16)FlSpacing_XS : (u16)FlSpacing_SM;
     const FlColor label_color = drag_int_resolve_text_color(d, d->theme.text.secondary);
@@ -823,23 +931,6 @@ static void drag_int_render_body(const DragIntContext* d, const DragIntSignals* 
         if (d->box.show_steppers) {
             drag_int_draw_stepper(d, sigs->inc_id, /*right=*/true, show_chrome, sigs->inc);
         }
-    }
-}
-
-static void drag_int_clear_item_capture(FlUiCtx* ui, u32 clay_id) {
-    if (ui->hot_id == clay_id) {
-        ui->hot_id = 0;
-    }
-    if (ui->active_id == clay_id) {
-        ui->active_id = 0;
-    }
-    if (ui->focused_id == clay_id) {
-        ui->focused_id = 0;
-    }
-    ItemState* item = hashmap_get(&ui->shared->item_state, clay_id);
-    if (item != nullptr) {
-        item->state.focused = false;
-        item->state.focused_t = 0.0f;
     }
 }
 

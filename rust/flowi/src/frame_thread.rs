@@ -422,7 +422,8 @@ impl ListUniform {
 ///
 /// Call it inside a frame callback. Drag horizontally to scrub the value (hold Shift for scaled
 /// scrubbing), click the hover `<` or `>` steppers or press Up and Down while focused to step, or
-/// click the field to type a value inline (Enter commits and Escape reverts).
+/// click the field to type a value inline (Up and Down step the draft value, Enter commits, and
+/// Escape reverts).
 pub struct DragInt;
 
 impl DragInt {

@@ -688,3 +688,191 @@ UTEST(ui_drag_int, disabling_tears_down_active_drag_edit_and_stepper_press) {
         TRUE_CHECK(d.p.value == 60, "disabling with hide_steppers cancels held stepper capture"),
         TRUE_CHECK(!d.p.last.committed && !d.p.last.changed, "restored stepper release reports no change or commit"), );
 }
+
+static bool di_capture_pixels(DiApp* d, u8* out, size_t cap, size_t* out_len) {
+    FlPixelReadback buf;
+    if (!fl_app_read_pixels(d->app, &buf)) {
+        return false;
+    }
+    const size_t total = (size_t)buf.height * (size_t)buf.stride;
+    if (total == 0 || total > cap) {
+        return false;
+    }
+    memcpy(out, buf.pixels, total);
+    *out_len = total;
+    return true;
+}
+
+static void di_shift_key_tap(DiApp* d, FlKey key) {
+    fl_app_inject_key(d->app, FlKey_Left_Shift, true);
+    fl_app_inject_key(d->app, key, true);
+    di_ticks(d, 1);
+    fl_app_inject_key(d->app, key, false);
+    fl_app_inject_key(d->app, FlKey_Left_Shift, false);
+    di_ticks(d, 1);
+}
+
+UTEST(ui_drag_int, inline_edit_up_down_stepping_and_escape_revert) {
+    DI_APP(d, 50, -100, 100, ((FlDragIntConfig) { .width = 200.0f, .height = 32.0f, .step = 5 }));
+    di_ticks(&d, 2);
+
+    const i32 cx = di_center_x(&d);
+    const i32 cy = di_center_y(&d);
+
+    // Click to enter inline edit, step Up twice (50 -> 55 -> 60), then Enter commits 60.
+    di_click_at(&d, cx, cy);
+    ASSERT_TRUE_MSG(d.p.last.editing, "click enters inline edit");
+    di_ticks(&d, 1);
+
+    di_key_tap(&d, FlKey_Up);
+    ASSERT_TRUE_CHECKS(TRUE_CHECK(d.p.last.editing, "Up during inline edit stays in edit mode"),
+                       TRUE_CHECK(d.p.value == 50, "Up steps draft without committing bound value"),
+                       TRUE_CHECK(!d.p.last.changed && !d.p.last.committed, "draft step does not report commit"), );
+    di_key_tap(&d, FlKey_Up);
+    di_key_tap(&d, FlKey_Enter);
+    ASSERT_TRUE_CHECKS(TRUE_CHECK(d.p.value == 60, "Enter commits stepped inline draft (60)"),
+                       TRUE_CHECK(!d.p.last.editing, "Enter exits inline edit"), );
+
+    // Re-enter at 60, Shift+Down steps draft by 10 * step to 10, Enter commits 10.
+    di_click_at(&d, cx, cy);
+    di_ticks(&d, 1);
+    di_shift_key_tap(&d, FlKey_Down);
+    di_key_tap(&d, FlKey_Enter);
+    ASSERT_EQ_MSG(10, d.p.value, "Enter commits Shift+Down inline draft (10)");
+
+    // Re-enter at 10, hold Shift while stepping Up and pressing Escape -> cancels and restores 10.
+    di_click_at(&d, cx, cy);
+    di_ticks(&d, 1);
+    fl_app_inject_key(d.app, FlKey_Left_Shift, true);
+    fl_app_inject_key(d.app, FlKey_Up, true);
+    di_ticks(&d, 1);
+    fl_app_inject_key(d.app, FlKey_Up, false);
+    fl_app_inject_key(d.app, FlKey_Escape, true);
+    di_ticks(&d, 1);
+    ASSERT_TRUE_CHECKS(
+        TRUE_CHECK(d.p.value == 10, "Shift+Escape after inline arrow stepping restores original 10"),
+        TRUE_CHECK(d.p.last.cancelled && !d.p.last.committed, "Shift+Escape reports cancelled only"),
+        TRUE_CHECK(!d.p.last.editing && !d.p.last.signal.focused, "Shift+Escape exits inline edit and clears focus"), );
+    fl_app_inject_key(d.app, FlKey_Escape, false);
+    fl_app_inject_key(d.app, FlKey_Left_Shift, false);
+    di_ticks(&d, 1);
+
+    // Same-tick typed text "72" + Up replaces selection first, steps onto 75, and commits on blur.
+    di_click_at(&d, cx, cy);
+    di_ticks(&d, 1);
+    fl_app_inject_text(d.app, FL_S("72"));
+    fl_app_inject_key(d.app, FlKey_Up, true);
+    di_ticks(&d, 1);
+    fl_app_inject_key(d.app, FlKey_Up, false);
+    fl_app_inject_mouse_move(d.app, 300, 140);
+    di_ticks(&d, 2);
+    fl_app_inject_mouse_button(d.app, FlMouseButton_Left, true);
+    di_ticks(&d, 1);
+    ASSERT_TRUE_CHECKS(TRUE_CHECK(d.p.value == 75, "blur commits same-tick typed+stepped draft 75"),
+                       TRUE_CHECK(d.p.last.changed && d.p.last.committed && !d.p.last.editing,
+                                  "blur after inline arrow step commits cleanly"), );
+    fl_app_inject_mouse_button(d.app, FlMouseButton_Left, false);
+    di_ticks(&d, 1);
+
+    // Off-grid max 100 with step 16 steps Down to 96 while inline-editing.
+    d.p.min_val = 0;
+    d.p.max_val = 100;
+    d.p.cfg.step = 16;
+    d.p.value = 100;
+    di_ticks(&d, 2);
+    di_click_at(&d, cx, cy);
+    di_ticks(&d, 1);
+    di_key_tap(&d, FlKey_Down);
+    di_key_tap(&d, FlKey_Enter);
+    ASSERT_EQ_MSG(96, d.p.value, "inline Down from off-grid max 100 lands on 96");
+}
+
+static bool di_pixels_match(const u8* a, size_t len_a, const u8* b, size_t len_b) {
+    return len_a > 0 && len_a == len_b && memcmp(a, b, len_a) == 0;
+}
+
+UTEST(ui_drag_int, signed_format_omits_plus_on_zero) {
+    FlArena* arena = fl_arena_create(4096, __FILE__, __LINE__);
+    ASSERT_TRUE_MSG(arena != nullptr, "arena create");
+
+    ASSERT_TRUE_CHECKS(
+        TRUE_CHECK(fl_string_equals(ui_drag_int_format_value(arena, FL_S("%+d"), 2), FL_S("+2")), "+2 keeps plus"),
+        TRUE_CHECK(fl_string_equals(ui_drag_int_format_value(arena, FL_S("%+d"), 0), FL_S("0")), "0 omits plus"),
+        TRUE_CHECK(fl_string_equals(ui_drag_int_format_value(arena, FL_S("%+d"), -2), FL_S("-2")), "-2 keeps minus"),
+        TRUE_CHECK(fl_string_equals(ui_drag_int_format_value(arena, FL_S("%+i"), 0), FL_S("0")), "%+i omits plus on 0"),
+        TRUE_CHECK(fl_string_equals(ui_drag_int_format_value(arena, FL_S("%+04d"), 0), FL_S("0000")),
+                   "%+04d keeps zero pad"),
+        TRUE_CHECK(fl_string_equals(ui_drag_int_format_value(arena, FL_S("%+-5d"), 0), FL_S("0    ")),
+                   "%+-5d keeps left align"),
+        TRUE_CHECK(fl_string_equals(ui_drag_int_format_value(arena, FL_S("%+ d"), 0), FL_S(" 0")),
+                   "%+ d keeps space flag"),
+        TRUE_CHECK(fl_string_equals(ui_drag_int_format_value(arena, FL_S("%%+%+d"), 0), FL_S("%+0")),
+                   "literal %+ stays untouched"),
+        TRUE_CHECK(fl_string_equals(ui_drag_int_format_value(arena, FL_S("gain: %+d dB"), 0), FL_S("gain: 0 dB")),
+                   "prefix/suffix preserved on 0"),
+        TRUE_CHECK(fl_string_equals(ui_drag_int_format_value(arena, FL_S("%0+4d"), 0), FL_S("0")),
+                   "invalid flag order falls back to 0"),
+        TRUE_CHECK(fl_string_equals(ui_drag_int_format_value(arena, FL_S("%+%%d"), 0), FL_S("0")),
+                   "malformed %+%%d falls back to 0"),
+        TRUE_CHECK(fl_string_equals(ui_drag_int_format_value(arena, FL_S("%+%+%d"), 0), FL_S("0")),
+                   "malformed %+%+%d falls back to 0"),
+        TRUE_CHECK(fl_string_equals(ui_drag_int_format_value(arena, FL_S("%+d %+d"), 0), FL_S("0")),
+                   "multi-conversion falls back to 0"), );
+    fl_arena_destroy(arena);
+}
+
+UTEST(ui_drag_int, signed_format_stepping_across_zero_has_no_frame_glitch) {
+    DI_APP(d, 0, -4, 4,
+           ((FlDragIntConfig) {
+               .format = FL_S("%d"), .width = 200.0f, .height = 32.0f, .step = 2, .hide_steppers = true }));
+    d.p.set_focus = true;
+    di_ticks(&d, 60);
+
+    const size_t cap = 320u * 160u * 4u;
+    u8* ref_zero = malloc(cap);
+    u8* ref_plus_zero = malloc(cap);
+    u8* ref_plus_two = malloc(cap);
+    u8* frame_px = malloc(cap);
+    ASSERT_TRUE_MSG(ref_zero != nullptr && ref_plus_zero != nullptr, "reference buffers allocated");
+    ASSERT_TRUE_MSG(ref_plus_two != nullptr && frame_px != nullptr, "step buffers allocated");
+
+    size_t len_zero = 0;
+    size_t len_pzero = 0;
+    size_t len_ptwo = 0;
+    size_t len_frame = 0;
+    const bool ok_z = di_capture_pixels(&d, ref_zero, cap, &len_zero);
+
+    d.p.cfg.format = FL_S("+%d");
+    di_ticks(&d, 1);
+    const bool ok_pz = di_capture_pixels(&d, ref_plus_zero, cap, &len_pzero);
+
+    d.p.cfg.format = FL_S("%+d");
+    d.p.value = 2;
+    di_ticks(&d, 1);
+    const bool ok_p2 = di_capture_pixels(&d, ref_plus_two, cap, &len_ptwo);
+
+    fl_app_inject_key(d.app, FlKey_Down, true);
+    di_ticks(&d, 1);
+    const bool ok_down = di_capture_pixels(&d, frame_px, cap, &len_frame);
+    const bool down_matches_zero = ok_down && di_pixels_match(frame_px, len_frame, ref_zero, len_zero);
+    const bool zero_differs_from_pzero = !di_pixels_match(ref_zero, len_zero, ref_plus_zero, len_pzero);
+    fl_app_inject_key(d.app, FlKey_Down, false);
+    di_ticks(&d, 1);
+
+    fl_app_inject_key(d.app, FlKey_Up, true);
+    di_ticks(&d, 1);
+    const bool ok_up = di_capture_pixels(&d, frame_px, cap, &len_frame);
+    const bool up_matches_ptwo = ok_up && di_pixels_match(frame_px, len_frame, ref_plus_two, len_ptwo);
+    fl_app_inject_key(d.app, FlKey_Up, false);
+    di_ticks(&d, 1);
+
+    free(ref_zero);
+    free(ref_plus_zero);
+    free(ref_plus_two);
+    free(frame_px);
+
+    ASSERT_TRUE_CHECKS(TRUE_CHECK(ok_z && ok_pz && ok_p2, "reference readbacks succeeded"),
+                       TRUE_CHECK(zero_differs_from_pzero, "'0' and '+0' produce distinct pixels"),
+                       TRUE_CHECK(down_matches_zero, "2 -> 0 renders '0' on the exact step frame"),
+                       TRUE_CHECK(up_matches_ptwo, "0 -> 2 renders '+2' on the exact step frame"), );
+}

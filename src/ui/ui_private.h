@@ -796,6 +796,9 @@ void ui_set_physical_keyboard_available(FlUiCtx* ctx, bool available);
 void ui_virtual_keyboard_update_and_render(FlUiCtx* ctx);
 void ui_virtual_keyboard_finish_if_inactive(FlUiCtx* ctx);
 
+// Validate a slider/DragInt printf format string (same grammar as ui_slider_format_value).
+bool ui_slider_format_is_valid(const char* format, bool is_int);
+
 // Format a slider's display value into arena. Int sliders apply the format to the rounded integer value (so
 // arbitrary int formats like "%3d" or "%d ms" are well-defined and a nullptr format falls back to "%d"); float
 // sliders apply it to the value (nullptr falls back to "%.2f").
@@ -804,6 +807,9 @@ FlString ui_slider_format_value(FlArena* arena, const char* format, double value
 // Context-scoped hidden-cursor relative drag capture (used by public wrappers and DragInt).
 void ui_hidden_drag_begin(FlUiCtx* ctx, float scale, FlVec2 press_pos);
 void ui_hidden_drag_end(FlUiCtx* ctx, bool schedule_warp);
+
+// Format a DragInt display value into arena, omitting the '+' sign flag when value is 0.
+FlString ui_drag_int_format_value(FlArena* arena, FlString format, i32 value);
 
 // Releases active DragInt hidden-cursor capture and stale edit state at frame end or context destruction.
 void ui_drag_int_end_frame(FlUiCtx* ctx);

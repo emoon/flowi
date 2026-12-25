@@ -456,7 +456,7 @@ static bool slider_consume_percent(const char** cursor, bool is_int, bool* found
     return true;
 }
 
-static bool slider_format_is_valid(const char* format, bool is_int) {
+bool ui_slider_format_is_valid(const char* format, bool is_int) {
     if (!slider_format_has_valid_bounds(format)) {
         return false;
     }
@@ -476,7 +476,7 @@ static bool slider_format_is_valid(const char* format, bool is_int) {
 
 FlString ui_slider_format_value(FlArena* arena, const char* format, double value, bool is_int) {
     const char* fallback = is_int ? "%d" : "%.2f";
-    const char* safe_fmt = slider_format_is_valid(format, is_int) ? format : fallback;
+    const char* safe_fmt = ui_slider_format_is_valid(format, is_int) ? format : fallback;
     if (is_int) {
         return fl_sprintf_arena(arena, safe_fmt, slider_round_to_int(value, INT_MIN, INT_MAX));
     }
