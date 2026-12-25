@@ -5,8 +5,9 @@
 use std::sync::Mutex;
 
 use flowi::{
-    col, fixed, grow, Application, ListUniform, ListUniformAlign, ListUniformOpts,
-    ListUniformResult, ScrollbarDisplayMode,
+    col, fixed, grow, Application, Key, LayoutAlignmentY, ListUniform, ListUniformAlign,
+    ListUniformOpts, ListUniformResult, ListUniformRowSignal, ListUniformZone,
+    ScrollbarDisplayMode, Text, TextConfig,
 };
 
 mod common;
@@ -170,10 +171,17 @@ fn frame_guards_panic_cleanly_without_app_and_allow_between_frame_commands() {
         ListUniformOpts::default()
     ))
     .is_err());
+    assert!(std::panic::catch_unwind(|| ListUniform::item_begin_split(0)).is_err());
+    assert!(std::panic::catch_unwind(ListUniform::item_gutter_begin).is_err());
+    assert!(std::panic::catch_unwind(ListUniform::item_gutter_end).is_err());
+    assert!(std::panic::catch_unwind(ListUniform::item_body_begin).is_err());
+    assert!(std::panic::catch_unwind(ListUniform::item_body_end).is_err());
     assert!(std::panic::catch_unwind(ListUniform::end).is_err());
+    assert!(std::panic::catch_unwind(|| ListUniform::scroll_offset_x("no_app")).is_err());
+    assert!(std::panic::catch_unwind(|| ListUniform::set_scroll_offset_x("no_app", 10.0)).is_err());
 
     // With a live Application between frames: begin/end still require an active frame,
-    // while scroll_offset/set_scroll_offset/scroll_to_row/ensure_visible work cleanly between frames.
+    // while scroll_offset/set_scroll_offset/scroll_offset_x/set_scroll_offset_x/scroll_to_row/ensure_visible work cleanly between frames.
     let mut app = Application::new(400, 300, true);
     assert!(std::panic::catch_unwind(|| ListUniform::begin(
         "outside",
@@ -181,22 +189,148 @@ fn frame_guards_panic_cleanly_without_app_and_allow_between_frame_commands() {
         ListUniformOpts::default()
     ))
     .is_err());
+    assert!(std::panic::catch_unwind(|| ListUniform::item_begin_split(0)).is_err());
     assert!(std::panic::catch_unwind(ListUniform::end).is_err());
 
     let opts = ListUniformOpts {
         height_hint: 24.0,
         gap: 2.0,
+        content_width: 600.0,
         ..Default::default()
     };
     let mut probe = Probe::new("rs_between_frames", 100_000, opts);
 
-    // Queue scroll_to_row between frames before frame 1.
+    // Queue scroll_to_row and set_scroll_offset_x between frames before frame 1.
     ListUniform::scroll_to_row(probe.id, 12_345, ListUniformAlign::Top);
+    ListUniform::set_scroll_offset_x(probe.id, 125.0);
     common::tick_n(&mut app, &mut probe, frame, 2, "measure and apply");
     assert!((ListUniform::scroll_offset(probe.id) - 12_345.0 * 26.0).abs() < 1e-6);
+    assert!((ListUniform::scroll_offset_x(probe.id) - 125.0).abs() < 0.5);
 
     // Set offset directly between frames and verify after next frame.
     ListUniform::set_scroll_offset(probe.id, 54_321.5);
     assert!(app.tick(&mut probe, frame), "apply between-frame offset");
     assert!((probe.result().scroll_offset - 54_321.5).abs() < 1e-9);
+}
+
+#[test]
+fn out_of_scope_item_and_end_calls_are_safe_noops_in_open_frame() {
+    let _guard = APP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = Application::new(400, 300, true);
+    let mut out_of_scope_ok = false;
+    assert!(app.tick(&mut out_of_scope_ok, |ok: &mut bool| {
+        let before = ListUniform::item_begin_split(0);
+        assert_eq!(before.hovered_zone, ListUniformZone::None);
+        assert_eq!(before.clicked_zone, ListUniformZone::None);
+        ListUniform::item_gutter_begin();
+        ListUniform::item_gutter_end();
+        ListUniform::item_body_begin();
+        ListUniform::item_body_end();
+        ListUniform::item_begin(0);
+        ListUniform::item_end();
+        let empty = ListUniform::end();
+        assert!(!empty.viewport_measured);
+
+        let range = ListUniform::begin("rs_scope_reset", 4, ListUniformOpts::default());
+        for i in range.start..range.end {
+            ListUniform::item_begin(i);
+            ListUniform::item_end();
+        }
+        let _ = ListUniform::end();
+
+        let after = ListUniform::item_begin_split(0);
+        assert_eq!(after.hovered_zone, ListUniformZone::None);
+        let after_end = ListUniform::end();
+        assert!(!after_end.viewport_measured);
+        *ok = true;
+    }));
+    assert!(out_of_scope_ok);
+}
+
+struct SplitProbe {
+    id: &'static str,
+    opts: ListUniformOpts,
+    row0: Option<ListUniformRowSignal>,
+    result: Option<ListUniformResult>,
+}
+
+fn split_frame(p: &mut SplitProbe) {
+    col! { width: fixed!(300.0), height: fixed!(240.0) {
+        let range = ListUniform::begin(p.id, 80, p.opts);
+        for i in range.start..range.end {
+            let sig = ListUniform::item_begin_split(i);
+            if i == 0 {
+                p.row0 = Some(sig);
+            }
+            ListUniform::item_gutter_begin();
+            Text::styled("0001", TextConfig { no_wrap: true, ..Default::default() });
+            ListUniform::item_gutter_end();
+            ListUniform::item_body_begin();
+            Text::styled("mov ", TextConfig { no_wrap: true, ..Default::default() });
+            Text::styled("eax, ebx", TextConfig { no_wrap: true, ..Default::default() });
+            ListUniform::item_body_end();
+            ListUniform::item_end();
+        }
+        p.result = Some(ListUniform::end());
+    }}
+}
+
+#[test]
+fn pinned_gutter_shift_wheel_and_split_hit_testing() {
+    let _guard = APP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = Application::new(400, 300, true);
+    app.set_test_dt(1.0 / 60.0);
+    let mut probe = SplitProbe {
+        id: "rs_uniform_split",
+        opts: ListUniformOpts {
+            height_hint: 24.0,
+            gap: 2.0,
+            scrollbar_mode: ScrollbarDisplayMode::Always,
+            pinned_gutter_width: 60.0,
+            content_width: 600.0,
+            horizontal_scrollbar_mode: ScrollbarDisplayMode::Always,
+            row_align_y: LayoutAlignmentY::Center,
+            ..Default::default()
+        },
+        row0: None,
+        result: None,
+    };
+
+    app.inject_mouse_move(150, 120);
+    common::tick_n(&mut app, &mut probe, split_frame, 3, "settle split layout");
+
+    let res = probe.result.expect("result populated");
+    // 300 - 16 (vbar) - 60 (gutter) = 224 body viewport; 600 - 224 = 376 max_scroll_x.
+    assert!((res.max_scroll_x - 376.0).abs() < 0.5);
+
+    // Shift + vertical wheel scrolls horizontally without moving vertical scroll.
+    app.inject_key(Key::Left_Shift, true);
+    app.inject_wheel(0.0, -3.0);
+    assert!(app.tick(&mut probe, split_frame), "shift wheel tick");
+    app.inject_key(Key::Left_Shift, false);
+    common::tick_n(
+        &mut app,
+        &mut probe,
+        split_frame,
+        60,
+        "settle smooth hscroll",
+    );
+    let scrolled = probe.result.expect("scrolled result");
+    assert!(scrolled.scroll_offset_x > 70.0);
+    assert!(scrolled.scroll_offset.abs() < 0.01);
+
+    // Click row 0 in pinned gutter (x = 30, y = 12).
+    common::click_at(&mut app, &mut probe, split_frame, 30, 12);
+    let row0 = probe.row0.expect("row 0 emitted");
+    assert_eq!(row0.hovered_zone, ListUniformZone::Gutter);
+    assert_eq!(row0.clicked_zone, ListUniformZone::Gutter);
+    assert!(row0.gutter.clicked && !row0.body.clicked);
+
+    // Click row 0 in scrollable body (x = 110, y = 12) and check scrolled body mouse_pos.x.
+    common::click_at(&mut app, &mut probe, split_frame, 110, 12);
+    let row0 = probe.row0.expect("row 0 emitted");
+    let sx = probe.result.expect("body click result").scroll_offset_x;
+    assert_eq!(row0.hovered_zone, ListUniformZone::Body);
+    assert_eq!(row0.clicked_zone, ListUniformZone::Body);
+    assert!((row0.body.mouse_pos.x - (50.0 + sx)).abs() < 0.75);
 }

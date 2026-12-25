@@ -182,10 +182,15 @@ fn ui_context_or_open_frame_guard(entry_point: &str) -> MutexGuard<'static, Opti
 
 /// A scrolling list of same-height rows, addressed by index.
 ///
-/// Each frame, call [`ListUniform::begin`] with the number of rows. For each index in the range it
-/// returns, call [`ListUniform::item_begin`], draw the row, and call [`ListUniform::item_end`].
-/// Then call [`ListUniform::end`] to close the list and inspect the measured viewport and exact
-/// visible row range.
+/// Each frame, call [`ListUniform::begin`] with the number of rows. For plain rows, call
+/// [`ListUniform::item_begin`], draw the row, and call [`ListUniform::item_end`] for each index in
+/// the range.
+///
+/// For a pinned left gutter and horizontally scrollable body with split-zone hit testing, call
+/// [`ListUniform::item_begin_split`], draw the gutter between [`ListUniform::item_gutter_begin`]
+/// and [`ListUniform::item_gutter_end`], draw the body between [`ListUniform::item_body_begin`]
+/// and [`ListUniform::item_body_end`], and call [`ListUniform::item_end`]. Finish the list with
+/// [`ListUniform::end`] to inspect the measured viewport, scroll offsets, and exact visible range.
 pub struct ListUniform;
 
 impl ListUniform {
@@ -223,7 +228,70 @@ impl ListUniform {
         unsafe { sys::fl_list_uniform_item_begin(index) }
     }
 
-    /// Ends the row started with [`ListUniform::item_begin`].
+    /// Starts the row at `index` for split gutter/body layout and returns its split-zone
+    /// interaction signals.
+    ///
+    /// Inside the row, draw the pinned gutter between [`ListUniform::item_gutter_begin`] and
+    /// [`ListUniform::item_gutter_end`] and the scrollable body between
+    /// [`ListUniform::item_body_begin`] and [`ListUniform::item_body_end`], then close the row
+    /// with [`ListUniform::item_end`].
+    ///
+    /// # Panics
+    /// Panics unless an active UI frame is open on the calling thread.
+    #[inline]
+    pub fn item_begin_split(index: u32) -> sys::ListUniformRowSignal {
+        let _frame = open_frame_guard("ListUniform::item_begin_split");
+        // SAFETY: `_frame` verified an active native UI frame on this thread.
+        unsafe { sys::fl_list_uniform_item_begin_split(index) }
+    }
+
+    /// Starts the stationary pinned left gutter cell of the current row started with
+    /// [`ListUniform::item_begin_split`].
+    ///
+    /// # Panics
+    /// Panics unless an active UI frame is open on the calling thread.
+    #[inline]
+    pub fn item_gutter_begin() {
+        let _frame = open_frame_guard("ListUniform::item_gutter_begin");
+        // SAFETY: `_frame` verified an active native UI frame on this thread.
+        unsafe { sys::fl_list_uniform_item_gutter_begin() }
+    }
+
+    /// Ends the pinned left gutter cell started with [`ListUniform::item_gutter_begin`].
+    ///
+    /// # Panics
+    /// Panics unless an active UI frame is open on the calling thread.
+    #[inline]
+    pub fn item_gutter_end() {
+        let _frame = open_frame_guard("ListUniform::item_gutter_end");
+        // SAFETY: `_frame` verified an active native UI frame on this thread.
+        unsafe { sys::fl_list_uniform_item_gutter_end() }
+    }
+
+    /// Starts the horizontally scrollable body cell of the current row started with
+    /// [`ListUniform::item_begin_split`].
+    ///
+    /// # Panics
+    /// Panics unless an active UI frame is open on the calling thread.
+    #[inline]
+    pub fn item_body_begin() {
+        let _frame = open_frame_guard("ListUniform::item_body_begin");
+        // SAFETY: `_frame` verified an active native UI frame on this thread.
+        unsafe { sys::fl_list_uniform_item_body_begin() }
+    }
+
+    /// Ends the scrollable body cell started with [`ListUniform::item_body_begin`].
+    ///
+    /// # Panics
+    /// Panics unless an active UI frame is open on the calling thread.
+    #[inline]
+    pub fn item_body_end() {
+        let _frame = open_frame_guard("ListUniform::item_body_end");
+        // SAFETY: `_frame` verified an active native UI frame on this thread.
+        unsafe { sys::fl_list_uniform_item_body_end() }
+    }
+
+    /// Ends the row started with [`ListUniform::item_begin`] or [`ListUniform::item_begin_split`].
     ///
     /// # Panics
     /// Panics unless an active UI frame is open on the calling thread.
@@ -234,7 +302,7 @@ impl ListUniform {
         unsafe { sys::fl_list_uniform_item_end() }
     }
 
-    /// Ends the list and returns the measured viewport, scroll offset and exact visible row range
+    /// Ends the list and returns the measured viewport, scroll offsets and exact visible row range
     /// for this frame.
     ///
     /// # Panics
@@ -277,6 +345,39 @@ impl ListUniform {
         // SAFETY: `_frame` verified a live UI context on this thread; `RawStr::borrow` is valid
         // for the synchronous call and the C hashmap copies the key bytes into its arena.
         unsafe { sys::fl_list_uniform_set_scroll_offset(sys::RawStr::borrow(id), offset) }
+    }
+
+    /// Returns the horizontal scroll offset of list `id`, in logical pixels (0 if the list has no
+    /// state yet).
+    ///
+    /// # Panics
+    /// Panics unless a live [`Application`](crate::Application) with a UI context or an active UI
+    /// frame owns the calling thread.
+    #[inline]
+    pub fn scroll_offset_x(id: impl AsRef<str>) -> f32 {
+        let id = id.as_ref();
+        let _frame = ui_context_or_open_frame_guard("ListUniform::scroll_offset_x");
+        // SAFETY: `_frame` verified a live UI context on this thread; `RawStr::borrow` is valid
+        // for the synchronous hashmap lookup.
+        unsafe { sys::fl_list_uniform_scroll_offset_x(sys::RawStr::borrow(id)) }
+    }
+
+    /// Sets the horizontal scroll offset of list `id`, in logical pixels.
+    ///
+    /// Cancels any smooth horizontal scroll. Negative or non-finite values clamp to 0;
+    /// [`ListUniform::begin`] clamps values past [`ListUniformResult::max_scroll_x`](crate::ListUniformResult#structfield.max_scroll_x)
+    /// once the viewport is measured.
+    ///
+    /// # Panics
+    /// Panics unless a live [`Application`](crate::Application) with a UI context or an active UI
+    /// frame owns the calling thread.
+    #[inline]
+    pub fn set_scroll_offset_x(id: impl AsRef<str>, offset: f32) {
+        let id = id.as_ref();
+        let _frame = ui_context_or_open_frame_guard("ListUniform::set_scroll_offset_x");
+        // SAFETY: `_frame` verified a live UI context on this thread; `RawStr::borrow` is valid
+        // for the synchronous call and the C hashmap copies the key bytes into its arena.
+        unsafe { sys::fl_list_uniform_set_scroll_offset_x(sys::RawStr::borrow(id), offset) }
     }
 
     /// Scrolls list `id` so that the zero-based `row` is placed at `align` inside the viewport.

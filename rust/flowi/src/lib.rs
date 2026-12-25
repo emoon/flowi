@@ -163,10 +163,15 @@ pub use crate::sys::{
 /// [`List::begin`] takes, and the per-frame [`ListResult`] [`List::end`] returns) are this crate's own.
 pub use crate::sys::ListRange;
 
-/// The value types for [`ListUniform`]: alignment mode ([`ListUniformAlign`]), per-frame options
-/// ([`ListUniformOpts`]), the buffered draw window returned by [`ListUniform::begin`] ([`ListUniformRange`]),
-/// and the measured viewport and exact visible range returned by [`ListUniform::end`] ([`ListUniformResult`]).
-pub use crate::sys::{ListUniformAlign, ListUniformOpts, ListUniformRange, ListUniformResult};
+/// The value types for [`ListUniform`]: alignment mode ([`ListUniformAlign`]), row hit zone
+/// ([`ListUniformZone`]), per-frame options ([`ListUniformOpts`]), split-zone row signals
+/// ([`ListUniformRowSignal`]), the buffered draw window returned by [`ListUniform::begin`]
+/// ([`ListUniformRange`]), and the measured viewport and exact visible range returned by
+/// [`ListUniform::end`] ([`ListUniformResult`]).
+pub use crate::sys::{
+    ListUniformAlign, ListUniformOpts, ListUniformRange, ListUniformResult, ListUniformRowSignal,
+    ListUniformZone,
+};
 
 /// Where a [`List`] drag-reorder lands, relative to a target stable id. A [`List`] yields
 /// Before or After.
@@ -692,6 +697,8 @@ mod public_surface_guard {
         crate::ListUniformOpts = crate::sys::ListUniformOpts,
         crate::ListUniformRange = crate::sys::ListUniformRange,
         crate::ListUniformResult = crate::sys::ListUniformResult,
+        crate::ListUniformRowSignal = crate::sys::ListUniformRowSignal,
+        crate::ListUniformZone = crate::sys::ListUniformZone,
         crate::LogLevel = crate::sys::LogLevel,
         crate::MenuClosePolicy = crate::sys::MenuClosePolicy,
         crate::MouseButton = crate::sys::MouseButton,

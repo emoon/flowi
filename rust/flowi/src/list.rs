@@ -648,6 +648,10 @@ impl Default for sys::ListUniformOpts {
             gap: 0.0,
             scroll_to: 0,
             scrollbar_mode: sys::ScrollbarDisplayMode::Never,
+            pinned_gutter_width: 0.0,
+            content_width: 0.0,
+            horizontal_scrollbar_mode: sys::ScrollbarDisplayMode::Never,
+            row_align_y: sys::LayoutAlignmentY::Top,
         }
     }
 }

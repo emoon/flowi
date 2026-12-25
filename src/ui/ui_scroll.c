@@ -282,6 +282,11 @@ FlSignal ui_scrollbar_impl(float* value, FlScrollbarConfig cfg) {
     return scrollbar_on_track(value, cfg, (ScrollbarTrack) { 0 });
 }
 
+static FlLayoutId overlay_bar_id(FlUiCtx* ctx, u32 owner_id, bool horizontal) {
+    const char* fmt = horizontal ? "_sbh_%u" : "_sb_%u";
+    return (FlLayoutId) { .name = fl_sprintf_arena(ctx->render_frame_allocator, fmt, owner_id) };
+}
+
 static bool overlay_bar_shown(const FlUiCtx* ctx, u32 owner_id, FlScrollbarDisplayMode mode, FlLayoutId bar_id) {
     if (mode != FlScrollbarDisplayMode_Auto) {
         return mode == FlScrollbarDisplayMode_Always;
@@ -294,42 +299,95 @@ float ui_scroll_overlay_bar_reserve(void) {
     return SCROLLBAR_WIDTH + 4.0f;
 }
 
-FlSignal ui_scroll_overlay_bar(u32 owner_id, FlScrollbarDisplayMode mode, ScrollExtent extent, float* normalized) {
-    if (extent.content <= extent.viewport || mode == FlScrollbarDisplayMode_Never) {
-        return (FlSignal) { 0 };
-    }
-    FlUiCtx* ctx = g_ui_ctx;
-    FlLayoutId bar_id = { .name = fl_sprintf_arena(ctx->render_frame_allocator, "_sb_%u", owner_id) };
-    if (!overlay_bar_shown(ctx, owner_id, mode, bar_id)) {
-        return (FlSignal) { 0 };
-    }
-
-    FlSignal signal = { 0 };
-    f32 strip = extent.bar_strip > SCROLLBAR_WIDTH ? extent.bar_strip : SCROLLBAR_WIDTH;
-    f32 bar_length = (f32)extent.viewport / ui_scale_or_one(ctx->ui_scale);
-    ScrollbarTrack track = {
-        .length = bar_length - SCROLLBAR_PADDING * 2.0f,
+static ScrollbarTrack overlay_bar_track(f32 strip, f32 track_length) {
+    return (ScrollbarTrack) {
+        .length = track_length,
         .inset_near = (u16)(strip - SCROLLBAR_WIDTH + SCROLLBAR_PADDING),
         .inset_far = (u16)SCROLLBAR_PADDING,
         .end_pad = (u16)SCROLLBAR_PADDING,
     };
+}
+
+typedef struct OverlayBarFloatLayout {
+    FlLayoutId float_id;
+    FlFloatingAttachPoint attach;
+    FlLayoutSizing sizing;
+} OverlayBarFloatLayout;
+
+static OverlayBarFloatLayout overlay_bar_float_layout(ScrollOverlayBarSpec spec, f32 bar_length, f32 strip) {
+    if (spec.horizontal) {
+        return (OverlayBarFloatLayout) {
+            .float_id = { .name = FL_S("_scrollbar_h_float"), .id = (int)spec.owner_id },
+            .attach = FlFloatingAttachPoint_LeftBottom,
+            .sizing = { sizing_fixed(bar_length), sizing_fixed(strip) },
+        };
+    }
+    return (OverlayBarFloatLayout) {
+        .float_id = { .name = FL_S("_scrollbar_float"), .id = (int)spec.owner_id },
+        .attach = FlFloatingAttachPoint_RightTop,
+        .sizing = { sizing_fixed(strip), sizing_fixed(bar_length) },
+    };
+}
+
+ScrollOverlayBarResult ui_scroll_overlay_bar_axis(ScrollOverlayBarSpec spec, float* normalized) {
+    ScrollOverlayBarResult result = { 0 };
+    if (spec.extent.content <= spec.extent.viewport || spec.mode == FlScrollbarDisplayMode_Never) {
+        return result;
+    }
+    FlUiCtx* ctx = g_ui_ctx;
+    FlLayoutId bar_id = overlay_bar_id(ctx, spec.owner_id, spec.horizontal);
+    if (!overlay_bar_shown(ctx, spec.owner_id, spec.mode, bar_id)) {
+        return result;
+    }
+
+    f32 strip = max(spec.extent.bar_strip, SCROLLBAR_WIDTH);
+    f32 bar_length = spec.bar_length_px / scroll_axis_scale(ctx, !spec.horizontal);
+    if (bar_length <= SCROLLBAR_PADDING * 2.0f) {
+        return result;
+    }
+    f32 track_len = bar_length - SCROLLBAR_PADDING * 2.0f;
+    ScrollbarTrack track = overlay_bar_track(strip, track_len);
     FlScrollbarConfig cfg = {
-        .orientation = FlScrollbarOrientation_Vertical,
+        .orientation = spec.horizontal ? FlScrollbarOrientation_Horizontal : FlScrollbarOrientation_Vertical,
         .min = 0.0f,
         .max = 1.0f,
-        .viewport_ratio = (f32)(extent.viewport / extent.content),
+        .viewport_ratio = (f32)(spec.extent.viewport / spec.extent.content),
         .width = strip,
+        .min_thumb_size = spec.horizontal ? min(SCROLLBAR_MIN_THUMB_SIZE, track_len * 0.5f) : SCROLLBAR_MIN_THUMB_SIZE,
         .widget = { .id_override = bar_id.name },
     };
 
-    ui_floating_area_id(ID_INT("_scrollbar_float", (int)owner_id), .attach_to = FlFloatingAttachTo_Parent,
-                        .parent_attach = FlFloatingAttachPoint_RightTop,
-                        .element_attach = FlFloatingAttachPoint_RightTop,
-                        .pointer_capture = FlFloatingPointerCapture_Passthrough,
-                        .sizing = { sizing_fixed(strip), sizing_fixed(bar_length) }) {
-        signal = scrollbar_on_track(normalized, cfg, track);
+    OverlayBarFloatLayout fl = overlay_bar_float_layout(spec, bar_length, strip);
+    ui_floating_area_id(fl.float_id, .attach_to = FlFloatingAttachTo_Parent, .parent_attach = fl.attach,
+                        .element_attach = fl.attach, .pointer_capture = FlFloatingPointerCapture_Passthrough,
+                        .sizing = fl.sizing) {
+        result.signal = scrollbar_on_track(normalized, cfg, track);
     }
-    return signal;
+    result.shown = true;
+    return result;
+}
+
+FlSignal ui_scroll_overlay_bar(u32 owner_id, FlScrollbarDisplayMode mode, ScrollExtent extent, float* normalized) {
+    return ui_scroll_overlay_bar_axis(
+               (ScrollOverlayBarSpec) {
+                   .owner_id = owner_id,
+                   .mode = mode,
+                   .extent = extent,
+                   .bar_length_px = (f32)extent.viewport,
+                   .horizontal = false,
+               },
+               normalized)
+        .signal;
+}
+
+void ui_scroll_overlay_corner(u32 owner_id, f32 strip) {
+    f32 size = strip > SCROLLBAR_WIDTH ? strip : SCROLLBAR_WIDTH;
+    ui_floating_area_id(
+        ID_INT("_scrollbar_corner", (int)owner_id), .attach_to = FlFloatingAttachTo_Parent,
+        .parent_attach = FlFloatingAttachPoint_RightBottom, .element_attach = FlFloatingAttachPoint_RightBottom,
+        .pointer_capture = FlFloatingPointerCapture_Capture, .sizing = { sizing_fixed(size), sizing_fixed(size) }) {
+        ui_layout_area(.sizing = { sizing_grow(0), sizing_grow(0) }, .color = UI_HIT_TEST_FILL(1)) {}
+    }
 }
 
 static void render_vertical_scrollbar(ScrollAreaState* state, FlScrollbarDisplayMode scrollbar_mode,

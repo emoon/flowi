@@ -25,10 +25,14 @@ void list_uniform_destroy(FlListUniformContext* self);
 // default.
 ListRowGeometry list_uniform_geometry(const FlUiCtx* ctx, f32 row_height, f32 gap, u32 count);
 
-// What list_uniform_begin_rows does about scrolling this frame.
+// What list_uniform_begin_rows does about scrolling and split row layout this frame.
 typedef struct ListUniformScroll {
     u32 scroll_to; // Row to bring into view, as its index plus one; 0 leaves the scroll position alone
     FlScrollbarDisplayMode scrollbar_mode;
+    f32 pinned_gutter_width;
+    f32 content_width;
+    FlScrollbarDisplayMode horizontal_scrollbar_mode;
+    FlLayoutAlignmentY row_align_y;
 } ListUniformScroll;
 
 // The container's rect in window-space physical pixels.

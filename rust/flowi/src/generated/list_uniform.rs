@@ -8,8 +8,13 @@
 
 /// A scrolling list of same-height rows, addressed by index.
 ///
-/// Each frame, call `ListUniform::begin` with the number of rows. For each index in the range it returns, call
-/// `ListUniform::item_begin`, draw the row, and call `ListUniform::item_end`. Then call `ListUniform::end` or
+/// Each frame, call `ListUniform::begin` with the number of rows. For plain rows, call `ListUniform::item_begin`,
+/// draw the row, and call `ListUniform::item_end` for each index in the range.
+///
+/// For a pinned left gutter and horizontally scrollable body with split-zone hit testing, call
+/// `ListUniform::item_begin_split`, draw the gutter between `ListUniform::item_gutter_begin` and
+/// `ListUniform::item_gutter_end`, draw the body between `ListUniform::item_body_begin` and
+/// `ListUniform::item_body_end`, and call `ListUniform::item_end`. Finish the list with `ListUniform::end` or
 /// `ListUniform::end_result`.
 ///
 /// Only the rows on screen are drawn. This list only scrolls: for selection, keyboard navigation and row
@@ -34,7 +39,46 @@ impl ListUniform {
         unsafe { crate::sys::fl_list_uniform_item_begin(index) }
     }
 
-    /// Ends the row started with `ListUniform::item_begin`.
+    /// Starts the row at `index` for split gutter/body layout and returns its split-zone interaction signals.
+    ///
+    /// Inside the row, draw the pinned gutter between `ListUniform::item_gutter_begin` and
+    /// `ListUniform::item_gutter_end` and the scrollable body between `ListUniform::item_body_begin` and
+    /// `ListUniform::item_body_end`, then close the row with `ListUniform::item_end`.
+    #[inline]
+    pub fn item_begin_split(index: u32) -> crate::sys::ListUniformRowSignal {
+        let _frame = crate::frame_thread::frame_thread_guard("ListUniform::item_begin_split");
+        unsafe { crate::sys::fl_list_uniform_item_begin_split(index) }
+    }
+
+    /// Starts the stationary pinned left gutter cell of the current row started with `ListUniform::item_begin_split`.
+    #[inline]
+    pub fn item_gutter_begin() {
+        let _frame = crate::frame_thread::frame_thread_guard("ListUniform::item_gutter_begin");
+        unsafe { crate::sys::fl_list_uniform_item_gutter_begin() }
+    }
+
+    /// Ends the pinned left gutter cell started with `ListUniform::item_gutter_begin`.
+    #[inline]
+    pub fn item_gutter_end() {
+        let _frame = crate::frame_thread::frame_thread_guard("ListUniform::item_gutter_end");
+        unsafe { crate::sys::fl_list_uniform_item_gutter_end() }
+    }
+
+    /// Starts the horizontally scrollable body cell of the current row started with `ListUniform::item_begin_split`.
+    #[inline]
+    pub fn item_body_begin() {
+        let _frame = crate::frame_thread::frame_thread_guard("ListUniform::item_body_begin");
+        unsafe { crate::sys::fl_list_uniform_item_body_begin() }
+    }
+
+    /// Ends the scrollable body cell started with `ListUniform::item_body_begin`.
+    #[inline]
+    pub fn item_body_end() {
+        let _frame = crate::frame_thread::frame_thread_guard("ListUniform::item_body_end");
+        unsafe { crate::sys::fl_list_uniform_item_body_end() }
+    }
+
+    /// Ends the row started with `ListUniform::item_begin` or `ListUniform::item_begin_split`.
     #[inline]
     pub fn item_end() {
         let _frame = crate::frame_thread::frame_thread_guard("ListUniform::item_end");
@@ -48,7 +92,7 @@ impl ListUniform {
         unsafe { crate::sys::fl_list_uniform_end() }
     }
 
-    /// Ends the list and returns the measured viewport, scroll offset and exact visible row range for this frame.
+    /// Ends the list and returns the measured viewport, scroll offsets and exact visible row range for this frame.
     #[inline]
     pub fn end_result() -> crate::sys::ListUniformResult {
         let _frame = crate::frame_thread::frame_thread_guard("ListUniform::end_result");
@@ -72,6 +116,25 @@ impl ListUniform {
         let id = id.as_ref();
         let _frame = crate::frame_thread::frame_thread_guard("ListUniform::set_scroll_offset");
         unsafe { crate::sys::fl_list_uniform_set_scroll_offset(crate::sys::RawStr::borrow(id), offset) }
+    }
+
+    /// Returns the horizontal scroll offset of list `id`, in logical pixels (0 if the list has no state yet).
+    #[inline]
+    pub fn scroll_offset_x(id: impl AsRef<str>) -> f32 {
+        let id = id.as_ref();
+        let _frame = crate::frame_thread::frame_thread_guard("ListUniform::scroll_offset_x");
+        unsafe { crate::sys::fl_list_uniform_scroll_offset_x(crate::sys::RawStr::borrow(id)) }
+    }
+
+    /// Sets the horizontal scroll offset of list `id`, in logical pixels.
+    ///
+    /// Cancels any smooth horizontal scroll. Negative or non-finite values clamp to 0; `ListUniform::begin` clamps
+    /// values past `ListUniformResult.max_scroll_x` once the viewport is measured.
+    #[inline]
+    pub fn set_scroll_offset_x(id: impl AsRef<str>, offset: f32) {
+        let id = id.as_ref();
+        let _frame = crate::frame_thread::frame_thread_guard("ListUniform::set_scroll_offset_x");
+        unsafe { crate::sys::fl_list_uniform_set_scroll_offset_x(crate::sys::RawStr::borrow(id), offset) }
     }
 
     /// Scrolls list `id` so that the zero-based `row` is placed at `align` inside the viewport.

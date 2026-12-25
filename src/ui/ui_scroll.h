@@ -72,7 +72,24 @@ void ui_scroll_to_widget(FlLayoutId widget_id);
 
 void ui_scroll_to_widget_ex(FlLayoutId widget_id, FlScrollToOptions opts);
 
+typedef struct ScrollOverlayBarSpec {
+    u32 owner_id;
+    FlScrollbarDisplayMode mode;
+    ScrollExtent extent;
+    f32 bar_length_px;
+    bool horizontal;
+} ScrollOverlayBarSpec;
+
+typedef struct ScrollOverlayBarResult {
+    FlSignal signal;
+    bool shown;
+} ScrollOverlayBarResult;
+
 FlSignal ui_scroll_overlay_bar(u32 owner_id, FlScrollbarDisplayMode mode, ScrollExtent extent, float* normalized);
+
+ScrollOverlayBarResult ui_scroll_overlay_bar_axis(ScrollOverlayBarSpec spec, float* normalized);
+
+void ui_scroll_overlay_corner(u32 owner_id, f32 strip);
 
 float ui_scroll_overlay_bar_reserve(void);
 

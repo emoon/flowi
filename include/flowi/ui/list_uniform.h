@@ -6,7 +6,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <flowi/core/string.h>
+#include <flowi/ui/layout.h>
 #include <flowi/ui/scrollbar_display.h>
+#include <flowi/ui/signal.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -22,11 +24,22 @@ typedef enum FlListUniformAlign {
     FlListUniformAlign_Bottom = 2,
 } FlListUniformAlign;
 
+// Which horizontal zone of a `ListUniform` row an interaction landed in.
+typedef enum FlListUniformZone {
+    // Neither zone.
+    FlListUniformZone_None = 0,
+    // The stationary pinned left gutter column.
+    FlListUniformZone_Gutter = 1,
+    // The horizontally scrollable row body.
+    FlListUniformZone_Body = 2,
+} FlListUniformZone;
+
 // Options for `fl_list_uniform_begin`.
 typedef struct FlListUniformOpts {
     // The height of every row, in logical pixels (0 uses 32).
     //
-    // The list does not size the rows, so give each row's content this height.
+    // When using `fl_list_uniform_item_begin` without horizontal scrolling or vertical row alignment, the list does
+    // not size the rows, so give each row's content this height.
     float height_hint;
     // The space between rows, in logical pixels (0 uses 8).
     float gap;
@@ -35,9 +48,50 @@ typedef struct FlListUniformOpts {
     // The list eases toward the row and places it a third of the way down the view. A row past the last one
     // is ignored.
     uint32_t scroll_to;
-    // When the scrollbar is shown (`FlScrollbarDisplayMode_Never` by default). The mouse wheel always scrolls.
+    // When the vertical scrollbar is shown (`FlScrollbarDisplayMode_Never` by default). The mouse wheel always
+    // scrolls.
     FlScrollbarDisplayMode scrollbar_mode;
+    // The width of the stationary pinned left gutter column, in logical pixels (0 disables the pinned gutter).
+    //
+    // When positive, draw each row with `fl_list_uniform_item_begin_split`, `fl_list_uniform_item_gutter_begin` /
+    // `fl_list_uniform_item_gutter_end`, `fl_list_uniform_item_body_begin` / `fl_list_uniform_item_body_end`, and
+    // `fl_list_uniform_item_end`.
+    float pinned_gutter_width;
+    // The total width of the scrollable row body, in logical pixels (0 disables horizontal scrolling).
+    //
+    // When wider than the body viewport, the body scrolls horizontally via horizontal mouse wheel, Shift+wheel,
+    // `fl_list_uniform_set_scroll_offset_x`, or the horizontal scrollbar.
+    float content_width;
+    // When the horizontal scrollbar is shown (`FlScrollbarDisplayMode_Never` by default).
+    //
+    // Drawn only when `content_width` exceeds the body viewport width. When both scrollbars are shown, a corner
+    // spacer separates them at the bottom-right corner.
+    FlScrollbarDisplayMode horizontal_scrollbar_mode;
+    // How children and multi-span text cells inside each row are aligned vertically (`FlLayoutAlignmentY_Top` by
+    // default).
+    FlLayoutAlignmentY row_align_y;
 } FlListUniformOpts;
+
+// Interaction signals for one row of a `ListUniform`, split between the pinned gutter and scrollable body.
+//
+// This is returned by `fl_list_uniform_item_begin_split`.
+typedef struct FlListUniformRowSignal {
+    // The interaction signal for the pinned left gutter (all false when no gutter is configured).
+    FlSignal gutter;
+    // The interaction signal for the scrollable row body.
+    //
+    // `FlSignal.mouse_pos` x is reported in scrolled body-content coordinates (viewport-local x plus the horizontal
+    // scroll offset), in logical pixels, when the row has been laid out.
+    FlSignal body;
+    // Which zone the cursor is currently hovering (`FlListUniformZone_None` if neither).
+    FlListUniformZone hovered_zone;
+    // Which zone was clicked this frame (`FlListUniformZone_None` if neither).
+    FlListUniformZone clicked_zone;
+    // Which zone was double-clicked this frame (`FlListUniformZone_None` if neither).
+    FlListUniformZone double_clicked_zone;
+    // Which zone was right-clicked this frame (`FlListUniformZone_None` if neither).
+    FlListUniformZone right_clicked_zone;
+} FlListUniformRowSignal;
 
 // The rows to draw this frame.
 //
@@ -57,9 +111,10 @@ typedef struct FlListUniformRange {
 typedef struct FlListUniformResult {
     // The current vertical scroll offset after this frame's input and scrollbar interaction, in logical pixels.
     double scroll_offset;
-    // The measured width of the list viewport, in logical pixels (0 until measured).
+    // The measured width of the list container, in logical pixels (0 until measured).
     float viewport_width;
-    // The measured height of the list viewport, in logical pixels (0 until measured).
+    // The measured height of the list's row viewport (excluding the horizontal scrollbar strip when shown), in
+    // logical pixels (0 until measured).
     float viewport_height;
     // The index of the first row intersecting the measured viewport (inclusive; 0 when unmeasured or the list
     // has no rows; equals `visible_end` when no row intersects).
@@ -69,12 +124,22 @@ typedef struct FlListUniformResult {
     uint32_t visible_end;
     // Whether the viewport dimensions have been measured by layout.
     bool viewport_measured;
+    // The current horizontal scroll offset after this frame's input and scrollbar interaction, in logical pixels.
+    float scroll_offset_x;
+    // The maximum horizontal scroll offset for the measured body viewport and content width, in logical pixels
+    // (0 when unmeasured or the content fits horizontally).
+    float max_scroll_x;
 } FlListUniformResult;
 
 // A scrolling list of same-height rows, addressed by index.
 //
-// Each frame, call `fl_list_uniform_begin` with the number of rows. For each index in the range it returns, call
-// `fl_list_uniform_item_begin`, draw the row, and call `fl_list_uniform_item_end`. Then call `fl_list_uniform_end` or
+// Each frame, call `fl_list_uniform_begin` with the number of rows. For plain rows, call `fl_list_uniform_item_begin`,
+// draw the row, and call `fl_list_uniform_item_end` for each index in the range.
+//
+// For a pinned left gutter and horizontally scrollable body with split-zone hit testing, call
+// `fl_list_uniform_item_begin_split`, draw the gutter between `fl_list_uniform_item_gutter_begin` and
+// `fl_list_uniform_item_gutter_end`, draw the body between `fl_list_uniform_item_body_begin` and
+// `fl_list_uniform_item_body_end`, and call `fl_list_uniform_item_end`. Finish the list with `fl_list_uniform_end` or
 // `fl_list_uniform_end_result`.
 //
 // Only the rows on screen are drawn. This list only scrolls: for selection, keyboard navigation and row
@@ -85,11 +150,25 @@ typedef struct FlListUniformResult {
 FL_API FlListUniformRange fl_list_uniform_begin(FlString id, uint32_t total_count, FlListUniformOpts opts);
 // Starts the row at `index`.
 FL_API void fl_list_uniform_item_begin(uint32_t index);
-// Ends the row started with `fl_list_uniform_item_begin`.
+// Starts the row at `index` for split gutter/body layout and returns its split-zone interaction signals.
+//
+// Inside the row, draw the pinned gutter between `fl_list_uniform_item_gutter_begin` and
+// `fl_list_uniform_item_gutter_end` and the scrollable body between `fl_list_uniform_item_body_begin` and
+// `fl_list_uniform_item_body_end`, then close the row with `fl_list_uniform_item_end`.
+FL_API FlListUniformRowSignal fl_list_uniform_item_begin_split(uint32_t index);
+// Starts the stationary pinned left gutter cell of the current row started with `fl_list_uniform_item_begin_split`.
+FL_API void fl_list_uniform_item_gutter_begin(void);
+// Ends the pinned left gutter cell started with `fl_list_uniform_item_gutter_begin`.
+FL_API void fl_list_uniform_item_gutter_end(void);
+// Starts the horizontally scrollable body cell of the current row started with `fl_list_uniform_item_begin_split`.
+FL_API void fl_list_uniform_item_body_begin(void);
+// Ends the scrollable body cell started with `fl_list_uniform_item_body_begin`.
+FL_API void fl_list_uniform_item_body_end(void);
+// Ends the row started with `fl_list_uniform_item_begin` or `fl_list_uniform_item_begin_split`.
 FL_API void fl_list_uniform_item_end(void);
 // Ends the list.
 FL_API void fl_list_uniform_end(void);
-// Ends the list and returns the measured viewport, scroll offset and exact visible row range for this frame.
+// Ends the list and returns the measured viewport, scroll offsets and exact visible row range for this frame.
 FL_API FlListUniformResult fl_list_uniform_end_result(void);
 // Returns the vertical scroll offset of list `id`, in logical pixels (0 if the list has no state yet).
 FL_API double fl_list_uniform_scroll_offset(FlString id);
@@ -98,6 +177,13 @@ FL_API double fl_list_uniform_scroll_offset(FlString id);
 // Cancels any smooth scroll or pending row scroll command. Negative or non-finite values clamp to 0;
 // `fl_list_uniform_begin` clamps values past the end of the list once the viewport is measured.
 FL_API void fl_list_uniform_set_scroll_offset(FlString id, double offset);
+// Returns the horizontal scroll offset of list `id`, in logical pixels (0 if the list has no state yet).
+FL_API float fl_list_uniform_scroll_offset_x(FlString id);
+// Sets the horizontal scroll offset of list `id`, in logical pixels.
+//
+// Cancels any smooth horizontal scroll. Negative or non-finite values clamp to 0; `fl_list_uniform_begin` clamps
+// values past `FlListUniformResult.max_scroll_x` once the viewport is measured.
+FL_API void fl_list_uniform_set_scroll_offset_x(FlString id, float offset);
 // Scrolls list `id` so that the zero-based `row` is placed at `align` inside the viewport.
 //
 // If the viewport has not been measured yet, the command is deferred until the first measured frame.
