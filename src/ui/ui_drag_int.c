@@ -19,13 +19,14 @@
 #include <limits.h>
 #include <math.h>
 
+#define UI_DRAG_INT_FORMAT_MAX_LEN 128u
+
 static const float UI_DRAG_INT_DEFAULT_SPEED = 1.0f;
 static const float UI_DRAG_INT_DEFAULT_SHIFT_SCALE = 0.1f;
 static const float UI_DRAG_INT_MIN_STEPPER_W = 14.0f;
 static const float UI_DRAG_INT_MAX_STEPPER_W = 22.0f;
 static const float UI_DRAG_INT_MIN_WIDTH_FOR_STEPPERS = 36.0f;
 static const u32 UI_DRAG_INT_EDIT_MAX_LEN = 16u;
-static const u32 UI_DRAG_INT_FORMAT_MAX_LEN = 128u;
 static const i64 UI_DRAG_INT_KEY_SHIFT_MULT = 10;
 
 typedef struct DragIntRange {
