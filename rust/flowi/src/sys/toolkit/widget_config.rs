@@ -90,9 +90,9 @@ pub struct WidgetConfig {
     pub color: crate::sys::Color,
     /// The widget's text color.
     pub text_color: crate::sys::Color,
-    /// The look of the widget's background and border (`WidgetVariant::Solid` by default). Only buttons use it.
+    /// The look of the widget's background and border (`WidgetVariant::Solid` by default). Buttons and collapsible headers use it.
     pub variant: crate::sys::WidgetVariant,
-    /// The size of the widget (`WidgetSize::Default` by default). Only the plain text button uses it.
+    /// The size of the widget (`WidgetSize::Default` by default). Plain text buttons and collapsible headers use it.
     pub size: crate::sys::WidgetSize,
     /// The extra padding around the widget's children, in pixels. No widget reads it yet.
     pub child_padding: u16,
@@ -174,6 +174,45 @@ const _: () = {
     assert!(core::mem::offset_of!(ButtonConfig, selected) == 30, "ButtonConfig.selected offset drift");
     assert!(core::mem::offset_of!(ButtonConfig, disabled) == 31, "ButtonConfig.disabled offset drift");
     assert!(core::mem::offset_of!(ButtonConfig, widget) == 32, "ButtonConfig.widget offset drift");
+};
+
+/// Settings for a collapsible header.
+///
+/// Each numeric field falls back to its default when left at 0.
+#[repr(C)]
+pub struct CollapsibleHeaderConfig {
+    /// The height of the header row, in logical pixels (0 uses `widget.size`, or `WidgetHeight::SM` when `WidgetSize::Default`).
+    pub height: f32,
+    /// The horizontal padding inside the header row, in whole logical pixels (0 uses 8; fractional values truncate).
+    pub padding_h: f32,
+    /// The vertical padding inside the header row, in whole logical pixels (0 uses 4, or 0 when `height` is set; fractional values truncate).
+    pub padding_v: f32,
+    /// The gap between the chevron and the label, in whole logical pixels (0 uses 8; fractional values truncate).
+    pub gap: f32,
+    /// The size of the chevron icon, in logical pixels (0 uses 16).
+    pub icon_size: f32,
+    /// The corner radius of the header row, in logical pixels (0 uses 4).
+    pub corner_radius: f32,
+    /// The size of the label text, in pixels (0 uses the font's default size).
+    pub font_size: u16,
+    /// Optional chevron icon color override (alpha 0 uses the resolved label color).
+    pub icon_color: crate::sys::Color,
+    /// The settings shared by every widget.
+    pub widget: crate::sys::WidgetConfig,
+}
+
+const _: () = {
+    assert!(core::mem::size_of::<CollapsibleHeaderConfig>() == 96, "CollapsibleHeaderConfig size drift");
+    assert!(core::mem::align_of::<CollapsibleHeaderConfig>() == 8, "CollapsibleHeaderConfig align drift");
+    assert!(core::mem::offset_of!(CollapsibleHeaderConfig, height) == 0, "CollapsibleHeaderConfig.height offset drift");
+    assert!(core::mem::offset_of!(CollapsibleHeaderConfig, padding_h) == 4, "CollapsibleHeaderConfig.padding_h offset drift");
+    assert!(core::mem::offset_of!(CollapsibleHeaderConfig, padding_v) == 8, "CollapsibleHeaderConfig.padding_v offset drift");
+    assert!(core::mem::offset_of!(CollapsibleHeaderConfig, gap) == 12, "CollapsibleHeaderConfig.gap offset drift");
+    assert!(core::mem::offset_of!(CollapsibleHeaderConfig, icon_size) == 16, "CollapsibleHeaderConfig.icon_size offset drift");
+    assert!(core::mem::offset_of!(CollapsibleHeaderConfig, corner_radius) == 20, "CollapsibleHeaderConfig.corner_radius offset drift");
+    assert!(core::mem::offset_of!(CollapsibleHeaderConfig, font_size) == 24, "CollapsibleHeaderConfig.font_size offset drift");
+    assert!(core::mem::offset_of!(CollapsibleHeaderConfig, icon_color) == 26, "CollapsibleHeaderConfig.icon_color offset drift");
+    assert!(core::mem::offset_of!(CollapsibleHeaderConfig, widget) == 32, "CollapsibleHeaderConfig.widget offset drift");
 };
 
 /// Settings for a slider.

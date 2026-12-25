@@ -403,7 +403,7 @@ pub fn natural_cmp_bytes(a: &[u8], b: &[u8]) -> std::cmp::Ordering {
 pub use crate::sys::DockSide;
 /// The fill/close flags [`Painter::polyline`] takes.
 pub use crate::sys::PolylineFlags;
-pub use frame_thread::{Modal, ModalScope, PopupScope};
+pub use frame_thread::{CollapsibleHeader, Modal, ModalScope, PopupScope};
 pub use generated::background::Background;
 pub use generated::button::Button;
 pub use generated::cell::Cell;
@@ -546,8 +546,8 @@ pub use crate::sys::{Focusable, WidgetSize, WidgetVariant};
 /// };
 /// ```
 pub use generated::widget_config::{
-    ButtonConfig, CheckboxConfig, DropdownConfig, LinkConfig, ProgressConfig, RadioConfig,
-    ScrollbarConfig, SwitchConfig, TabBarConfig, TextInputConfig,
+    ButtonConfig, CheckboxConfig, CollapsibleHeaderConfig, DropdownConfig, LinkConfig,
+    ProgressConfig, RadioConfig, ScrollbarConfig, SwitchConfig, TabBarConfig, TextInputConfig,
 };
 
 /// The orientation token [`ScrollbarConfig`] carries; it defaults to

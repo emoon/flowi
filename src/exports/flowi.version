@@ -53,6 +53,7 @@ FLOWI_1.0 {
     fl_checkbox_impl;
     fl_chip_impl;
     fl_clipboard_set_text;
+    fl_collapsible_header_impl;
     fl_consume_nav_down;
     fl_consume_nav_left;
     fl_consume_nav_right;

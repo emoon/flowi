@@ -30,9 +30,9 @@ pub struct WidgetConfig<'a> {
     pub color: crate::sys::Color,
     /// The widget's text color.
     pub text_color: crate::sys::Color,
-    /// The look of the widget's background and border (`WidgetVariant::Solid` by default). Only buttons use it.
+    /// The look of the widget's background and border (`WidgetVariant::Solid` by default). Buttons and collapsible headers use it.
     pub variant: crate::sys::WidgetVariant,
-    /// The size of the widget (`WidgetSize::Default` by default). Only the plain text button uses it.
+    /// The size of the widget (`WidgetSize::Default` by default). Plain text buttons and collapsible headers use it.
     pub size: crate::sys::WidgetSize,
     /// The extra padding around the widget's children, in pixels. No widget reads it yet.
     pub child_padding: u16,
@@ -187,6 +187,81 @@ impl ButtonConfig<'_> {
             align_left: self.align_left,
             selected: self.selected,
             disabled: self.disabled,
+            widget: self.widget.to_sys(),
+        }
+    }
+}
+
+/// Settings for a collapsible header.
+///
+/// Each numeric field falls back to its default when left at 0.
+///
+/// The safe twin of [`crate::sys::CollapsibleHeaderConfig`]: each FlString field is a plain &str and each optional
+/// pointer an `Option<&T>`, so the whole config is constructible from safe code with no
+/// crate::sys import. Build one with ..Default::default() - [`Default`] is the C zero default -
+/// and pass it to any façade slot taking this config; the strings are copied into the per-frame
+/// arena at the call, so temporaries (a format! result) are fine.
+#[derive(Copy, Clone)]
+pub struct CollapsibleHeaderConfig<'a> {
+    /// The height of the header row, in logical pixels (0 uses `widget.size`, or `WidgetHeight::SM` when `WidgetSize::Default`).
+    pub height: f32,
+    /// The horizontal padding inside the header row, in whole logical pixels (0 uses 8; fractional values truncate).
+    pub padding_h: f32,
+    /// The vertical padding inside the header row, in whole logical pixels (0 uses 4, or 0 when `height` is set; fractional values truncate).
+    pub padding_v: f32,
+    /// The gap between the chevron and the label, in whole logical pixels (0 uses 8; fractional values truncate).
+    pub gap: f32,
+    /// The size of the chevron icon, in logical pixels (0 uses 16).
+    pub icon_size: f32,
+    /// The corner radius of the header row, in logical pixels (0 uses 4).
+    pub corner_radius: f32,
+    /// The size of the label text, in pixels (0 uses the font's default size).
+    pub font_size: u16,
+    /// Optional chevron icon color override (alpha 0 uses the resolved label color).
+    pub icon_color: crate::sys::Color,
+    /// The settings shared by every widget.
+    pub widget: crate::generated::widget_config::WidgetConfig<'a>,
+}
+
+impl Default for CollapsibleHeaderConfig<'_> {
+    #[inline]
+    fn default() -> Self {
+        // Each field takes the default its .def declares, else the C zero default ((FlCollapsibleHeaderConfig){0}): empty
+        // strings, no optional pointers, and zero scalars - including each nested config, whose own Default is
+        // that struct's C zero default.
+        // SAFETY: crate::sys::CollapsibleHeaderConfig is a `#[repr(C)]` plain-data mirror of the C struct, whose
+        // all-zero value is its documented default; api_gen checks every by-value field admits
+        // that bit pattern (each enum field has a 0-valued variant).
+        let zero: crate::sys::CollapsibleHeaderConfig = unsafe { core::mem::zeroed() };
+        CollapsibleHeaderConfig {
+            height: zero.height,
+            padding_h: zero.padding_h,
+            padding_v: zero.padding_v,
+            gap: zero.gap,
+            icon_size: zero.icon_size,
+            corner_radius: zero.corner_radius,
+            font_size: zero.font_size,
+            icon_color: zero.icon_color,
+            widget: Default::default(),
+        }
+    }
+}
+
+impl CollapsibleHeaderConfig<'_> {
+    /// Lower to the ABI struct the C seam takes, copying each string into the per-frame arena.
+    /// The result borrows that arena, so it is valid for the rest of the current frame - pass it
+    /// straight to the call, never store it.
+    #[inline]
+    pub(crate) fn to_sys(self) -> crate::sys::CollapsibleHeaderConfig {
+        crate::sys::CollapsibleHeaderConfig {
+            height: self.height,
+            padding_h: self.padding_h,
+            padding_v: self.padding_v,
+            gap: self.gap,
+            icon_size: self.icon_size,
+            corner_radius: self.corner_radius,
+            font_size: self.font_size,
+            icon_color: self.icon_color,
             widget: self.widget.to_sys(),
         }
     }

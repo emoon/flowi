@@ -377,9 +377,10 @@ static const struct {
     FlString path;
     u16 size;
 } ICON_TABLE[FlIcon_Count] = {
-    [FlIcon_Checkmark] = { FL_S_("images/icons/checkmark.svg"), 18 },      // fits checkbox inner size
-    [FlIcon_ChevronDown] = { FL_S_("images/icons/chevron-down.svg"), 16 }, // for dropdowns
-    [FlIcon_Warning] = { FL_S_("images/icons/warning.svg"), 18 },          // error states
+    [FlIcon_Checkmark] = { FL_S_("images/icons/checkmark.svg"), 18 },        // fits checkbox inner size
+    [FlIcon_ChevronDown] = { FL_S_("images/icons/chevron-down.svg"), 16 },   // for dropdowns and expanded headers
+    [FlIcon_Warning] = { FL_S_("images/icons/warning.svg"), 18 },            // error states
+    [FlIcon_ChevronRight] = { FL_S_("images/icons/chevron-right.svg"), 16 }, // for collapsed headers
 };
 
 void fl_icon_load(FlVfsMount* mount) {

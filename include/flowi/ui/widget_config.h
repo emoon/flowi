@@ -74,9 +74,9 @@ typedef struct FlWidgetConfig {
     FlColor color;
     // The widget's text color.
     FlColor text_color;
-    // The look of the widget's background and border (`FlWidgetVariant_Solid` by default). Only buttons use it.
+    // The look of the widget's background and border (`FlWidgetVariant_Solid` by default). Buttons and collapsible headers use it.
     FlWidgetVariant variant;
-    // The size of the widget (`FlWidgetSize_Default` by default). Only the plain text button uses it.
+    // The size of the widget (`FlWidgetSize_Default` by default). Plain text buttons and collapsible headers use it.
     FlWidgetSize size;
     // The extra padding around the widget's children, in pixels. No widget reads it yet.
     uint16_t child_padding;
@@ -125,6 +125,30 @@ typedef struct FlButtonConfig {
     // The settings shared by every widget.
     FlWidgetConfig widget;
 } FlButtonConfig;
+
+// Settings for a collapsible header.
+//
+// Each numeric field falls back to its default when left at 0.
+typedef struct FlCollapsibleHeaderConfig {
+    // The height of the header row, in logical pixels (0 uses `widget.size`, or `FlWidgetHeight_SM` when `FlWidgetSize_Default`).
+    float height;
+    // The horizontal padding inside the header row, in whole logical pixels (0 uses 8; fractional values truncate).
+    float padding_h;
+    // The vertical padding inside the header row, in whole logical pixels (0 uses 4, or 0 when `height` is set; fractional values truncate).
+    float padding_v;
+    // The gap between the chevron and the label, in whole logical pixels (0 uses 8; fractional values truncate).
+    float gap;
+    // The size of the chevron icon, in logical pixels (0 uses 16).
+    float icon_size;
+    // The corner radius of the header row, in logical pixels (0 uses 4).
+    float corner_radius;
+    // The size of the label text, in pixels (0 uses the font's default size).
+    uint16_t font_size;
+    // Optional chevron icon color override (alpha 0 uses the resolved label color).
+    FlColor icon_color;
+    // The settings shared by every widget.
+    FlWidgetConfig widget;
+} FlCollapsibleHeaderConfig;
 
 // Settings for a slider.
 typedef struct FlSliderConfig {

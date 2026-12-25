@@ -20,7 +20,7 @@ use std::thread::{self, ThreadId};
 use crate::sys;
 
 use crate::generated::popup::PopupConfig;
-use crate::generated::widget_config::{ButtonConfig, TextInputConfig};
+use crate::generated::widget_config::{ButtonConfig, CollapsibleHeaderConfig, TextInputConfig};
 use crate::{Button, Dock, Font, Layout, LayoutId, Popup, TextInput, Theme};
 
 thread_local! {
@@ -162,6 +162,49 @@ fn open_frame_guard(entry_point: &str) -> MutexGuard<'static, Option<FrameOwner>
         panic!("flowi: {entry_point} requires an active UI frame");
     }
     owner
+}
+
+/// A disclosure header row with a chevron and label for expanding or collapsing a section.
+///
+/// Call it inside a frame callback. Read [`Signal::clicked`](crate::Signal#structfield.clicked) on
+/// the returned [`Signal`](crate::Signal) to toggle your expanded state.
+pub struct CollapsibleHeader;
+
+impl CollapsibleHeader {
+    /// Draws a collapsible header row with a chevron reflecting `expanded` and returns its
+    /// [`Signal`](crate::Signal).
+    ///
+    /// Shows [`Icon::ChevronDown`](crate::abi::Icon::ChevronDown) when `expanded` is true and
+    /// [`Icon::ChevronRight`](crate::abi::Icon::ChevronRight) when false, falling back to a drawn
+    /// chevron when the built-in icon is not loaded. Uses
+    /// [`WidgetVariant::Ghost`](crate::WidgetVariant::Ghost) when
+    /// [`WidgetConfig::variant`](crate::WidgetConfig#structfield.variant) is
+    /// [`WidgetVariant::Solid`](crate::WidgetVariant::Solid) (the 0 default); set
+    /// [`WidgetConfig::color`](crate::WidgetConfig#structfield.color) for a filled row.
+    ///
+    /// # Panics
+    /// Panics unless an active UI frame is open on the calling thread.
+    #[allow(clippy::new_ret_no_self)]
+    #[inline]
+    pub fn new(
+        label: impl AsRef<str>,
+        expanded: bool,
+        config: CollapsibleHeaderConfig<'_>,
+    ) -> sys::Signal {
+        let label = label.as_ref();
+        let _frame = open_frame_guard("CollapsibleHeader::new");
+        let sys_cfg = config.to_sys();
+        // SAFETY: `_frame` verified an active native UI context and open frame on this thread;
+        // `fl_frame_str` copies `label` into the frame arena and `sys_cfg` holds frame-arena
+        // strings and a borrowed theme override valid for this call.
+        unsafe {
+            sys::fl_collapsible_header_impl(
+                sys::fl_frame_str(label.as_ptr().cast(), label.len()),
+                expanded,
+                sys_cfg,
+            )
+        }
+    }
 }
 
 impl Button {

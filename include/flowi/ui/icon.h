@@ -13,12 +13,14 @@ extern "C" {
 typedef enum FlIcon {
     // The mark drawn in a checked checkbox.
     FlIcon_Checkmark = 0,
-    // The arrow drawn at the right of a dropdown.
+    // The arrow drawn at the right of a dropdown or in an expanded disclosure header.
     FlIcon_ChevronDown = 1,
     // A warning sign.
     FlIcon_Warning = 2,
+    // The arrow drawn in a collapsed disclosure header.
+    FlIcon_ChevronRight = 3,
     // The number of icons. It is not an icon.
-    FlIcon_Count = 3,
+    FlIcon_Count = 4,
 } FlIcon;
 
 typedef struct FlVfsMount FlVfsMount;

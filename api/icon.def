@@ -2,12 +2,14 @@
 enum Icon {
     /// The mark drawn in a checked checkbox.
     Checkmark = 0,
-    /// The arrow drawn at the right of a dropdown.
+    /// The arrow drawn at the right of a dropdown or in an expanded disclosure header.
     ChevronDown = 1,
     /// A warning sign.
     Warning = 2,
+    /// The arrow drawn in a collapsed disclosure header.
+    ChevronRight = 3,
     /// The number of icons. It is not an icon.
-    Count = 3,
+    Count = 4,
 }
 
 extern opaque FlVfsMount

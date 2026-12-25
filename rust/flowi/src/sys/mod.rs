@@ -154,6 +154,7 @@ pub use toolkit::button::*;
 pub use toolkit::cell::*;
 pub use toolkit::checkbox::*;
 pub use toolkit::chip::*;
+pub use toolkit::collapsible_header::*;
 pub use toolkit::dropdown::*;
 pub use toolkit::dynamic_image::*;
 pub use toolkit::link::*;
@@ -340,9 +341,9 @@ pub use toolkit::ui_selection::*;
 /// The widget config tree: the shared `WidgetConfig` every widget embeds, its enums and the
 /// per-widget config structs.
 pub use toolkit::widget_config::{
-    ButtonConfig, CheckboxConfig, DropdownConfig, Focusable, LinkConfig, ProgressConfig,
-    RadioConfig, ScrollbarConfig, ScrollbarOrientation, SliderConfig, SwitchConfig, TabBarConfig,
-    TextInputConfig, WidgetConfig, WidgetSize, WidgetVariant,
+    ButtonConfig, CheckboxConfig, CollapsibleHeaderConfig, DropdownConfig, Focusable, LinkConfig,
+    ProgressConfig, RadioConfig, ScrollbarConfig, ScrollbarOrientation, SliderConfig, SwitchConfig,
+    TabBarConfig, TextInputConfig, WidgetConfig, WidgetSize, WidgetVariant,
 };
 
 impl Default for WidgetConfig {

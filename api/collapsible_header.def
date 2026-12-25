@@ -1,0 +1,13 @@
+/// A disclosure header row with a chevron and label for expanding or collapsing a section.
+///
+/// Call it inside a frame callback. Read `Signal.clicked` on the returned `Signal` to toggle your expanded state.
+#[frame_context]
+api CollapsibleHeader {
+    /// Draws a collapsible header row with a chevron reflecting `expanded` and returns its `Signal`.
+    ///
+    /// Shows `Icon::ChevronDown` when `expanded` is true and `Icon::ChevronRight` when false, falling back to a
+    /// drawn chevron when the built-in icon is not loaded. Uses `WidgetVariant::Ghost` when `WidgetConfig.variant`
+    /// is `WidgetVariant::Solid` (the 0 default); set `WidgetConfig.color` for a filled row. Clicking the row or
+    /// activating it with the keyboard sets `Signal.clicked`.
+    [manual] new_impl(label: String, expanded: bool, config: CollapsibleHeaderConfig) -> Signal
+}

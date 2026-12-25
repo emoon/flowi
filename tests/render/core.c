@@ -221,15 +221,18 @@ UTEST(render, icon_registry) {
                   "fl_icon_load(nullptr) must not load anything");
 
     fl_icon_load(mount.mount);
-    // Fetching all three slots catches a wrong path or index in ICON_TABLE at any of them.
+    // Every built-in icon slot must register an async request handle.
     const FlImageHandle checkmark = fl_icon_get(FlIcon_Checkmark);
     const FlImageHandle chevron = fl_icon_get(FlIcon_ChevronDown);
     const FlImageHandle warning = fl_icon_get(FlIcon_Warning);
+    const FlImageHandle chevron_right = fl_icon_get(FlIcon_ChevronRight);
     ASSERT_NE_MSG(checkmark, (FlImageHandle)FL_IMAGE_HANDLE_INVALID,
                   "fl_icon_get(Checkmark) must return a loaded handle");
     ASSERT_NE_MSG(chevron, (FlImageHandle)FL_IMAGE_HANDLE_INVALID,
                   "fl_icon_get(ChevronDown) must return a loaded handle");
     ASSERT_NE_MSG(warning, (FlImageHandle)FL_IMAGE_HANDLE_INVALID, "fl_icon_get(Warning) must return a loaded handle");
+    ASSERT_NE_MSG(chevron_right, (FlImageHandle)FL_IMAGE_HANDLE_INVALID,
+                  "fl_icon_get(ChevronRight) must return a loaded handle");
     ASSERT_EQ_MSG(fl_icon_get(FlIcon_Count), (FlImageHandle)FL_IMAGE_HANDLE_INVALID,
                   "out-of-range icon must return FL_IMAGE_HANDLE_INVALID");
     ASSERT_EQ_MSG(fl_icon_get((FlIcon)-1), (FlImageHandle)FL_IMAGE_HANDLE_INVALID,
