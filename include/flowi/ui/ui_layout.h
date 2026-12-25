@@ -30,6 +30,19 @@ FL_API void fl_layout_configure(FlLayoutConfig config);
 // This also closes a floating element opened with `fl_floating_start`. A scroll area is closed with
 // `fl_scroll_area_end`.
 FL_API void fl_layout_end(void);
+// Captures the current open-scope watermark within the active frame and returns a `FlLayoutCheckpoint`.
+//
+// Pass the returned handle to `fl_layout_unwind_to` to close any scopes opened after this point. Returns an
+// invalid handle if called outside an active frame.
+FL_API FlLayoutCheckpoint fl_layout_checkpoint(void);
+// Closes every scope opened after `checkpoint` that is still open.
+//
+// Covers `fl_layout_start`, `fl_layout_start_auto`, `fl_floating_start`, `fl_scroll_area_begin`, `fl_popup_begin`,
+// `fl_modal_begin`, `fl_theme_push`, menus, menu bars, and dock panels. Does not cover `fl_viewport3d_begin`.
+//
+// Does nothing if no scopes opened after `checkpoint` remain open, if `checkpoint` is invalid, if it belongs
+// to a different frame, or if called outside an active frame.
+FL_API void fl_layout_unwind_to(FlLayoutCheckpoint checkpoint);
 
 #define fl_layout_configure_impl(config) (fl_layout_configure)(config)
 #ifndef FL_API_IMPLEMENTATION

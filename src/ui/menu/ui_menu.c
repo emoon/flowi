@@ -262,6 +262,7 @@ static void submenu_panel_begin(FlUiCtx* ctx, u32 parent_item_id, int parent_lev
                       .pointerCaptureMode = CLAY_POINTER_CAPTURE_MODE_CAPTURE },
     };
     Clay__ConfigureOpenElement(decl);
+    ui_scope_push(ctx, UiScope_Submenu);
 
     fl_layout_start_auto();
     menu_configure_panel(ctx, child_level, min_width);
@@ -396,6 +397,7 @@ bool ui_menu_begin_impl(FlLayoutId menu_id, FlMenuConfig cfg) {
         return false;
     }
 
+    UiScopeFocusSnapshot snap = ui_scope_capture_focus(ctx);
     menu_arm_focus_scope(ctx, scope);
 
     handle_input(ctx);
@@ -412,6 +414,7 @@ bool ui_menu_begin_impl(FlLayoutId menu_id, FlMenuConfig cfg) {
                                               .z_index = z,
                                               .capture_input = true,
                                               .auto_close = false });
+    ui_scope_replace_top_focus(ctx, UiScope_Popup, snap);
 
     fl_layout_start_auto();
     menu_configure_panel(ctx, 0, menu_min_width(cfg.min_width));
@@ -553,6 +556,10 @@ void ui_submenu_end_impl(void) {
     FlUiCtx* ctx = g_ui_ctx;
     UiMenuFrame* mf = &ctx->menu_frame;
 
+    bool found = ui_scope_pop(ctx, UiScope_Submenu, nullptr);
+    if (ctx->frame_open && !found) {
+        return;
+    }
     fl_layout_end();
     Clay__CloseElement();
 

@@ -223,24 +223,6 @@ impl Drop for PopupScope {
 pub struct Popup;
 
 impl Popup {
-    /// Starts a popup scope anchored to `anchor_id`.
-    ///
-    /// Everything you draw until `Popup::end` is part of the popup. In Rust the call returns a guard that ends the
-    /// scope when it drops.
-    #[inline]
-    pub fn begin<'id>(anchor_id: impl Into<crate::LayoutId<'id>>, config: crate::generated::popup::PopupConfig) -> PopupScope {
-        let anchor_id: crate::LayoutId<'_> = anchor_id.into();
-        let _frame = crate::frame_thread::frame_thread_guard("Popup::begin");
-        unsafe { crate::sys::fl_popup_begin(anchor_id.into_sys(), config.to_sys()) };
-        PopupScope { _priv: () }
-    }
-
-    /// Ends the popup scope started with `Popup::begin`.
-    #[inline]
-    pub fn end(scope: PopupScope) {
-        drop(scope);
-    }
-
     /// Returns true on the frame an auto-closing popup was dismissed (for example by Escape or an outside click).
     #[inline]
     pub fn was_closed() -> bool {

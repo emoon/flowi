@@ -1,6 +1,8 @@
 // render smoke, inspector and layout scope tests
 
 #include "render/common.h"
+#include "ui/dock/dock_workspace.h"
+#include "ui/menu/ui_menu.h"
 #include "ui/ui_popup.h"
 #include "ui/ui_text_input.h"
 #include "ui/ui_widget_internal.h"
@@ -636,4 +638,292 @@ UTEST(render, widget_config_id_index_disambiguates_colliding_labels) {
     assert_id_pair_laid_out(utest_result, FL_ID_INT("Name", 1), FL_ID_INT("Name", 2), "text inputs");
     assert_id_pair_laid_out(utest_result, FL_ID_INT("sb", 1), FL_ID_INT("sb", 2), "scrollbars");
     assert_id_pair_laid_out(utest_result, FL_ID_INT("Mode", 1), FL_ID_INT("Mode", 2), "dropdowns");
+}
+
+static bool scope_depths_match(const FlUiCtx* ctx, u32 scope_depth, u32 painter_depth) {
+    return ctx->scope_stack_depth == scope_depth && painter_scope_depth(ctx->painter) == painter_depth;
+}
+
+static bool scroll_and_theme_scopes_clean(const FlUiCtx* ctx) {
+    if (ctx->theme_override_depth != 0 || ctx->wheel_scope_id != 0) {
+        return false;
+    }
+    return ctx->scroll_area_stack_depth == 0 && ctx->scroll_area_overflow == 0;
+}
+
+static bool popup_and_modal_scopes_clean(const FlUiCtx* ctx) {
+    if (ctx->current_popup_scope_id != 0 || ctx->rendering_popup) {
+        return false;
+    }
+    if (ctx->popup_focus_scope_id != 0 || ctx->saved_focused_id != 0) {
+        return false;
+    }
+    return ctx->modal_scope_id == 0 && !ctx->popup_focus_scope_emitted;
+}
+
+UTEST(render, layout_checkpoint_nested_and_repeated) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    ctx->clay_error_count = 0;
+
+    ui_update_begin(ctx);
+    const FlLayoutCheckpoint cp_empty = fl_layout_checkpoint();
+    ASSERT_NE_MSG(cp_empty, FL_LAYOUT_CHECKPOINT_INVALID, "checkpoint inside frame is valid");
+    fl_layout_unwind_to(cp_empty);
+    ASSERT_TRUE_MSG(scope_depths_match(ctx, 0u, 0u), "unwind on empty stack is a no-op");
+
+    fl_layout_start(ID("cp_outer"));
+    fl_layout_configure((FlLayoutConfig) { .sizing = { sizing_grow(), sizing_grow() } });
+    const FlLayoutCheckpoint cp_outer = fl_layout_checkpoint();
+
+    fl_layout_start_auto();
+    fl_layout_configure((FlLayoutConfig) { .sizing = { sizing_fixed(40), sizing_fixed(40) } });
+    const FlLayoutCheckpoint cp_inner = fl_layout_checkpoint();
+
+    fl_layout_start_auto();
+    fl_layout_configure((FlLayoutConfig) { .sizing = { sizing_fixed(10), sizing_fixed(10) } });
+    fl_floating_start(ID("cp_float"));
+    fl_floating_configure((FlFloatingConfig) { .attach_to = FlFloatingAttachTo_Parent });
+
+    fl_layout_unwind_to(cp_inner);
+    ASSERT_TRUE_MSG(scope_depths_match(ctx, 2u, 2u), "unwind to inner checkpoint closes only deeper scopes");
+    fl_layout_unwind_to(cp_inner);
+    ASSERT_TRUE_MSG(scope_depths_match(ctx, 2u, 2u), "repeated unwind to balanced checkpoint is a no-op");
+
+    fl_layout_start_auto();
+    fl_layout_configure((FlLayoutConfig) { .sizing = { sizing_fixed(12), sizing_fixed(12) } });
+    fl_layout_unwind_to(cp_outer);
+    ASSERT_TRUE_MSG(scope_depths_match(ctx, 1u, 1u), "unwind to outer checkpoint closes nested scopes");
+
+    fl_layout_unwind_to(cp_inner);
+    ASSERT_TRUE_MSG(scope_depths_match(ctx, 1u, 1u), "unwind to deeper checkpoint does not underflow");
+
+    fl_layout_end();
+    ui_update_end(ctx, 1.0f / 60.0f);
+    ASSERT_EQ_MSG(ctx->clay_error_count, 0u, "frame after unwind completes with no Clay errors");
+}
+
+UTEST(render, layout_checkpoint_unwinds_composite_scopes) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    ctx->clay_error_count = 0;
+
+    ui_update_begin(ctx);
+    fl_layout_start(ID("cp_comp_root"));
+    fl_layout_configure((FlLayoutConfig) { .sizing = { sizing_grow(), sizing_grow() } });
+    const FlLayoutCheckpoint cp = fl_layout_checkpoint();
+
+    fl_theme_push((FlThemeOverride) { 0 });
+    fl_scroll_area_begin(ID("cp_comp_scroll"), (FlScrollAreaConfig) { .sizing = { sizing_grow(), sizing_grow() } });
+    fl_layout_start_auto();
+    fl_layout_configure((FlLayoutConfig) { .sizing = { sizing_fixed(20), sizing_fixed(20) } });
+    ui_popup_begin(ID("cp_comp_popup"), (FlPopupConfig) { .anchor = FlPopupAnchor_Point });
+    fl_layout_start(ID("cp_comp_in_popup"));
+    fl_layout_configure((FlLayoutConfig) { .sizing = { sizing_fixed(16), sizing_fixed(16) } });
+    fl_modal_begin(ID("cp_comp_modal"));
+    fl_floating_start(ID("cp_comp_float"));
+    fl_floating_configure((FlFloatingConfig) { .attach_to = FlFloatingAttachTo_Parent });
+
+    fl_layout_unwind_to(cp);
+    const bool scopes_clean
+        = scope_depths_match(ctx, 1u, 1u) && scroll_and_theme_scopes_clean(ctx) && popup_and_modal_scopes_clean(ctx);
+    ASSERT_TRUE_MSG(scopes_clean, "unwind restores layout, painter, theme, scroll, wheel, popup and modal stacks");
+
+    fl_layout_end();
+    ui_update_end(ctx, 1.0f / 60.0f);
+    ASSERT_EQ_MSG(ctx->clay_error_count, 0u, "composite unwind leaves frame balanced for Clay");
+}
+
+UTEST(render, layout_checkpoint_invalid_and_stale_frame_are_noops) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    ctx->clay_error_count = 0;
+
+    ASSERT_EQ_MSG(fl_layout_checkpoint(), FL_LAYOUT_CHECKPOINT_INVALID, "checkpoint outside frame returns invalid");
+    fl_layout_unwind_to(FL_LAYOUT_CHECKPOINT_INVALID);
+
+    FlUiCtx* saved_ctx = g_ui_ctx;
+    g_ui_ctx = nullptr;
+    ASSERT_EQ_MSG(fl_layout_checkpoint(), FL_LAYOUT_CHECKPOINT_INVALID, "checkpoint with null ctx returns invalid");
+    fl_layout_unwind_to(FL_LAYOUT_CHECKPOINT_INVALID);
+    g_ui_ctx = saved_ctx;
+
+    ui_update_begin(ctx);
+    const FlLayoutCheckpoint stale = fl_layout_checkpoint();
+    ASSERT_NE_MSG(stale, FL_LAYOUT_CHECKPOINT_INVALID, "frame 1 checkpoint is valid");
+    ui_update_end(ctx, 1.0f / 60.0f);
+
+    ui_update_begin(ctx);
+    fl_layout_start(ID("cp_f2_root"));
+    fl_layout_configure((FlLayoutConfig) { .sizing = { sizing_grow(), sizing_grow() } });
+    fl_layout_unwind_to(FL_LAYOUT_CHECKPOINT_INVALID);
+    fl_layout_unwind_to(stale);
+    ASSERT_TRUE_MSG(scope_depths_match(ctx, 1u, 1u), "invalid and stale-frame checkpoints are no-ops");
+
+    fl_layout_end();
+    ui_update_end(ctx, 1.0f / 60.0f);
+    ASSERT_EQ_MSG(ctx->clay_error_count, 0u, "stale checkpoint no-op leaves frame clean");
+}
+
+UTEST(render, layout_checkpoint_scroll_overflow_and_interleaved_theme) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    ctx->clay_error_count = 0;
+
+    ui_update_begin(ctx);
+    fl_theme_push((FlThemeOverride) { 0 });
+    const FlLayoutCheckpoint cp = fl_layout_checkpoint();
+
+    fl_layout_start(ID("cp_interleaved"));
+    fl_layout_configure((FlLayoutConfig) { .sizing = { sizing_grow(), sizing_grow() } });
+    fl_theme_pop();
+
+    const u32 nested_scrolls = SCROLL_AREA_STACK_MAX_DEPTH + 3u;
+    for_count(i, nested_scrolls) {
+        fl_scroll_area_begin(ID_INT("cp_ovf_scroll", (i32)i),
+                             (FlScrollAreaConfig) { .sizing = { sizing_grow(), sizing_grow() } });
+    }
+    ASSERT_EQ_MSG(ctx->scroll_area_overflow, 3u, "deep scroll nesting enters overflow counter");
+
+    fl_layout_unwind_to(cp);
+    const bool unwound = scope_depths_match(ctx, 0u, 0u) && ctx->theme_override_depth == 0
+                         && ctx->scroll_area_stack_depth == 0 && ctx->scroll_area_overflow == 0
+                         && ctx->wheel_scope_id == 0;
+    ASSERT_TRUE_MSG(unwound, "unwind clears overflowed scroll areas and post-checkpoint interleaved layout");
+
+    ui_update_end(ctx, 1.0f / 60.0f);
+    ASSERT_EQ_MSG(ctx->clay_error_count, 0u, "overflow + interleaved unwind completes with no Clay errors");
+}
+
+UTEST(render, layout_checkpoint_unwinds_submenu_menubar_dock_and_same_depth) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    ctx->clay_error_count = 0;
+
+    // Frame 1: expanded menu + submenu unwind inside parent menu, plus same-depth sibling unwind.
+    const FlLayoutId menu_id = ID("cp_menu");
+    const u32 menu_scope = ui_layout_id_to_clay_id(menu_id);
+    ctx->shared->menu.active = true;
+    ctx->shared->menu.owner_scope_id = menu_scope;
+    ctx->shared->menu.depth = 2;
+    ctx->shared->menu.levels[0].expanded_child_id = ui_layout_id_to_clay_id(ID_INT("Sub", ui_menu_row_id_seed(0, 0)));
+
+    ui_update_begin(ctx);
+    fl_layout_start(ID("cp_menu_root"));
+    fl_layout_configure((FlLayoutConfig) { .sizing = { sizing_grow(), sizing_grow() } });
+    if (ui_menu_begin_impl(menu_id, (FlMenuConfig) { 0 })) {
+        const FlLayoutCheckpoint cp_in_menu = fl_layout_checkpoint();
+        if (ui_submenu_begin_impl(FL_S("Sub"), (FlSubmenuConfig) { 0 })) {
+            fl_layout_start_auto();
+            fl_layout_configure((FlLayoutConfig) { .sizing = { sizing_fixed(10), sizing_fixed(10) } });
+        }
+        fl_layout_unwind_to(cp_in_menu);
+        ASSERT_EQ_MSG(ctx->menu_frame.build_level, 0, "unwinding submenu restores menu build_level");
+        ui_menu_item_impl(FL_S("After"), (FlMenuItemConfig) { 0 });
+        ui_menu_end_impl();
+    }
+    fl_layout_end();
+
+    // Same-depth replacement: checkpoint inside A, end A, open B at same depth, unwind closes B.
+    fl_layout_start(ID("cp_same_a"));
+    fl_layout_configure((FlLayoutConfig) { .sizing = { sizing_fixed(20), sizing_fixed(20) } });
+    const FlLayoutCheckpoint cp_same = fl_layout_checkpoint();
+    fl_layout_end();
+    fl_layout_start(ID("cp_same_b"));
+    fl_layout_configure((FlLayoutConfig) { .sizing = { sizing_fixed(20), sizing_fixed(20) } });
+    fl_layout_unwind_to(cp_same);
+    ASSERT_TRUE_MSG(scope_depths_match(ctx, 0u, 0u), "unwind closes B opened after checkpoint at same depth as A");
+
+    ui_update_end(ctx, 1.0f / 60.0f);
+    ASSERT_EQ_MSG(ctx->clay_error_count, 0u, "submenu + same-depth unwind leaves frame balanced");
+    ui_popup_close_scope(menu_id);
+
+    // Frame 2: menubar with active dropdown + unclosed dock panel.
+    const FlLayoutId bar_id = ID("cp_menubar");
+    const u32 bar_scope = ui_layout_id_to_clay_id(bar_id);
+    ctx->shared->menu.active = true;
+    ctx->shared->menu.owner_scope_id = bar_scope;
+    ctx->shared->menu.depth = 1;
+
+    FlDockWorkspace* ws = dock_workspace_current();
+    const u64 panel_id = 0xCAFEu;
+    fl_dock_add_panel(panel_id);
+
+    ui_update_begin(ctx);
+    const FlLayoutCheckpoint cp_bar = fl_layout_checkpoint();
+    ui_menubar_begin_impl(bar_id, (FlMenuBarConfig) { 0 });
+    fl_layout_unwind_to(cp_bar);
+    const bool bar_clean = ctx->menu_frame.menubar_scope == 0 && ctx->current_popup_scope_id == 0
+                           && ctx->popup_focus_scope_id == 0 && scope_depths_match(ctx, 0u, 0u);
+    ASSERT_TRUE_MSG(bar_clean, "unwinding menubar clears menubar_scope and focus scope");
+
+    fl_dock_workspace_begin();
+    fl_dock_workspace_emit();
+    const FlLayoutCheckpoint cp_dock = fl_layout_checkpoint();
+    ASSERT_TRUE_MSG(fl_dock_panel(panel_id, FL_S("Panel")), "dock panel scope opens");
+    fl_layout_unwind_to(cp_dock);
+    ASSERT_EQ_MSG(ws->open_panels, 0, "unwinding dock panel restores open_panels");
+    fl_dock_workspace_end();
+
+    ui_update_end(ctx, 1.0f / 60.0f);
+    ASSERT_EQ_MSG(ctx->clay_error_count, 0u, "menubar + dock panel unwind leaves frame balanced");
+    ctx->shared->menu.active = false;
+    ctx->shared->menu.depth = 0;
+}
+
+UTEST(render, layout_checkpoint_focus_restore_modal_close_and_context_menu) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    ctx->clay_error_count = 0;
+
+    // 1. Fresh modal with focused child restores host focused_id on unwind.
+    ui_update_begin(ctx);
+    const u32 host_btn_id = ui_layout_id_to_clay_id(ID("cp_host_focus"));
+    ctx->focused_id = host_btn_id;
+    const FlLayoutCheckpoint cp_focus = fl_layout_checkpoint();
+    fl_modal_begin(ID("cp_focus_modal"));
+    fl_layout_start(ID("cp_modal_child"));
+    fl_layout_configure((FlLayoutConfig) { .sizing = { sizing_fixed(20), sizing_fixed(20) } });
+    (void)ui_item_behavior(ID("cp_modal_child"), FlItemFlags_focusable, (FlWidgetConfig) { 0 });
+    fl_layout_unwind_to(cp_focus);
+    const bool focus_restored = ctx->focused_id == host_btn_id && ctx->modal_scope_id == 0
+                                && ctx->popup_focus_scope_id == 0 && ctx->saved_focused_id == 0;
+    ASSERT_TRUE_MSG(focus_restored, "unwinding fresh modal restores host focused_id and clears modal scope");
+    ui_update_end(ctx, 1.0f / 60.0f);
+
+    // 2. Modal armed in frame 1, closed inside frame 2 before unwind: unwind must not resurrect it.
+    ui_update_begin(ctx);
+    fl_modal_begin(ID("cp_persist_modal"));
+    fl_modal_end();
+    ui_update_end(ctx, 1.0f / 60.0f);
+
+    ui_update_begin(ctx);
+    const FlLayoutCheckpoint cp_close = fl_layout_checkpoint();
+    fl_modal_begin(ID("cp_persist_modal"));
+    fl_modal_close();
+    fl_layout_unwind_to(cp_close);
+    ASSERT_TRUE_MSG(ctx->modal_scope_id == 0 && ctx->popup_focus_scope_id == 0,
+                    "unwind preserves fl_modal_close called inside modal scope");
+    ui_update_end(ctx, 1.0f / 60.0f);
+
+    // 3. Context menu opened after checkpoint and unwound restores focus scope so host widgets are not blocked.
+    const FlLayoutId menu_id = ID("cp_ctx_menu");
+    const u32 menu_scope = ui_layout_id_to_clay_id(menu_id);
+    ctx->shared->menu.active = true;
+    ctx->shared->menu.owner_scope_id = menu_scope;
+    ctx->shared->menu.depth = 1;
+
+    ui_update_begin(ctx);
+    const FlLayoutCheckpoint cp_ctx = fl_layout_checkpoint();
+    ASSERT_TRUE_MSG(ui_menu_begin_impl(menu_id, (FlMenuConfig) { 0 }), "context menu opens");
+    fl_layout_unwind_to(cp_ctx);
+    const bool menu_restored = ctx->popup_focus_scope_id == 0 && ctx->saved_focused_id == 0
+                               && !ctx->popup_focus_scope_emitted && ctx->current_popup_scope_id == 0;
+    ASSERT_TRUE_MSG(menu_restored, "unwinding context menu clears focus scope and emitted flag");
+    (void)ui_item_behavior(ID("cp_after_menu"), FlItemFlags_clickable | FlItemFlags_focusable, (FlWidgetConfig) { 0 });
+    ASSERT_EQ_MSG(ctx->focus_order_count, 1u, "host widget emitted after menu unwind joins focus order (not blocked)");
+    ui_update_end(ctx, 1.0f / 60.0f);
+    ASSERT_EQ_MSG(ctx->clay_error_count, 0u, "focus + modal close + context menu unwind leaves frame clean");
+    ctx->shared->menu.active = false;
+    ctx->shared->menu.depth = 0;
 }

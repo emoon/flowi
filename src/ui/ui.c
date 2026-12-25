@@ -68,13 +68,15 @@
 #include "ui_virtual_keyboard.h"
 #include <vfs/vfs.h>
 #include <ui/ui_theme.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 
 // The process-global UI context: non-null between ui_create and ui_destroy. Nothing else checks it.
 FlUiCtx* g_ui_ctx;
 static thread_local FlUiCtx* s_thread_open_ctx = nullptr;
-static thread_local u64 s_next_frame_epoch = 0;
+static _Atomic u64 s_next_frame_epoch = 1;
+static _Atomic u32 s_next_frame_tag = 1;
 
 static bool is_ascii_quick(const char* data, i32 len) {
     for (i32 i = 0; i < len; i++) {
@@ -468,6 +470,7 @@ void ui_theme_push(FlUiCtx* ctx, FlThemeOverride override) {
     ctx->theme_override_storage[depth] = merged;
     ctx->theme_override_stack[depth] = &ctx->theme_override_storage[depth];
     ctx->theme_override_depth = depth + 1;
+    ui_scope_push(ctx, UiScope_Theme);
 }
 
 // Resolve the theme a widget renders against: the seam-resolved theme (including any active subtree overrides) with
@@ -485,6 +488,7 @@ const FlThemeColors* ui_resolve_widget_theme(FlUiCtx* self, const FlThemeOverrid
 
 void ui_theme_pop(FlUiCtx* ctx) {
     FL_VALIDATE(ctx->theme_override_depth > 0);
+    ui_scope_pop(ctx, UiScope_Theme, nullptr);
     ctx->theme_override_depth--;
 }
 
@@ -554,11 +558,16 @@ void ui_update_begin(FlUiCtx* self) {
     fl_arena_rewind(self->render_frame_allocator_state);
 
     // The frame arenas now hold this frame's storage, so fl_frame_str is legal from here until ui_update_end.
-    s_next_frame_epoch++;
-    if (s_next_frame_epoch == 0) {
-        s_next_frame_epoch = 1;
+    u64 epoch = atomic_fetch_add_explicit(&s_next_frame_epoch, 1, memory_order_relaxed);
+    if (epoch == 0) {
+        epoch = atomic_fetch_add_explicit(&s_next_frame_epoch, 1, memory_order_relaxed);
     }
-    self->frame_epoch = s_next_frame_epoch;
+    u32 tag = atomic_fetch_add_explicit(&s_next_frame_tag, 1, memory_order_relaxed);
+    if (tag == 0) {
+        tag = atomic_fetch_add_explicit(&s_next_frame_tag, 1, memory_order_relaxed);
+    }
+    self->frame_epoch = epoch;
+    self->frame_tag = tag;
     self->frame_open = true;
     s_thread_open_ctx = self;
 
@@ -574,6 +583,12 @@ void ui_update_begin(FlUiCtx* self) {
     self->popup_stack_count = 0;
     self->popup_focus_scope_emitted = false;
     self->wheel_scope_id = 0;
+    self->scroll_area_stack_depth = 0;
+    self->scroll_area_overflow = 0;
+    self->scope_stack = nullptr;
+    self->scope_stack_depth = 0;
+    self->scope_stack_capacity = 0;
+    self->scope_next_seq = 1;
 
     // Scoped theme overrides are frame-local; a caller that forgets to pop must not leak the override into the
     // next frame. Reset to the base theme at the top of every frame.
@@ -819,6 +834,7 @@ void fl_modal_begin_frame(FlLayoutId scope_id) {
 }
 
 void fl_modal_begin(FlLayoutId scope_id) {
+    UiScopeFocusSnapshot snap = ui_scope_capture_focus(g_ui_ctx);
     u32 id = modal_arm_scope(scope_id);
     if (id == 0) {
         return;
@@ -826,11 +842,17 @@ void fl_modal_begin(FlLayoutId scope_id) {
 
     // Plus the current popup scope, so widgets rendered inside the modal are scoped to it.
     g_ui_ctx->current_popup_scope_id = id;
+    ui_scope_push_focus(g_ui_ctx, UiScope_Modal, snap);
 }
 
 void fl_modal_end(void) {
+    UiScopeEntry entry = { 0 };
+    bool found = ui_scope_pop(g_ui_ctx, UiScope_Modal, &entry);
+    if (g_ui_ctx->frame_open && !found) {
+        return;
+    }
     // The focus scope stays active until the modal closes.
-    g_ui_ctx->current_popup_scope_id = 0;
+    g_ui_ctx->current_popup_scope_id = found ? entry.focus.current_popup_scope_id : 0;
 }
 
 void fl_modal_close(void) {

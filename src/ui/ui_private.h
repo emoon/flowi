@@ -419,6 +419,37 @@ typedef struct HitCaptureLayer {
     float max_y;
 } HitCaptureLayer;
 
+typedef enum UiScopeKind {
+    UiScope_Layout = 0,
+    UiScope_ScrollArea,
+    UiScope_Popup,
+    UiScope_Modal,
+    UiScope_Theme,
+    UiScope_Wheel,
+    UiScope_Submenu,
+    UiScope_Menubar,
+    UiScope_DockPanel,
+} UiScopeKind;
+
+typedef struct UiScopeFocusSnapshot {
+    u32 focused_id;
+    u32 current_popup_scope_id;
+    u32 popup_focus_scope_id;
+    u32 saved_focused_id;
+    u32 modal_scope_id;
+    u64 popup_open_frame;
+    bool rendering_popup;
+    bool popup_needs_initial_focus;
+    bool popup_auto_close;
+    bool popup_focus_scope_emitted;
+} UiScopeFocusSnapshot;
+
+typedef struct UiScopeEntry {
+    u32 seq;
+    u8 kind;
+    UiScopeFocusSnapshot focus;
+} UiScopeEntry;
+
 typedef struct FlUiCtx {
     FlArena* persistant;
     FlArena* render_frame_allocator;
@@ -563,6 +594,12 @@ typedef struct FlUiCtx {
     u32 scroll_area_overflow;                       // Open scroll areas nested past the stack's capacity
     u32 wheel_scope_id;
 
+    // Unified per-frame open-scope stack for Layout::checkpoint / Layout::unwind_to.
+    UiScopeEntry* scope_stack;
+    u32 scope_stack_depth;
+    u32 scope_stack_capacity;
+    u32 scope_next_seq;
+
     // Popup system
     u32 popup_stack_count; // ui_popup scopes begun since the last popup close
 
@@ -582,6 +619,7 @@ typedef struct FlUiCtx {
     // loop) satisfies the same precondition an fl_app frame callback does.
     bool frame_open;
     u64 frame_epoch;
+    u32 frame_tag;
 
     // Modal tracking (separate from popup stack)
     u32 modal_scope_id; // Non-zero = modal dialog is active (prevents popup cleanup)
@@ -694,6 +732,19 @@ void ui_theme_update(const FlThemeColors* colors);
 const FlThemeColors* ui_get_theme_colors(FlUiCtx* ctx);
 void ui_theme_push(FlUiCtx* ctx, FlThemeOverride override); // layer a scoped override over the resolved theme
 void ui_theme_pop(FlUiCtx* ctx);                            // revert the top override
+
+bool fl_frame_is_open(void);
+UiScopeFocusSnapshot ui_scope_capture_focus(const FlUiCtx* ctx);
+void ui_scope_restore_focus(FlUiCtx* ctx, UiScopeFocusSnapshot snap);
+void ui_scope_push(FlUiCtx* ctx, UiScopeKind kind);
+void ui_scope_push_focus(FlUiCtx* ctx, UiScopeKind kind, UiScopeFocusSnapshot snap);
+void ui_scope_replace_top_focus(FlUiCtx* ctx, UiScopeKind kind, UiScopeFocusSnapshot snap);
+bool ui_scope_pop(FlUiCtx* ctx, UiScopeKind kind, UiScopeEntry* out);
+void ui_layout_open_untracked(FlLayoutId id);
+void ui_layout_close_untracked(void);
+void ui_scroll_area_unwind_top(FlUiCtx* ctx);
+void ui_popup_unwind_top(FlUiCtx* ctx, UiScopeFocusSnapshot snap);
+void dock_panel_unwind_top(void);
 // Emit a semantic UI feedback event to the app-installed hook; a no-op when none is installed.
 static inline void ui_emit_feedback(FlUiCtx* self, FlUiFeedbackKind kind, u32 from, u32 to, FlUiFeedbackDir dir) {
     FlUiFeedbackCallback cb = self->shared->feedback_hook;

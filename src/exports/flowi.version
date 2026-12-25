@@ -226,10 +226,12 @@ FLOWI_1.0 {
     fl_json_value_as_object;
     fl_json_value_as_string;
     fl_json_write_pretty;
+    fl_layout_checkpoint;
     fl_layout_configure;
     fl_layout_end;
     fl_layout_start;
     fl_layout_start_auto;
+    fl_layout_unwind_to;
     fl_link_impl;
     fl_list_begin;
     fl_list_clipper_create;

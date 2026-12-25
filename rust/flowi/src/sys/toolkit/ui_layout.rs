@@ -22,5 +22,18 @@ extern "C" {
     /// This also closes a floating element opened with `fl_floating_start`. A scroll area is closed with
     /// `fl_scroll_area_end`.
     pub fn fl_layout_end();
+    /// Captures the current open-scope watermark within the active frame and returns a `LayoutCheckpoint`.
+    ///
+    /// Pass the returned handle to `fl_layout_unwind_to` to close any scopes opened after this point. Returns an
+    /// invalid handle if called outside an active frame.
+    pub fn fl_layout_checkpoint() -> crate::sys::LayoutCheckpoint;
+    /// Closes every scope opened after `checkpoint` that is still open.
+    ///
+    /// Covers `fl_layout_start`, `fl_layout_start_auto`, `fl_floating_start`, `fl_scroll_area_begin`, `fl_popup_begin`,
+    /// `fl_modal_begin`, `fl_theme_push`, menus, menu bars, and dock panels. Does not cover `fl_viewport3d_begin`.
+    ///
+    /// Does nothing if no scopes opened after `checkpoint` remain open, if `checkpoint` is invalid, if it belongs
+    /// to a different frame, or if called outside an active frame.
+    pub fn fl_layout_unwind_to(checkpoint: crate::sys::LayoutCheckpoint);
 }
 

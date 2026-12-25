@@ -335,3 +335,20 @@ const _: () = {
     assert!(core::mem::offset_of!(LayoutId, id) == 16, "LayoutId.id offset drift");
 };
 
+/// An opaque handle capturing the open layout and scope stack depth within the current frame.
+///
+/// Returned by `fl_layout_checkpoint` and passed to `fl_layout_unwind_to` to close any scopes left open after
+/// the checkpoint. 0 is the invalid sentinel and makes `fl_layout_unwind_to` a no-op.
+#[repr(transparent)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct LayoutCheckpoint(pub u64);
+
+impl LayoutCheckpoint {
+    /// The invalid / "none" sentinel.
+    pub const INVALID: Self = Self(0);
+}
+
+const _: () = {
+    assert!(core::mem::size_of::<LayoutCheckpoint>() == 8, "LayoutCheckpoint size drift");
+};
+

@@ -10,7 +10,7 @@ static u32 wheel_scope_parent(const FlUiCtx* ctx, u32 element_id) {
     return scope != nullptr ? scope->parent_id : 0;
 }
 
-void wheel_scope_begin(FlUiCtx* ctx, u32 element_id, bool scrolls) {
+void wheel_scope_begin_untracked(FlUiCtx* ctx, u32 element_id, bool scrolls) {
     WheelScope entry = { .parent_id = ctx->wheel_scope_id, .scrolls = scrolls };
     WheelScope* scope = hashmap_get(&ctx->shared->wheel_scopes, element_id);
     if (scope != nullptr) {
@@ -21,8 +21,18 @@ void wheel_scope_begin(FlUiCtx* ctx, u32 element_id, bool scrolls) {
     ctx->wheel_scope_id = element_id;
 }
 
-void wheel_scope_end(FlUiCtx* ctx) {
+void wheel_scope_end_untracked(FlUiCtx* ctx) {
     ctx->wheel_scope_id = wheel_scope_parent(ctx, ctx->wheel_scope_id);
+}
+
+void wheel_scope_begin(FlUiCtx* ctx, u32 element_id, bool scrolls) {
+    wheel_scope_begin_untracked(ctx, element_id, scrolls);
+    ui_scope_push(ctx, UiScope_Wheel);
+}
+
+void wheel_scope_end(FlUiCtx* ctx) {
+    ui_scope_pop(ctx, UiScope_Wheel, nullptr);
+    wheel_scope_end_untracked(ctx);
 }
 
 // Pointer is over the container's clip-cut rect from the previous frame's hit test. A container not yet in

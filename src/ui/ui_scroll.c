@@ -375,7 +375,7 @@ void fl_scroll_area_begin(FlLayoutId id, FlScrollAreaConfig config) {
 
     u32 element_id = ui_layout_id_to_clay_id(id);
     bool owns_wheel = wheel_scope_owns_wheel(ctx, element_id);
-    wheel_scope_begin(ctx, element_id, true);
+    wheel_scope_begin_untracked(ctx, element_id, true);
 
     ScrollAreaState* state = get_or_create_scroll_state(element_id);
     if (state == nullptr) {
@@ -389,7 +389,8 @@ void fl_scroll_area_begin(FlLayoutId id, FlScrollAreaConfig config) {
                                    .config = config,
                                });
 
-        fl_layout_start(id);
+        ui_layout_open_untracked(id);
+        ui_scope_push(ctx, UiScope_ScrollArea);
         fl_layout_configure((FlLayoutConfig) {
             .sizing = config.sizing,
             .padding = config.padding,
@@ -421,7 +422,8 @@ void fl_scroll_area_begin(FlLayoutId id, FlScrollAreaConfig config) {
                                .config = config,
                            });
 
-    fl_layout_start(id);
+    ui_layout_open_untracked(id);
+    ui_scope_push(ctx, UiScope_ScrollArea);
 
     // Track the container in item_state so ui_is_widget_visible / ui_scroll_to_widget can read its screen rect.
     ui_track_element(id);
@@ -486,10 +488,19 @@ static void scroll_area_update_extent(ScrollAreaState* state, u32 scroll_area_id
     }
 }
 
+void ui_scroll_area_unwind_top(FlUiCtx* ctx) {
+    ScrollAreaStackEntry* entry = scroll_stack_pop(ctx);
+    wheel_scope_end_untracked(ctx);
+    if (entry != nullptr && entry->state != nullptr) {
+        scroll_area_update_extent(entry->state, entry->scroll_area_id);
+    }
+}
+
 void fl_scroll_area_end(void) {
     FlUiCtx* ctx = g_ui_ctx;
+    ui_scope_pop(ctx, UiScope_ScrollArea, nullptr);
     ScrollAreaStackEntry* entry = scroll_stack_pop(ctx);
-    wheel_scope_end(ctx);
+    wheel_scope_end_untracked(ctx);
 
     if (entry != nullptr && entry->state != nullptr) {
         scroll_area_update_extent(entry->state, entry->scroll_area_id);
@@ -504,7 +515,7 @@ void fl_scroll_area_end(void) {
         }
     }
 
-    fl_layout_end();
+    ui_layout_close_untracked();
 }
 
 // The scroll area that contains the widget, or 0 when it is not in one.

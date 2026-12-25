@@ -12,14 +12,64 @@
 //! `Menu::region_begin` and the free element-state, nav and focus functions) do the same. Each runs
 //! the caller's own conversions first, then takes the guard, then converts into the C types.
 
+use std::cell::RefCell;
 use std::marker::PhantomData;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread::{self, ThreadId};
 
 use crate::sys;
 
+use crate::generated::popup::PopupConfig;
 use crate::generated::widget_config::{ButtonConfig, TextInputConfig};
-use crate::{Button, Dock, Font, LayoutId, Popup, TextInput, Theme};
+use crate::{Button, Dock, Font, Layout, LayoutId, Popup, TextInput, Theme};
+
+thread_local! {
+    // Per-frame `(frame_tag, [(watermark, before_seq), ...])` ranges unwound via `Layout::unwind_to`
+    // so Rust RAII guards whose scopes were already closed skip their Drop end calls.
+    static UNWIND_RANGES: RefCell<(u32, Vec<(u32, u32)>)> = const { RefCell::new((0, Vec::new())) };
+}
+
+fn record_unwind_range(checkpoint: sys::LayoutCheckpoint, before: sys::LayoutCheckpoint) {
+    let tag = (checkpoint.0 >> 32) as u32;
+    let before_tag = (before.0 >> 32) as u32;
+    let watermark = checkpoint.0 as u32;
+    let before_seq = before.0 as u32;
+    if tag == 0 || tag != before_tag {
+        return;
+    }
+    if watermark >= before_seq {
+        return;
+    }
+    UNWIND_RANGES.with(|cell| {
+        let mut state = cell.borrow_mut();
+        if state.0 != tag {
+            state.0 = tag;
+            state.1.clear();
+        }
+        state.1.push((watermark, before_seq));
+    });
+}
+
+pub(crate) fn guard_checkpoint() -> sys::LayoutCheckpoint {
+    // SAFETY: `fl_frame_is_open` reads calling-thread-local state only.
+    if !unsafe { sys::fl_frame_is_open() } {
+        return sys::LayoutCheckpoint::INVALID;
+    }
+    // SAFETY: `fl_frame_is_open` verified an active UI frame on the calling thread.
+    unsafe { sys::fl_layout_checkpoint() }
+}
+
+pub(crate) fn scope_was_unwound(guard_cp: sys::LayoutCheckpoint) -> bool {
+    if guard_cp == sys::LayoutCheckpoint::INVALID {
+        return false;
+    }
+    let tag = (guard_cp.0 >> 32) as u32;
+    let seq = guard_cp.0 as u32;
+    UNWIND_RANGES.with(|cell| {
+        let state = cell.borrow();
+        state.0 == tag && state.1.iter().any(|&(w, b)| w < seq && seq <= b)
+    })
+}
 
 /// The thread of the live application and whether it owns a UI context.
 #[derive(Clone, Copy)]
@@ -150,6 +200,60 @@ impl Dock {
     }
 }
 
+impl Layout {
+    /// Captures the current open-scope watermark within the active frame and returns a
+    /// [`LayoutCheckpoint`](crate::LayoutCheckpoint).
+    ///
+    /// Pass the returned handle to [`Layout::unwind_to`] to close any scopes opened after this
+    /// point. Returns [`LayoutCheckpoint::INVALID`](crate::LayoutCheckpoint::INVALID) if called
+    /// outside an active frame.
+    ///
+    /// # Panics
+    /// Panics when called off the thread that owns the live [`Application`](crate::Application).
+    #[inline]
+    pub fn checkpoint() -> sys::LayoutCheckpoint {
+        let _frame = frame_thread_guard("Layout::checkpoint");
+        // SAFETY: `fl_frame_is_open` reads calling-thread-local state only.
+        if !unsafe { sys::fl_frame_is_open() } {
+            return sys::LayoutCheckpoint::INVALID;
+        }
+        // SAFETY: `_frame` holds the frame thread guard and `fl_frame_is_open` verified an active
+        // UI frame on the calling thread.
+        unsafe { sys::fl_layout_checkpoint() }
+    }
+
+    /// Closes every scope opened after `checkpoint` that is still open.
+    ///
+    /// Covers [`Layout::start`], [`Layout::start_auto`], [`Floating::start`](crate::Floating::start),
+    /// [`Scroll::area_begin`](crate::Scroll::area_begin), [`Popup::begin`], [`Modal::begin`],
+    /// [`Theme::push`], menus, menu bars, and dock panels. Does not cover
+    /// [`Viewport3d::begin`](crate::Viewport3d::begin).
+    ///
+    /// Does nothing if no scopes opened after `checkpoint` remain open, if `checkpoint` is
+    /// invalid, if it belongs to a different frame, or if called outside an active frame.
+    ///
+    /// # Panics
+    /// Panics when called off the thread that owns the live [`Application`](crate::Application).
+    #[inline]
+    pub fn unwind_to(checkpoint: sys::LayoutCheckpoint) {
+        let _frame = frame_thread_guard("Layout::unwind_to");
+        // SAFETY: `fl_frame_is_open` reads calling-thread-local state only.
+        if !unsafe { sys::fl_frame_is_open() } {
+            return;
+        }
+        if checkpoint == sys::LayoutCheckpoint::INVALID {
+            return;
+        }
+        // SAFETY: `_frame` holds the frame thread guard and `fl_frame_is_open` verified an active
+        // UI frame on the calling thread.
+        let before = unsafe { sys::fl_layout_checkpoint() };
+        record_unwind_range(checkpoint, before);
+        // SAFETY: `_frame` holds the frame thread guard and `fl_frame_is_open` verified an active
+        // UI frame on the calling thread.
+        unsafe { sys::fl_layout_unwind_to(checkpoint) }
+    }
+}
+
 impl Font {
     /// Returns the default size of `font`, in unscaled pixels.
     ///
@@ -250,7 +354,63 @@ impl Theme {
     }
 }
 
+/// RAII scope guard returned by [`Popup::begin`]. The scope it opens closes when this guard drops
+/// (running `fl_popup_end` unless the scope was already unwound by [`Layout::unwind_to`]); bind it
+/// (`let _guard = Popup::begin(...)`) so it lives for the duration of the scoped content. Close it
+/// explicitly instead by handing it to [`Popup::end`].
+#[must_use = "the scope closes when this guard drops; bind it for the duration of the scoped content"]
+pub struct PopupScope {
+    frame_epoch: u64,
+    guard_cp: sys::LayoutCheckpoint,
+}
+
+impl Drop for PopupScope {
+    fn drop(&mut self) {
+        let _frame = frame_thread_guard("Popup::end");
+        if self.frame_epoch != 0 {
+            // SAFETY: `fl_frame_epoch` reads calling-thread-local state only.
+            if unsafe { sys::fl_frame_epoch() } != self.frame_epoch {
+                return;
+            }
+        }
+        if scope_was_unwound(self.guard_cp) {
+            return;
+        }
+        // SAFETY: `_frame` holds the frame thread guard and this scope has not been unwound.
+        unsafe { sys::fl_popup_end() };
+    }
+}
+
 impl Popup {
+    /// Starts a popup scope anchored to `anchor_id`.
+    ///
+    /// Everything you draw until [`Popup::end`] is part of the popup. Returns a [`PopupScope`]
+    /// guard that ends the scope when it drops.
+    ///
+    /// # Panics
+    /// Panics when called off the thread that owns the live [`Application`](crate::Application).
+    #[inline]
+    pub fn begin<'id>(anchor_id: impl Into<LayoutId<'id>>, config: PopupConfig) -> PopupScope {
+        let anchor_id: LayoutId<'_> = anchor_id.into();
+        let _frame = frame_thread_guard("Popup::begin");
+        // SAFETY: `_frame` holds the frame thread guard; `anchor_id` and `config` convert into
+        // valid C ABI structs for this call.
+        unsafe { sys::fl_popup_begin(anchor_id.into_sys(), config.to_sys()) };
+        // SAFETY: `fl_frame_epoch` reads calling-thread-local state only.
+        let frame_epoch = unsafe { sys::fl_frame_epoch() };
+        let guard_cp = guard_checkpoint();
+        PopupScope {
+            frame_epoch,
+            guard_cp,
+        }
+    }
+
+    /// Ends the popup scope started with [`Popup::begin`].
+    #[inline]
+    pub fn end(scope: PopupScope) {
+        drop(scope);
+    }
+
     /// Closes the active popup or menu focus scope if it matches `anchor_id`.
     ///
     /// Modal scopes are left to their owner and ignored by this call. Borrows the id bytes for
@@ -287,6 +447,7 @@ impl Popup {
 #[must_use = "the scope closes when this guard drops; bind it for the duration of the scoped content"]
 pub struct ModalScope {
     frame_epoch: u64,
+    guard_cp: sys::LayoutCheckpoint,
     _not_send: PhantomData<*const ()>,
 }
 
@@ -303,6 +464,9 @@ impl Drop for ModalScope {
         let _frame = frame_thread_guard("Modal::end");
         // SAFETY: `fl_frame_epoch` reads calling-thread-local state only.
         if unsafe { sys::fl_frame_epoch() } != self.frame_epoch {
+            return;
+        }
+        if scope_was_unwound(self.guard_cp) {
             return;
         }
         // SAFETY: `_frame` holds the frame lock and `fl_frame_epoch()` confirmed the same native
@@ -369,6 +533,7 @@ impl Modal {
         if !modal_scope_is_valid(&scope_id) {
             return ModalScope {
                 frame_epoch: 0,
+                guard_cp: sys::LayoutCheckpoint::INVALID,
                 _not_send: PhantomData,
             };
         }
@@ -381,8 +546,10 @@ impl Modal {
         unsafe { sys::fl_modal_begin(raw_id) };
         // SAFETY: `fl_frame_epoch` reads calling-thread-local state only.
         let frame_epoch = unsafe { sys::fl_frame_epoch() };
+        let guard_cp = guard_checkpoint();
         ModalScope {
             frame_epoch,
+            guard_cp,
             _not_send: PhantomData,
         }
     }

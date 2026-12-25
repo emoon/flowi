@@ -600,6 +600,7 @@ bool dock_panel_scope_begin(FlDockPanelId id, FlString title) {
     report_overflow_once(ws, id);
 
     ws->open_panels++; // dock_workspace_end asserts this is back to 0
+    ui_scope_push(g_ui_ctx, UiScope_DockPanel);
     fl_floating_start(panel_layout_id(FL_S("fl_dock_panel"), id));
     fl_floating_configure((FlFloatingConfig) {
         .attach_to = FlFloatingAttachTo_Element,
@@ -619,11 +620,19 @@ bool dock_panel_scope_begin(FlDockPanelId id, FlString title) {
     return true;
 }
 
-void dock_panel_scope_end(void) {
+void dock_panel_unwind_top(void) {
     FlDockWorkspace* ws = dock_workspace_current();
-    if (ws->open_panels > 0) {
+    if (ws != nullptr && ws->open_panels > 0) {
         ws->open_panels--;
+    }
+}
+
+void dock_panel_scope_end(void) {
+    bool found = ui_scope_pop(g_ui_ctx, UiScope_DockPanel, nullptr);
+    if (g_ui_ctx->frame_open && !found) {
+        return;
     }
     fl_layout_end(); // the clip container
     fl_layout_end(); // the floating element attached to the tile
+    dock_panel_unwind_top();
 }

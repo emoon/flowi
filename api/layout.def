@@ -181,3 +181,10 @@ struct LayoutId {
     /// A number mixed into the identity, to tell apart containers that share a name (0 uses the name alone).
     id: i32,
 }
+
+/// An opaque handle capturing the open layout and scope stack depth within the current frame.
+///
+/// Returned by `Layout::checkpoint` and passed to `Layout::unwind_to` to close any scopes left open after
+/// the checkpoint. 0 is the invalid sentinel and makes `Layout::unwind_to` a no-op.
+#[handle(u64, invalid = 0)]
+struct LayoutCheckpoint {}

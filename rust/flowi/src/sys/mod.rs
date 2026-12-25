@@ -265,9 +265,9 @@ pub use toolkit::key_modifier::KeyModifier;
 /// The `LayoutConfig` tree: the config struct, its nested structs, the enums and `LayoutId`.
 pub use toolkit::layout::{
     BorderWidthConfig, CornerRadius, LayoutAlignmentX, LayoutAlignmentY, LayoutBorder,
-    LayoutChildAlignment, LayoutClip, LayoutConfig, LayoutDirection, LayoutId, LayoutPadding,
-    LayoutPlaced, LayoutSizing, LayoutSizingAxis, LayoutSizingAxisSize, LayoutSizingMinMax,
-    LayoutSizingType,
+    LayoutCheckpoint, LayoutChildAlignment, LayoutClip, LayoutConfig, LayoutDirection, LayoutId,
+    LayoutPadding, LayoutPlaced, LayoutSizing, LayoutSizingAxis, LayoutSizingAxisSize,
+    LayoutSizingMinMax, LayoutSizingType,
 };
 
 /// The semantic action vocabulary (see [`nav`]).

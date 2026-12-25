@@ -181,6 +181,13 @@ typedef struct FlLayoutId {
     int32_t id;
 } FlLayoutId;
 
+// An opaque handle capturing the open layout and scope stack depth within the current frame.
+//
+// Returned by `fl_layout_checkpoint` and passed to `fl_layout_unwind_to` to close any scopes left open after
+// the checkpoint. 0 is the invalid sentinel and makes `fl_layout_unwind_to` a no-op.
+typedef uint64_t FlLayoutCheckpoint;
+#define FL_LAYOUT_CHECKPOINT_INVALID 0
+
 
 #ifdef __cplusplus
 }

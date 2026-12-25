@@ -85,6 +85,8 @@ void ui_popup_begin(FlLayoutId anchor_id, FlPopupConfig config) {
     u32 popup_id = ctx->popup_focus_scope_id ? ctx->popup_focus_scope_id : anchor_widget_id;
     bool matches_active_scope = popup_matches_active_scope(ctx, anchor_widget_id);
 
+    UiScopeFocusSnapshot snap = ui_scope_capture_focus(ctx);
+
     ctx->popup_stack_count++;
 
     ctx->current_popup_scope_id = popup_id;
@@ -115,15 +117,30 @@ void ui_popup_begin(FlLayoutId anchor_id, FlPopupConfig config) {
                         : popup_anchored_floating(ctx, &config, anchor_widget_id, capture);
 
     Clay__ConfigureOpenElement(decl);
+    ui_scope_push_focus(ctx, UiScope_Popup, snap);
+}
+
+void ui_popup_unwind_top(FlUiCtx* ctx, UiScopeFocusSnapshot snap) {
+    Clay__CloseElement();
+
+    ui_scope_restore_focus(ctx, snap);
+    if (ctx->popup_stack_count > 0) {
+        ctx->popup_stack_count--;
+    }
 }
 
 void ui_popup_end(void) {
     FlUiCtx* ctx = g_ui_ctx;
+    UiScopeEntry entry = { 0 };
+    bool found = ui_scope_pop(ctx, UiScope_Popup, &entry);
+    if (ctx->frame_open && !found) {
+        return;
+    }
 
     Clay__CloseElement();
 
-    ctx->current_popup_scope_id = 0;
-    ctx->rendering_popup = false;
+    ctx->current_popup_scope_id = found ? entry.focus.current_popup_scope_id : 0;
+    ctx->rendering_popup = found ? entry.focus.rendering_popup : false;
 }
 
 bool ui_popup_was_closed(void) {

@@ -5,14 +5,16 @@
 #include "painter.h"
 #include "pixel_snap.h"
 #include "ui_private.h"
+#include "wheel_scope.h"
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 // Painting-scope bracketing. Every layout element open/close pushes/pops a painter scope in lockstep, capturing
 // the just-opened element's CUSTOM customData slot so painter calls inside the scope attach there. The
-// direct-Clay element opens elsewhere (popups, the text cursor) neither push nor pop: they are not painted into
-// and keep the stack balanced with the public fl_layout_*/fl_floating_* opens, which always close via
-// fl_layout_end.
+// direct-Clay element opens elsewhere (popups, submenus, the text cursor) neither push nor pop: they are not
+// painted into and keep the stack balanced with tracked layout opens, which close via fl_layout_end or
+// ui_layout_close_untracked (scroll areas and checkpoint unwinding).
 
 static void ui_paint_scope_push(void) {
     painter_scope_push(g_ui_ctx->painter, Clay_GetOpenElementCustomDataSlot());
@@ -70,14 +72,117 @@ static void ui_open_element_with_id(FlLayoutId id) {
     Clay__OpenElementWithId(element_id);
 }
 
-void fl_layout_start(FlLayoutId id) {
+static void ui_scope_grow(FlUiCtx* ctx) {
+    u32 next_cap = ctx->scope_stack_capacity == 0 ? 64u : ctx->scope_stack_capacity * 2u;
+    UiScopeEntry* next = arena_alloc_array(ctx->render_frame_allocator, UiScopeEntry, next_cap);
+    if (ctx->scope_stack_depth > 0) {
+        memcpy(next, ctx->scope_stack, ctx->scope_stack_depth * sizeof(UiScopeEntry));
+    }
+    ctx->scope_stack = next;
+    ctx->scope_stack_capacity = next_cap;
+}
+
+static void ui_scope_push_entry(FlUiCtx* ctx, UiScopeEntry entry) {
+    if (!ctx->frame_open) {
+        return;
+    }
+    if (ctx->scope_stack_depth == ctx->scope_stack_capacity) {
+        ui_scope_grow(ctx);
+    }
+    entry.seq = ctx->scope_next_seq++;
+    ctx->scope_stack[ctx->scope_stack_depth++] = entry;
+}
+
+UiScopeFocusSnapshot ui_scope_capture_focus(const FlUiCtx* ctx) {
+    return (UiScopeFocusSnapshot) {
+        .focused_id = ctx->focused_id,
+        .current_popup_scope_id = ctx->current_popup_scope_id,
+        .popup_focus_scope_id = ctx->popup_focus_scope_id,
+        .saved_focused_id = ctx->saved_focused_id,
+        .modal_scope_id = ctx->modal_scope_id,
+        .popup_open_frame = ctx->popup_open_frame,
+        .rendering_popup = ctx->rendering_popup,
+        .popup_needs_initial_focus = ctx->popup_needs_initial_focus,
+        .popup_auto_close = ctx->popup_auto_close,
+        .popup_focus_scope_emitted = ctx->popup_focus_scope_emitted,
+    };
+}
+
+void ui_scope_restore_focus(FlUiCtx* ctx, UiScopeFocusSnapshot snap) {
+    ctx->current_popup_scope_id = snap.current_popup_scope_id;
+    ctx->rendering_popup = snap.rendering_popup;
+
+    bool armed_focus = ctx->popup_focus_scope_id != 0 && ctx->popup_focus_scope_id != snap.popup_focus_scope_id;
+    bool armed_modal = ctx->modal_scope_id != 0 && ctx->modal_scope_id != snap.modal_scope_id;
+    if (armed_focus || armed_modal) {
+        ctx->focused_id = snap.focused_id;
+        ctx->popup_focus_scope_id = snap.popup_focus_scope_id;
+        ctx->saved_focused_id = snap.saved_focused_id;
+        ctx->modal_scope_id = snap.modal_scope_id;
+        ctx->popup_open_frame = snap.popup_open_frame;
+        ctx->popup_needs_initial_focus = snap.popup_needs_initial_focus;
+        ctx->popup_auto_close = snap.popup_auto_close;
+        ctx->popup_focus_scope_emitted = snap.popup_focus_scope_emitted;
+    }
+}
+
+void ui_scope_push(FlUiCtx* ctx, UiScopeKind kind) {
+    ui_scope_push_entry(ctx, (UiScopeEntry) { .kind = (u8)kind });
+}
+
+void ui_scope_push_focus(FlUiCtx* ctx, UiScopeKind kind, UiScopeFocusSnapshot snap) {
+    ui_scope_push_entry(ctx, (UiScopeEntry) { .kind = (u8)kind, .focus = snap });
+}
+
+void ui_scope_replace_top_focus(FlUiCtx* ctx, UiScopeKind kind, UiScopeFocusSnapshot snap) {
+    if (ctx->scope_stack_depth == 0) {
+        return;
+    }
+    UiScopeEntry* top = &ctx->scope_stack[ctx->scope_stack_depth - 1];
+    if (top->kind == (u8)kind) {
+        top->focus = snap;
+    }
+}
+
+bool ui_scope_pop(FlUiCtx* ctx, UiScopeKind kind, UiScopeEntry* out) {
+    u32 depth = ctx->scope_stack_depth;
+    while (depth > 0) {
+        depth--;
+        if (ctx->scope_stack[depth].kind != (u8)kind) {
+            continue;
+        }
+        if (out != nullptr) {
+            *out = ctx->scope_stack[depth];
+        }
+        u32 tail = ctx->scope_stack_depth - depth - 1;
+        if (tail > 0) {
+            memmove(&ctx->scope_stack[depth], &ctx->scope_stack[depth + 1], tail * sizeof(UiScopeEntry));
+        }
+        ctx->scope_stack_depth--;
+        return true;
+    }
+    return false;
+}
+
+void ui_layout_open_untracked(FlLayoutId id) {
     ui_open_element_with_id(id);
     ui_paint_scope_push();
+}
+
+void ui_layout_close_untracked(void) {
+    ui_paint_scope_pop();
+    Clay__CloseElement();
+}
+
+void fl_layout_start(FlLayoutId id) {
+    ui_layout_open_untracked(id);
+    ui_scope_push(g_ui_ctx, UiScope_Layout);
 }
 
 void fl_layout_start_auto(void) {
     Clay__OpenElement();
     ui_paint_scope_push();
+    ui_scope_push(g_ui_ctx, UiScope_Layout);
 }
 
 void fl_floating_start(FlLayoutId id) {
@@ -125,8 +230,96 @@ void fl_floating_configure(FlFloatingConfig config) {
 }
 
 void fl_layout_end(void) {
-    ui_paint_scope_pop();
+    ui_scope_pop(g_ui_ctx, UiScope_Layout, nullptr);
+    ui_layout_close_untracked();
+}
+
+static void ui_scope_unwind_submenu(FlUiCtx* ctx) {
     Clay__CloseElement();
+    if (ctx->menu_frame.build_level > 0) {
+        ctx->menu_frame.build_level--;
+    }
+}
+
+static void ui_scope_unwind_theme(FlUiCtx* ctx) {
+    if (ctx->theme_override_depth > 0) {
+        ctx->theme_override_depth--;
+    }
+}
+
+static void ui_scope_unwind_overlay(FlUiCtx* ctx, UiScopeEntry entry) {
+    switch ((UiScopeKind)entry.kind) {
+        case UiScope_Popup:
+            ui_popup_unwind_top(ctx, entry.focus);
+            break;
+        case UiScope_Modal:
+            ui_scope_restore_focus(ctx, entry.focus);
+            break;
+        case UiScope_Submenu:
+            ui_scope_unwind_submenu(ctx);
+            break;
+        case UiScope_Menubar:
+            ui_scope_restore_focus(ctx, entry.focus);
+            ctx->menu_frame.menubar_scope = 0;
+            break;
+        default:
+            break;
+    }
+}
+
+static void ui_scope_unwind_entry(FlUiCtx* ctx, UiScopeEntry entry) {
+    switch ((UiScopeKind)entry.kind) {
+        case UiScope_Layout:
+            ui_layout_close_untracked();
+            break;
+        case UiScope_ScrollArea:
+            ui_scroll_area_unwind_top(ctx);
+            ui_layout_close_untracked();
+            break;
+        case UiScope_Theme:
+            ui_scope_unwind_theme(ctx);
+            break;
+        case UiScope_Wheel:
+            wheel_scope_end_untracked(ctx);
+            break;
+        case UiScope_DockPanel:
+            dock_panel_unwind_top();
+            break;
+        default:
+            ui_scope_unwind_overlay(ctx, entry);
+            break;
+    }
+}
+
+FlLayoutCheckpoint fl_layout_checkpoint(void) {
+    if (!fl_frame_is_open()) {
+        return FL_LAYOUT_CHECKPOINT_INVALID;
+    }
+    FlUiCtx* ctx = g_ui_ctx;
+    return ((u64)ctx->frame_tag << 32) | (u64)ctx->scope_next_seq;
+}
+
+void fl_layout_unwind_to(FlLayoutCheckpoint checkpoint) {
+    if (!fl_frame_is_open()) {
+        return;
+    }
+    if (checkpoint == FL_LAYOUT_CHECKPOINT_INVALID) {
+        return;
+    }
+    FlUiCtx* ctx = g_ui_ctx;
+    u32 tag = (u32)(checkpoint >> 32);
+    if (tag != ctx->frame_tag) {
+        return;
+    }
+    u32 watermark = (u32)checkpoint;
+    while (ctx->scope_stack_depth > 0) {
+        UiScopeEntry top = ctx->scope_stack[ctx->scope_stack_depth - 1];
+        if (top.seq < watermark) {
+            break;
+        }
+        ctx->scope_stack_depth--;
+        ui_scope_unwind_entry(ctx, top);
+    }
 }
 
 FlVec2 ui_get_scroll_offset(void) {

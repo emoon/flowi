@@ -98,9 +98,9 @@ api Popup {
     ///
     /// Everything you draw until `Popup::end` is part of the popup. In Rust the call returns a guard that ends the
     /// scope when it drops.
-    [scope_begin] begin(anchor_id: LayoutId, config: PopupConfig)
+    [manual] [scope_begin] begin(anchor_id: LayoutId, config: PopupConfig)
     /// Ends the popup scope started with `Popup::begin`.
-    [scope_end] end()
+    [manual] [scope_end] end()
     /// Returns true on the frame an auto-closing popup was dismissed (for example by Escape or an outside click).
     was_closed() -> bool
     /// Returns the hashed scope id of the popup or menu dismissed this frame, or 0 if none.

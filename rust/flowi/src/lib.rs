@@ -140,8 +140,9 @@ pub use crate::sys::ElementId;
 /// direct construction.
 pub use crate::sys::{
     BorderWidthConfig, CornerRadius, LayoutAlignmentX, LayoutAlignmentY, LayoutBorder,
-    LayoutChildAlignment, LayoutClip, LayoutConfig, LayoutDirection, LayoutPadding, LayoutPlaced,
-    LayoutSizing, LayoutSizingAxis, LayoutSizingAxisSize, LayoutSizingMinMax, LayoutSizingType,
+    LayoutCheckpoint, LayoutChildAlignment, LayoutClip, LayoutConfig, LayoutDirection,
+    LayoutPadding, LayoutPlaced, LayoutSizing, LayoutSizingAxis, LayoutSizingAxisSize,
+    LayoutSizingMinMax, LayoutSizingType,
 };
 
 /// The design-token scales, for callers sizing and spacing their own widgets. [`Spacing`] (gaps,
@@ -402,7 +403,7 @@ pub fn natural_cmp_bytes(a: &[u8], b: &[u8]) -> std::cmp::Ordering {
 pub use crate::sys::DockSide;
 /// The fill/close flags [`Painter::polyline`] takes.
 pub use crate::sys::PolylineFlags;
-pub use frame_thread::{Modal, ModalScope};
+pub use frame_thread::{Modal, ModalScope, PopupScope};
 pub use generated::background::Background;
 pub use generated::button::Button;
 pub use generated::cell::Cell;
@@ -423,7 +424,7 @@ pub use generated::item_behavior::Item;
 pub use generated::link::Link;
 pub use generated::painter::Painter;
 pub use generated::pill::Pill;
-pub use generated::popup::{Popup, PopupScope};
+pub use generated::popup::Popup;
 pub use generated::progress_bar::ProgressBar;
 pub use generated::radio_group::RadioGroup;
 pub use generated::scrollbar::Scrollbar;
@@ -663,6 +664,7 @@ mod public_surface_guard {
         crate::LayoutAlignmentX = crate::sys::LayoutAlignmentX,
         crate::LayoutAlignmentY = crate::sys::LayoutAlignmentY,
         crate::LayoutBorder = crate::sys::LayoutBorder,
+        crate::LayoutCheckpoint = crate::sys::LayoutCheckpoint,
         crate::LayoutChildAlignment = crate::sys::LayoutChildAlignment,
         crate::LayoutClip = crate::sys::LayoutClip,
         crate::LayoutConfig = crate::sys::LayoutConfig,
@@ -904,24 +906,27 @@ pub use crate::sys::TextVAlign;
 /// prefix and appends an ellipsis (U+2026), constraining the run to its box width.
 pub use crate::sys::Overflow;
 
-/// Defines RAII closers: hidden unit structs whose drop runs the given end call.
+/// Defines RAII closers: hidden guards whose drop runs the given end call unless the scope was
+/// already unwound by [`Layout::unwind_to`].
 macro_rules! end_guards {
     ($($(#[$doc:meta])* $name:ident => $end:path;)+) => {
         $(
             $(#[$doc])*
             #[doc(hidden)]
-            pub struct $name(());
+            pub struct $name(crate::sys::LayoutCheckpoint);
 
             impl $name {
                 #[allow(clippy::new_without_default)]
                 pub fn new() -> $name {
-                    $name(())
+                    $name(crate::frame_thread::guard_checkpoint())
                 }
             }
 
             impl Drop for $name {
                 fn drop(&mut self) {
-                    $end();
+                    if !crate::frame_thread::scope_was_unwound(self.0) {
+                        $end();
+                    }
                 }
             }
         )+
