@@ -317,6 +317,7 @@ typedef struct ControlledUniformSpec {
     FlListUniformOpts opts;
     f32 width;
     f32 height;
+    f32 wheel_x;
     f32 wheel_y;
 } ControlledUniformSpec;
 
@@ -328,7 +329,7 @@ static ControlledUniformFrame controlled_uniform_frame_spec(FlUiCtx* ctx, FlStri
     ctx->input_state.mouse.buttons[FlMouseButton_Left] = false;
     ctx->input_state.mouse.buttons_pressed[FlMouseButton_Left] = false;
     ui_input_update(ctx, 1.0f / 60.0f);
-    ctx->input_state.mouse.wheel_x_cached = 0.0f;
+    ctx->input_state.mouse.wheel_x_cached = spec.wheel_x;
     ctx->input_state.mouse.wheel_y_cached = spec.wheel_y;
 
     ui_update_begin(ctx);
@@ -787,4 +788,92 @@ UTEST(list_scroll, scroll_exact_visible_range_handles_gaps_and_non_finite_inputs
     ScrollRange tiny_stride = scroll_exact_visible_range(100.0, 240.0, 1.0e-30, 1.0e-30, 1000u);
     ASSERT_EQ_MSG(1000u, tiny_stride.start, "tiny stride clamps to total");
     ASSERT_EQ_MSG(1000u, tiny_stride.end, "tiny stride clamps to total");
+}
+
+UTEST(list_scroll, no_gap_packs_rows_with_zero_gap) {
+    FlUiCtx* ctx = wheel_list_fixture();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    const FlString id = FL_S("uniform_no_gap");
+    const FlListUniformOpts opts = { .height_hint = 20.0f, .gap = 10.0f, .no_gap = true };
+
+    controlled_uniform_frame(ctx, id, 100u, opts);
+    ControlledUniformFrame f = controlled_uniform_frame(ctx, id, 100u, opts);
+    ASSERT_EQ_MSG(0u, f.result.visible_start, "starts at row 0");
+    ASSERT_EQ_MSG(12u, f.result.visible_end, "240px / 20px = 12 tightly packed rows with zero gap");
+
+    fl_list_uniform_scroll_to_row(id, 50u, FlListUniformAlign_Top);
+    ControlledUniformFrame scrolled = controlled_uniform_frame(ctx, id, 100u, opts);
+    ASSERT_TRUE_MSG(fabs(scrolled.result.scroll_offset - 1000.0) < 1e-6,
+                    "row 50 top is 50 * 20 with no_gap (gap ignored)");
+}
+
+UTEST(list_scroll, immediate_scroll_snaps_wheel_delta_on_same_frame) {
+    FlUiCtx* ctx = wheel_list_fixture();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    const FlString id = FL_S("uniform_immediate_wheel");
+    const FlListUniformOpts opts
+        = { .height_hint = 24.0f, .gap = 2.0f, .content_width = 1200.0, .immediate_scroll = true };
+    const ControlledUniformSpec idle = { .total = 200u, .opts = opts };
+    const ControlledUniformSpec wheel_y = { .total = 200u, .opts = opts, .wheel_y = -3.0f };
+    const ControlledUniformSpec wheel_x = { .total = 200u, .opts = opts, .wheel_x = -2.0f };
+
+    controlled_uniform_frame_spec(ctx, id, idle);
+    controlled_uniform_frame_spec(ctx, id, idle);
+
+    // Default wheel speed is 30 px/notch; -3.0 notches must land at 90.0 px on this very frame.
+    ControlledUniformFrame snapped_y = controlled_uniform_frame_spec(ctx, id, wheel_y);
+    ASSERT_TRUE_MSG(fabs(snapped_y.result.scroll_offset - 90.0) < 1e-6,
+                    "immediate_scroll snaps vertical wheel delta on the same frame");
+    ControlledUniformFrame settled = controlled_uniform_frame_spec(ctx, id, idle);
+    ASSERT_TRUE_MSG(fabs(settled.result.scroll_offset - 90.0) < 1e-6,
+                    "no residual smooth-scroll drift on following idle frame");
+
+    // Horizontal wheel snaps immediately on the same frame without moving vertical scroll.
+    ControlledUniformFrame snapped_x = controlled_uniform_frame_spec(ctx, id, wheel_x);
+    ASSERT_TRUE_MSG(fabs(snapped_x.result.scroll_offset_x - 60.0) < 1e-6,
+                    "immediate_scroll snaps horizontal wheel delta on the same frame");
+    ASSERT_TRUE_MSG(fabs(snapped_x.result.scroll_offset - 90.0) < 1e-6,
+                    "horizontal wheel leaves vertical scroll unchanged");
+
+    // scroll_to without wheel input still eases rather than jumping immediately.
+    FlListUniformOpts ease_opts = opts;
+    ease_opts.scroll_to = 100u;
+    const ControlledUniformSpec ease_spec = { .total = 200u, .opts = ease_opts };
+    ControlledUniformFrame easing = controlled_uniform_frame_spec(ctx, id, ease_spec);
+    const f64 target_y = 99.0 * 26.0 - 240.0 * 0.33;
+    ASSERT_TRUE_MSG(easing.result.scroll_offset > 90.0 && easing.result.scroll_offset < target_y - 10.0,
+                    "scroll_to still eases toward target when immediate_scroll is set without wheel input");
+}
+
+UTEST(list_scroll, scroll_to_row_align_clamps_and_defers_fractional_positions) {
+    FlUiCtx* ctx = wheel_list_fixture();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    const FlString id = FL_S("uniform_frac_align");
+    const u32 total = 1000u;
+    const u32 target_row = 500u;
+    const FlListUniformOpts opts = { .height_hint = 24.0f, .gap = 2.0f };
+
+    // Deferred fractional align before frame 1 resolves on frame 2.
+    fl_list_uniform_scroll_to_row_align(id, target_row, 0.25f);
+    ControlledUniformFrame f1 = controlled_uniform_frame(ctx, id, total, opts);
+    ASSERT_FALSE_MSG(f1.result.viewport_measured, "frame 1 unmeasured");
+
+    ControlledUniformFrame f2 = controlled_uniform_frame(ctx, id, total, opts);
+    const f64 expected_q = 500.0 * 26.0 + (24.0 - 240.0) * 0.25;
+    ASSERT_TRUE_MSG(fabs(f2.result.scroll_offset - expected_q) < 1e-6,
+                    "deferred align 0.25 resolves to row_top + (row_h - vp) * 0.25");
+
+    // Clamping: < 0 clamps to 0.0 (Top), > 1 clamps to 1.0 (Bottom), NaN clamps to 0.0 (Top).
+    fl_list_uniform_scroll_to_row_align(id, target_row, -0.5f);
+    ControlledUniformFrame f_lo = controlled_uniform_frame(ctx, id, total, opts);
+    ASSERT_TRUE_MSG(fabs(f_lo.result.scroll_offset - 500.0 * 26.0) < 1e-6, "negative align clamps to Top");
+
+    fl_list_uniform_scroll_to_row_align(id, target_row, 2.5f);
+    ControlledUniformFrame f_hi = controlled_uniform_frame(ctx, id, total, opts);
+    ASSERT_TRUE_MSG(fabs(f_hi.result.scroll_offset - (500.0 * 26.0 + 24.0 - 240.0)) < 1e-6,
+                    "align > 1 clamps to Bottom");
+
+    fl_list_uniform_scroll_to_row_align(id, target_row, (f32)NAN);
+    ControlledUniformFrame f_nan = controlled_uniform_frame(ctx, id, total, opts);
+    ASSERT_TRUE_MSG(fabs(f_nan.result.scroll_offset - 500.0 * 26.0) < 1e-6, "NaN align defaults to Top");
 }

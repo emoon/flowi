@@ -311,6 +311,7 @@ static ScrollbarTrack overlay_bar_track(f32 strip, f32 track_length) {
 typedef struct OverlayBarFloatLayout {
     FlLayoutId float_id;
     FlFloatingAttachPoint attach;
+    FlVec2 offset;
     FlLayoutSizing sizing;
 } OverlayBarFloatLayout;
 
@@ -319,12 +320,14 @@ static OverlayBarFloatLayout overlay_bar_float_layout(ScrollOverlayBarSpec spec,
         return (OverlayBarFloatLayout) {
             .float_id = { .name = FL_S("_scrollbar_h_float"), .id = (int)spec.owner_id },
             .attach = FlFloatingAttachPoint_LeftBottom,
+            .offset = { spec.bar_offset_logical, 0.0f },
             .sizing = { sizing_fixed(bar_length), sizing_fixed(strip) },
         };
     }
     return (OverlayBarFloatLayout) {
         .float_id = { .name = FL_S("_scrollbar_float"), .id = (int)spec.owner_id },
         .attach = FlFloatingAttachPoint_RightTop,
+        .offset = { 0.0f, spec.bar_offset_logical },
         .sizing = { sizing_fixed(strip), sizing_fixed(bar_length) },
     };
 }
@@ -359,8 +362,8 @@ ScrollOverlayBarResult ui_scroll_overlay_bar_axis(ScrollOverlayBarSpec spec, flo
 
     OverlayBarFloatLayout fl = overlay_bar_float_layout(spec, bar_length, strip);
     ui_floating_area_id(fl.float_id, .attach_to = FlFloatingAttachTo_Parent, .parent_attach = fl.attach,
-                        .element_attach = fl.attach, .pointer_capture = FlFloatingPointerCapture_Passthrough,
-                        .sizing = fl.sizing) {
+                        .element_attach = fl.attach, .offset = fl.offset,
+                        .pointer_capture = FlFloatingPointerCapture_Passthrough, .sizing = fl.sizing) {
         result.signal = scrollbar_on_track(normalized, cfg, track);
     }
     result.shown = true;

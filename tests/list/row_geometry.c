@@ -21,6 +21,20 @@ UTEST(list_geometry, unset_height_and_gap_take_the_defaults) {
     ASSERT_EQ(3u, rows.count);
 }
 
+UTEST(list_geometry, no_gap_omits_gap_even_when_gap_is_unset_or_positive) {
+    const ListRowGeometry zero = list_row_geometry_ex(24.0f, 0.0f, true, 1.0f, 5);
+    const bool zero_gap_ok = zero.gap == 0.0f && zero.gap_px == 0.0f && list_geometry_rows_have_extent(zero);
+    ASSERT_TRUE(zero_gap_ok);
+    ASSERT_NEAR(120.0, list_geometry_content_height(zero), GEO_EPS);
+    ASSERT_NEAR(72.0, list_geometry_row_top(zero, 3), GEO_EPS);
+
+    const ListRowGeometry ignored = list_row_geometry_ex(20.0f, 6.0f, true, 1.5f, 4);
+    const bool ignored_gap_ok = ignored.gap == 0.0f && ignored.gap_px == 0.0f;
+    ASSERT_TRUE(ignored_gap_ok);
+    ASSERT_NEAR(30.0, (double)ignored.row_px, GEO_EPS);
+    ASSERT_NEAR(120.0, list_geometry_content_height(ignored), GEO_EPS);
+}
+
 UTEST(list_geometry, scale_multiplies_the_row_and_snaps_the_gap) {
     const ListRowGeometry rows = list_row_geometry(21.0f, 3.0f, 1.5f, 1);
     ASSERT_NEAR(21.0, (double)rows.row_height, GEO_EPS);

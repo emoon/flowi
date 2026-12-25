@@ -30,9 +30,10 @@ typedef struct ListUniformScroll {
     u32 scroll_to; // Row to bring into view, as its index plus one; 0 leaves the scroll position alone
     FlScrollbarDisplayMode scrollbar_mode;
     f32 pinned_gutter_width;
-    f32 content_width;
+    f64 content_width;
     FlScrollbarDisplayMode horizontal_scrollbar_mode;
     FlLayoutAlignmentY row_align_y;
+    bool immediate_scroll;
 } ListUniformScroll;
 
 // The container's rect in window-space physical pixels.

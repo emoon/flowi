@@ -282,13 +282,15 @@ pub use toolkit::list::{
 };
 pub use toolkit::list_clipper::{fl_list_clipper_create, ListClipper};
 pub use toolkit::list_uniform::{
-    fl_list_uniform_begin, fl_list_uniform_end, fl_list_uniform_end_result,
-    fl_list_uniform_ensure_visible, fl_list_uniform_item_begin, fl_list_uniform_item_begin_split,
-    fl_list_uniform_item_body_begin, fl_list_uniform_item_body_end, fl_list_uniform_item_end,
-    fl_list_uniform_item_gutter_begin, fl_list_uniform_item_gutter_end,
-    fl_list_uniform_scroll_offset, fl_list_uniform_scroll_offset_x, fl_list_uniform_scroll_to_row,
-    fl_list_uniform_set_scroll_offset, fl_list_uniform_set_scroll_offset_x, ListUniformAlign,
-    ListUniformOpts, ListUniformRange, ListUniformResult, ListUniformRowSignal, ListUniformZone,
+    fl_list_uniform_begin, fl_list_uniform_begin_info, fl_list_uniform_end,
+    fl_list_uniform_end_result, fl_list_uniform_ensure_visible, fl_list_uniform_item_begin,
+    fl_list_uniform_item_begin_split, fl_list_uniform_item_body_begin,
+    fl_list_uniform_item_body_end, fl_list_uniform_item_end, fl_list_uniform_item_gutter_begin,
+    fl_list_uniform_item_gutter_end, fl_list_uniform_scroll_offset,
+    fl_list_uniform_scroll_offset_x, fl_list_uniform_scroll_to_row,
+    fl_list_uniform_scroll_to_row_align, fl_list_uniform_set_scroll_offset,
+    fl_list_uniform_set_scroll_offset_x, ListUniformAlign, ListUniformBeginInfo, ListUniformOpts,
+    ListUniformRange, ListUniformResult, ListUniformRowSignal, ListUniformZone,
 };
 pub use toolkit::localization::*;
 /// The context-menu config types.

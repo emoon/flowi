@@ -26,8 +26,12 @@ struct ListUniformOpts {
     /// When using `ListUniform::item_begin` without horizontal scrolling or vertical row alignment, the list does
     /// not size the rows, so give each row's content this height.
     height_hint: f32,
-    /// The space between rows, in logical pixels (0 uses 8).
+    /// The space between rows, in logical pixels (0 uses 8 unless `no_gap` is true).
     gap: f32,
+    /// Whether to omit the gap between rows (`gap` is ignored when true; false by default).
+    no_gap: bool,
+    /// Whether mouse-wheel scrolling snaps to the new offset immediately instead of easing (false by default).
+    immediate_scroll: bool,
     /// The row to scroll to this frame, as its index plus one (0 leaves the scroll position alone).
     ///
     /// The list eases toward the row and places it a third of the way down the view. A row past the last one
@@ -46,7 +50,7 @@ struct ListUniformOpts {
     ///
     /// When wider than the body viewport, the body scrolls horizontally via horizontal mouse wheel, Shift+wheel,
     /// `ListUniform::set_scroll_offset_x`, or the horizontal scrollbar.
-    content_width: f32,
+    content_width: f64,
     /// When the horizontal scrollbar is shown (`ScrollbarDisplayMode::Never` by default).
     ///
     /// Drawn only when `content_width` exceeds the body viewport width. When both scrollbars are shown, a corner
@@ -92,6 +96,34 @@ struct ListUniformRange {
     total: u32,
 }
 
+/// The measured viewport and scroll metrics available right after `ListUniform::begin`, before emitting rows.
+///
+/// This is returned by `ListUniform::begin_info`. All fields are zeroed when called outside a
+/// `ListUniform::begin` / `ListUniform::end` scope.
+#[attributes(Copy)]
+struct ListUniformBeginInfo {
+    /// The measured height of the list's row viewport (excluding the horizontal scrollbar strip when shown), in
+    /// logical pixels (0 until measured).
+    viewport_height: f32,
+    /// The measured width of the scrollable row body viewport (excluding the vertical scrollbar and pinned
+    /// gutter), in logical pixels (0 until measured).
+    body_viewport_width: f32,
+    /// The vertical scroll offset after this frame's wheel input and pending scroll commands, in logical pixels.
+    scroll_offset_y: f64,
+    /// The horizontal scroll offset after this frame's wheel input, in logical pixels.
+    scroll_offset_x: f64,
+    /// The maximum horizontal scroll offset for the measured body viewport and content width, in logical pixels
+    /// (0 when unmeasured or the content fits horizontally).
+    max_scroll_x: f64,
+    /// The index of the first row intersecting the measured viewport (inclusive; 0 when unmeasured or no row
+    /// intersects).
+    first_visible_row: u32,
+    /// The number of rows intersecting the measured viewport (0 when unmeasured or no row intersects).
+    visible_row_count: u32,
+    /// Whether the viewport dimensions have been measured by layout.
+    viewport_measured: bool,
+}
+
 /// The measured viewport and visible row range of a `ListUniform` for one frame.
 ///
 /// This is returned by `ListUniform::end_result`.
@@ -113,10 +145,10 @@ struct ListUniformResult {
     /// Whether the viewport dimensions have been measured by layout.
     viewport_measured: bool,
     /// The current horizontal scroll offset after this frame's input and scrollbar interaction, in logical pixels.
-    scroll_offset_x: f32,
+    scroll_offset_x: f64,
     /// The maximum horizontal scroll offset for the measured body viewport and content width, in logical pixels
     /// (0 when unmeasured or the content fits horizontally).
-    max_scroll_x: f32,
+    max_scroll_x: f64,
 }
 
 /// A scrolling list of same-height rows, addressed by index.
@@ -138,6 +170,12 @@ api ListUniform {
     ///
     /// The scroll position is kept under `id`, so use the same `id` every frame.
     begin(id: String, total_count: u32, opts: ListUniformOpts) -> ListUniformRange
+    /// Returns the measured viewport, scroll offsets and exact visible row range for the active list opened by
+    /// `ListUniform::begin`.
+    ///
+    /// Call this after `ListUniform::begin` and before emitting rows. Returns a zeroed `ListUniformBeginInfo`
+    /// when no list is active.
+    begin_info() -> ListUniformBeginInfo
     /// Starts the row at `index`.
     item_begin(index: u32)
     /// Starts the row at `index` for split gutter/body layout and returns its split-zone interaction signals.
@@ -168,17 +206,23 @@ api ListUniform {
     /// `ListUniform::begin` clamps values past the end of the list once the viewport is measured.
     [borrowed] set_scroll_offset(id: String, offset: f64)
     /// Returns the horizontal scroll offset of list `id`, in logical pixels (0 if the list has no state yet).
-    [borrowed] scroll_offset_x(id: String) -> f32
+    [borrowed] scroll_offset_x(id: String) -> f64
     /// Sets the horizontal scroll offset of list `id`, in logical pixels.
     ///
     /// Cancels any smooth horizontal scroll. Negative or non-finite values clamp to 0; `ListUniform::begin` clamps
     /// values past `ListUniformResult.max_scroll_x` once the viewport is measured.
-    [borrowed] set_scroll_offset_x(id: String, offset: f32)
+    [borrowed] set_scroll_offset_x(id: String, offset: f64)
     /// Scrolls list `id` so that the zero-based `row` is placed at `align` inside the viewport.
     ///
     /// If the viewport has not been measured yet, the command is deferred until the first measured frame.
     /// A row past the last row is ignored.
     [borrowed] scroll_to_row(id: String, row: u32, align: ListUniformAlign)
+    /// Scrolls list `id` so that the zero-based `row` is placed at fractional `align` inside the viewport.
+    ///
+    /// `align` is clamped to `[0.0, 1.0]` (0.0 places the row at the top edge, 0.5 centers it, 1.0 places it at
+    /// the bottom edge; non-finite values default to 0.0). If the viewport has not been measured yet, the command
+    /// is deferred until the first measured frame. A row past the last row is ignored.
+    [borrowed] scroll_to_row_align(id: String, row: u32, align: f32)
     /// Scrolls list `id` by the smallest amount needed to keep the zero-based `row` inside the viewport with
     /// `margin` logical pixels of breathing room on top and bottom.
     ///

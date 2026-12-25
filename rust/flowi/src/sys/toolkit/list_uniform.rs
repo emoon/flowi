@@ -43,8 +43,12 @@ pub struct ListUniformOpts {
     /// When using `fl_list_uniform_item_begin` without horizontal scrolling or vertical row alignment, the list does
     /// not size the rows, so give each row's content this height.
     pub height_hint: f32,
-    /// The space between rows, in logical pixels (0 uses 8).
+    /// The space between rows, in logical pixels (0 uses 8 unless `no_gap` is true).
     pub gap: f32,
+    /// Whether to omit the gap between rows (`gap` is ignored when true; false by default).
+    pub no_gap: bool,
+    /// Whether mouse-wheel scrolling snaps to the new offset immediately instead of easing (false by default).
+    pub immediate_scroll: bool,
     /// The row to scroll to this frame, as its index plus one (0 leaves the scroll position alone).
     ///
     /// The list eases toward the row and places it a third of the way down the view. A row past the last one
@@ -63,7 +67,7 @@ pub struct ListUniformOpts {
     ///
     /// When wider than the body viewport, the body scrolls horizontally via horizontal mouse wheel, Shift+wheel,
     /// `fl_list_uniform_set_scroll_offset_x`, or the horizontal scrollbar.
-    pub content_width: f32,
+    pub content_width: f64,
     /// When the horizontal scrollbar is shown (`ScrollbarDisplayMode::Never` by default).
     ///
     /// Drawn only when `content_width` exceeds the body viewport width. When both scrollbars are shown, a corner
@@ -75,16 +79,18 @@ pub struct ListUniformOpts {
 }
 
 const _: () = {
-    assert!(core::mem::size_of::<ListUniformOpts>() == 32, "ListUniformOpts size drift");
-    assert!(core::mem::align_of::<ListUniformOpts>() == 4, "ListUniformOpts align drift");
+    assert!(core::mem::size_of::<ListUniformOpts>() == 40, "ListUniformOpts size drift");
+    assert!(core::mem::align_of::<ListUniformOpts>() == 8, "ListUniformOpts align drift");
     assert!(core::mem::offset_of!(ListUniformOpts, height_hint) == 0, "ListUniformOpts.height_hint offset drift");
     assert!(core::mem::offset_of!(ListUniformOpts, gap) == 4, "ListUniformOpts.gap offset drift");
-    assert!(core::mem::offset_of!(ListUniformOpts, scroll_to) == 8, "ListUniformOpts.scroll_to offset drift");
-    assert!(core::mem::offset_of!(ListUniformOpts, scrollbar_mode) == 12, "ListUniformOpts.scrollbar_mode offset drift");
-    assert!(core::mem::offset_of!(ListUniformOpts, pinned_gutter_width) == 16, "ListUniformOpts.pinned_gutter_width offset drift");
-    assert!(core::mem::offset_of!(ListUniformOpts, content_width) == 20, "ListUniformOpts.content_width offset drift");
-    assert!(core::mem::offset_of!(ListUniformOpts, horizontal_scrollbar_mode) == 24, "ListUniformOpts.horizontal_scrollbar_mode offset drift");
-    assert!(core::mem::offset_of!(ListUniformOpts, row_align_y) == 28, "ListUniformOpts.row_align_y offset drift");
+    assert!(core::mem::offset_of!(ListUniformOpts, no_gap) == 8, "ListUniformOpts.no_gap offset drift");
+    assert!(core::mem::offset_of!(ListUniformOpts, immediate_scroll) == 9, "ListUniformOpts.immediate_scroll offset drift");
+    assert!(core::mem::offset_of!(ListUniformOpts, scroll_to) == 12, "ListUniformOpts.scroll_to offset drift");
+    assert!(core::mem::offset_of!(ListUniformOpts, scrollbar_mode) == 16, "ListUniformOpts.scrollbar_mode offset drift");
+    assert!(core::mem::offset_of!(ListUniformOpts, pinned_gutter_width) == 20, "ListUniformOpts.pinned_gutter_width offset drift");
+    assert!(core::mem::offset_of!(ListUniformOpts, content_width) == 24, "ListUniformOpts.content_width offset drift");
+    assert!(core::mem::offset_of!(ListUniformOpts, horizontal_scrollbar_mode) == 32, "ListUniformOpts.horizontal_scrollbar_mode offset drift");
+    assert!(core::mem::offset_of!(ListUniformOpts, row_align_y) == 36, "ListUniformOpts.row_align_y offset drift");
 };
 
 /// Interaction signals for one row of a `ListUniform`, split between the pinned gutter and scrollable body.
@@ -143,6 +149,48 @@ const _: () = {
     assert!(core::mem::offset_of!(ListUniformRange, total) == 8, "ListUniformRange.total offset drift");
 };
 
+/// The measured viewport and scroll metrics available right after `fl_list_uniform_begin`, before emitting rows.
+///
+/// This is returned by `fl_list_uniform_begin_info`. All fields are zeroed when called outside a
+/// `fl_list_uniform_begin` / `fl_list_uniform_end` scope.
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct ListUniformBeginInfo {
+    /// The measured height of the list's row viewport (excluding the horizontal scrollbar strip when shown), in
+    /// logical pixels (0 until measured).
+    pub viewport_height: f32,
+    /// The measured width of the scrollable row body viewport (excluding the vertical scrollbar and pinned
+    /// gutter), in logical pixels (0 until measured).
+    pub body_viewport_width: f32,
+    /// The vertical scroll offset after this frame's wheel input and pending scroll commands, in logical pixels.
+    pub scroll_offset_y: f64,
+    /// The horizontal scroll offset after this frame's wheel input, in logical pixels.
+    pub scroll_offset_x: f64,
+    /// The maximum horizontal scroll offset for the measured body viewport and content width, in logical pixels
+    /// (0 when unmeasured or the content fits horizontally).
+    pub max_scroll_x: f64,
+    /// The index of the first row intersecting the measured viewport (inclusive; 0 when unmeasured or no row
+    /// intersects).
+    pub first_visible_row: u32,
+    /// The number of rows intersecting the measured viewport (0 when unmeasured or no row intersects).
+    pub visible_row_count: u32,
+    /// Whether the viewport dimensions have been measured by layout.
+    pub viewport_measured: bool,
+}
+
+const _: () = {
+    assert!(core::mem::size_of::<ListUniformBeginInfo>() == 48, "ListUniformBeginInfo size drift");
+    assert!(core::mem::align_of::<ListUniformBeginInfo>() == 8, "ListUniformBeginInfo align drift");
+    assert!(core::mem::offset_of!(ListUniformBeginInfo, viewport_height) == 0, "ListUniformBeginInfo.viewport_height offset drift");
+    assert!(core::mem::offset_of!(ListUniformBeginInfo, body_viewport_width) == 4, "ListUniformBeginInfo.body_viewport_width offset drift");
+    assert!(core::mem::offset_of!(ListUniformBeginInfo, scroll_offset_y) == 8, "ListUniformBeginInfo.scroll_offset_y offset drift");
+    assert!(core::mem::offset_of!(ListUniformBeginInfo, scroll_offset_x) == 16, "ListUniformBeginInfo.scroll_offset_x offset drift");
+    assert!(core::mem::offset_of!(ListUniformBeginInfo, max_scroll_x) == 24, "ListUniformBeginInfo.max_scroll_x offset drift");
+    assert!(core::mem::offset_of!(ListUniformBeginInfo, first_visible_row) == 32, "ListUniformBeginInfo.first_visible_row offset drift");
+    assert!(core::mem::offset_of!(ListUniformBeginInfo, visible_row_count) == 36, "ListUniformBeginInfo.visible_row_count offset drift");
+    assert!(core::mem::offset_of!(ListUniformBeginInfo, viewport_measured) == 40, "ListUniformBeginInfo.viewport_measured offset drift");
+};
+
 /// The measured viewport and visible row range of a `ListUniform` for one frame.
 ///
 /// This is returned by `fl_list_uniform_end_result`.
@@ -165,14 +213,14 @@ pub struct ListUniformResult {
     /// Whether the viewport dimensions have been measured by layout.
     pub viewport_measured: bool,
     /// The current horizontal scroll offset after this frame's input and scrollbar interaction, in logical pixels.
-    pub scroll_offset_x: f32,
+    pub scroll_offset_x: f64,
     /// The maximum horizontal scroll offset for the measured body viewport and content width, in logical pixels
     /// (0 when unmeasured or the content fits horizontally).
-    pub max_scroll_x: f32,
+    pub max_scroll_x: f64,
 }
 
 const _: () = {
-    assert!(core::mem::size_of::<ListUniformResult>() == 40, "ListUniformResult size drift");
+    assert!(core::mem::size_of::<ListUniformResult>() == 48, "ListUniformResult size drift");
     assert!(core::mem::align_of::<ListUniformResult>() == 8, "ListUniformResult align drift");
     assert!(core::mem::offset_of!(ListUniformResult, scroll_offset) == 0, "ListUniformResult.scroll_offset offset drift");
     assert!(core::mem::offset_of!(ListUniformResult, viewport_width) == 8, "ListUniformResult.viewport_width offset drift");
@@ -180,8 +228,8 @@ const _: () = {
     assert!(core::mem::offset_of!(ListUniformResult, visible_start) == 16, "ListUniformResult.visible_start offset drift");
     assert!(core::mem::offset_of!(ListUniformResult, visible_end) == 20, "ListUniformResult.visible_end offset drift");
     assert!(core::mem::offset_of!(ListUniformResult, viewport_measured) == 24, "ListUniformResult.viewport_measured offset drift");
-    assert!(core::mem::offset_of!(ListUniformResult, scroll_offset_x) == 28, "ListUniformResult.scroll_offset_x offset drift");
-    assert!(core::mem::offset_of!(ListUniformResult, max_scroll_x) == 32, "ListUniformResult.max_scroll_x offset drift");
+    assert!(core::mem::offset_of!(ListUniformResult, scroll_offset_x) == 32, "ListUniformResult.scroll_offset_x offset drift");
+    assert!(core::mem::offset_of!(ListUniformResult, max_scroll_x) == 40, "ListUniformResult.max_scroll_x offset drift");
 };
 
 // A scrolling list of same-height rows, addressed by index.
@@ -202,6 +250,12 @@ extern "C" {
     ///
     /// The scroll position is kept under `id`, so use the same `id` every frame.
     pub fn fl_list_uniform_begin(id: crate::sys::RawStr, total_count: u32, opts: crate::sys::ListUniformOpts) -> crate::sys::ListUniformRange;
+    /// Returns the measured viewport, scroll offsets and exact visible row range for the active list opened by
+    /// `fl_list_uniform_begin`.
+    ///
+    /// Call this after `fl_list_uniform_begin` and before emitting rows. Returns a zeroed `ListUniformBeginInfo`
+    /// when no list is active.
+    pub fn fl_list_uniform_begin_info() -> crate::sys::ListUniformBeginInfo;
     /// Starts the row at `index`.
     pub fn fl_list_uniform_item_begin(index: u32);
     /// Starts the row at `index` for split gutter/body layout and returns its split-zone interaction signals.
@@ -232,17 +286,23 @@ extern "C" {
     /// `fl_list_uniform_begin` clamps values past the end of the list once the viewport is measured.
     pub fn fl_list_uniform_set_scroll_offset(id: crate::sys::RawStr, offset: f64);
     /// Returns the horizontal scroll offset of list `id`, in logical pixels (0 if the list has no state yet).
-    pub fn fl_list_uniform_scroll_offset_x(id: crate::sys::RawStr) -> f32;
+    pub fn fl_list_uniform_scroll_offset_x(id: crate::sys::RawStr) -> f64;
     /// Sets the horizontal scroll offset of list `id`, in logical pixels.
     ///
     /// Cancels any smooth horizontal scroll. Negative or non-finite values clamp to 0; `fl_list_uniform_begin` clamps
     /// values past `ListUniformResult.max_scroll_x` once the viewport is measured.
-    pub fn fl_list_uniform_set_scroll_offset_x(id: crate::sys::RawStr, offset: f32);
+    pub fn fl_list_uniform_set_scroll_offset_x(id: crate::sys::RawStr, offset: f64);
     /// Scrolls list `id` so that the zero-based `row` is placed at `align` inside the viewport.
     ///
     /// If the viewport has not been measured yet, the command is deferred until the first measured frame.
     /// A row past the last row is ignored.
     pub fn fl_list_uniform_scroll_to_row(id: crate::sys::RawStr, row: u32, align: crate::sys::ListUniformAlign);
+    /// Scrolls list `id` so that the zero-based `row` is placed at fractional `align` inside the viewport.
+    ///
+    /// `align` is clamped to `[0.0, 1.0]` (0.0 places the row at the top edge, 0.5 centers it, 1.0 places it at
+    /// the bottom edge; non-finite values default to 0.0). If the viewport has not been measured yet, the command
+    /// is deferred until the first measured frame. A row past the last row is ignored.
+    pub fn fl_list_uniform_scroll_to_row_align(id: crate::sys::RawStr, row: u32, align: f32);
     /// Scrolls list `id` by the smallest amount needed to keep the zero-based `row` inside the viewport with
     /// `margin` logical pixels of breathing room on top and bottom.
     ///

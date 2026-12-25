@@ -41,8 +41,12 @@ typedef struct FlListUniformOpts {
     // When using `fl_list_uniform_item_begin` without horizontal scrolling or vertical row alignment, the list does
     // not size the rows, so give each row's content this height.
     float height_hint;
-    // The space between rows, in logical pixels (0 uses 8).
+    // The space between rows, in logical pixels (0 uses 8 unless `no_gap` is true).
     float gap;
+    // Whether to omit the gap between rows (`gap` is ignored when true; false by default).
+    bool no_gap;
+    // Whether mouse-wheel scrolling snaps to the new offset immediately instead of easing (false by default).
+    bool immediate_scroll;
     // The row to scroll to this frame, as its index plus one (0 leaves the scroll position alone).
     //
     // The list eases toward the row and places it a third of the way down the view. A row past the last one
@@ -61,7 +65,7 @@ typedef struct FlListUniformOpts {
     //
     // When wider than the body viewport, the body scrolls horizontally via horizontal mouse wheel, Shift+wheel,
     // `fl_list_uniform_set_scroll_offset_x`, or the horizontal scrollbar.
-    float content_width;
+    double content_width;
     // When the horizontal scrollbar is shown (`FlScrollbarDisplayMode_Never` by default).
     //
     // Drawn only when `content_width` exceeds the body viewport width. When both scrollbars are shown, a corner
@@ -105,6 +109,33 @@ typedef struct FlListUniformRange {
     uint32_t total;
 } FlListUniformRange;
 
+// The measured viewport and scroll metrics available right after `fl_list_uniform_begin`, before emitting rows.
+//
+// This is returned by `fl_list_uniform_begin_info`. All fields are zeroed when called outside a
+// `fl_list_uniform_begin` / `fl_list_uniform_end` scope.
+typedef struct FlListUniformBeginInfo {
+    // The measured height of the list's row viewport (excluding the horizontal scrollbar strip when shown), in
+    // logical pixels (0 until measured).
+    float viewport_height;
+    // The measured width of the scrollable row body viewport (excluding the vertical scrollbar and pinned
+    // gutter), in logical pixels (0 until measured).
+    float body_viewport_width;
+    // The vertical scroll offset after this frame's wheel input and pending scroll commands, in logical pixels.
+    double scroll_offset_y;
+    // The horizontal scroll offset after this frame's wheel input, in logical pixels.
+    double scroll_offset_x;
+    // The maximum horizontal scroll offset for the measured body viewport and content width, in logical pixels
+    // (0 when unmeasured or the content fits horizontally).
+    double max_scroll_x;
+    // The index of the first row intersecting the measured viewport (inclusive; 0 when unmeasured or no row
+    // intersects).
+    uint32_t first_visible_row;
+    // The number of rows intersecting the measured viewport (0 when unmeasured or no row intersects).
+    uint32_t visible_row_count;
+    // Whether the viewport dimensions have been measured by layout.
+    bool viewport_measured;
+} FlListUniformBeginInfo;
+
 // The measured viewport and visible row range of a `ListUniform` for one frame.
 //
 // This is returned by `fl_list_uniform_end_result`.
@@ -125,10 +156,10 @@ typedef struct FlListUniformResult {
     // Whether the viewport dimensions have been measured by layout.
     bool viewport_measured;
     // The current horizontal scroll offset after this frame's input and scrollbar interaction, in logical pixels.
-    float scroll_offset_x;
+    double scroll_offset_x;
     // The maximum horizontal scroll offset for the measured body viewport and content width, in logical pixels
     // (0 when unmeasured or the content fits horizontally).
-    float max_scroll_x;
+    double max_scroll_x;
 } FlListUniformResult;
 
 // A scrolling list of same-height rows, addressed by index.
@@ -148,6 +179,12 @@ typedef struct FlListUniformResult {
 //
 // The scroll position is kept under `id`, so use the same `id` every frame.
 FL_API FlListUniformRange fl_list_uniform_begin(FlString id, uint32_t total_count, FlListUniformOpts opts);
+// Returns the measured viewport, scroll offsets and exact visible row range for the active list opened by
+// `fl_list_uniform_begin`.
+//
+// Call this after `fl_list_uniform_begin` and before emitting rows. Returns a zeroed `FlListUniformBeginInfo`
+// when no list is active.
+FL_API FlListUniformBeginInfo fl_list_uniform_begin_info(void);
 // Starts the row at `index`.
 FL_API void fl_list_uniform_item_begin(uint32_t index);
 // Starts the row at `index` for split gutter/body layout and returns its split-zone interaction signals.
@@ -178,17 +215,23 @@ FL_API double fl_list_uniform_scroll_offset(FlString id);
 // `fl_list_uniform_begin` clamps values past the end of the list once the viewport is measured.
 FL_API void fl_list_uniform_set_scroll_offset(FlString id, double offset);
 // Returns the horizontal scroll offset of list `id`, in logical pixels (0 if the list has no state yet).
-FL_API float fl_list_uniform_scroll_offset_x(FlString id);
+FL_API double fl_list_uniform_scroll_offset_x(FlString id);
 // Sets the horizontal scroll offset of list `id`, in logical pixels.
 //
 // Cancels any smooth horizontal scroll. Negative or non-finite values clamp to 0; `fl_list_uniform_begin` clamps
 // values past `FlListUniformResult.max_scroll_x` once the viewport is measured.
-FL_API void fl_list_uniform_set_scroll_offset_x(FlString id, float offset);
+FL_API void fl_list_uniform_set_scroll_offset_x(FlString id, double offset);
 // Scrolls list `id` so that the zero-based `row` is placed at `align` inside the viewport.
 //
 // If the viewport has not been measured yet, the command is deferred until the first measured frame.
 // A row past the last row is ignored.
 FL_API void fl_list_uniform_scroll_to_row(FlString id, uint32_t row, FlListUniformAlign align);
+// Scrolls list `id` so that the zero-based `row` is placed at fractional `align` inside the viewport.
+//
+// `align` is clamped to `[0.0, 1.0]` (0.0 places the row at the top edge, 0.5 centers it, 1.0 places it at
+// the bottom edge; non-finite values default to 0.0). If the viewport has not been measured yet, the command
+// is deferred until the first measured frame. A row past the last row is ignored.
+FL_API void fl_list_uniform_scroll_to_row_align(FlString id, uint32_t row, float align);
 // Scrolls list `id` by the smallest amount needed to keep the zero-based `row` inside the viewport with
 // `margin` logical pixels of breathing room on top and bottom.
 //

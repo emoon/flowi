@@ -32,6 +32,17 @@ impl ListUniform {
         unsafe { crate::sys::fl_list_uniform_begin({ let s = id; crate::sys::fl_frame_str(s.as_ptr() as *const core::ffi::c_char, s.len()) }, total_count, opts) }
     }
 
+    /// Returns the measured viewport, scroll offsets and exact visible row range for the active list opened by
+    /// `ListUniform::begin`.
+    ///
+    /// Call this after `ListUniform::begin` and before emitting rows. Returns a zeroed `ListUniformBeginInfo`
+    /// when no list is active.
+    #[inline]
+    pub fn begin_info() -> crate::sys::ListUniformBeginInfo {
+        let _frame = crate::frame_thread::frame_thread_guard("ListUniform::begin_info");
+        unsafe { crate::sys::fl_list_uniform_begin_info() }
+    }
+
     /// Starts the row at `index`.
     #[inline]
     pub fn item_begin(index: u32) {
@@ -120,7 +131,7 @@ impl ListUniform {
 
     /// Returns the horizontal scroll offset of list `id`, in logical pixels (0 if the list has no state yet).
     #[inline]
-    pub fn scroll_offset_x(id: impl AsRef<str>) -> f32 {
+    pub fn scroll_offset_x(id: impl AsRef<str>) -> f64 {
         let id = id.as_ref();
         let _frame = crate::frame_thread::frame_thread_guard("ListUniform::scroll_offset_x");
         unsafe { crate::sys::fl_list_uniform_scroll_offset_x(crate::sys::RawStr::borrow(id)) }
@@ -131,7 +142,7 @@ impl ListUniform {
     /// Cancels any smooth horizontal scroll. Negative or non-finite values clamp to 0; `ListUniform::begin` clamps
     /// values past `ListUniformResult.max_scroll_x` once the viewport is measured.
     #[inline]
-    pub fn set_scroll_offset_x(id: impl AsRef<str>, offset: f32) {
+    pub fn set_scroll_offset_x(id: impl AsRef<str>, offset: f64) {
         let id = id.as_ref();
         let _frame = crate::frame_thread::frame_thread_guard("ListUniform::set_scroll_offset_x");
         unsafe { crate::sys::fl_list_uniform_set_scroll_offset_x(crate::sys::RawStr::borrow(id), offset) }
@@ -146,6 +157,18 @@ impl ListUniform {
         let id = id.as_ref();
         let _frame = crate::frame_thread::frame_thread_guard("ListUniform::scroll_to_row");
         unsafe { crate::sys::fl_list_uniform_scroll_to_row(crate::sys::RawStr::borrow(id), row, align) }
+    }
+
+    /// Scrolls list `id` so that the zero-based `row` is placed at fractional `align` inside the viewport.
+    ///
+    /// `align` is clamped to `[0.0, 1.0]` (0.0 places the row at the top edge, 0.5 centers it, 1.0 places it at
+    /// the bottom edge; non-finite values default to 0.0). If the viewport has not been measured yet, the command
+    /// is deferred until the first measured frame. A row past the last row is ignored.
+    #[inline]
+    pub fn scroll_to_row_align(id: impl AsRef<str>, row: u32, align: f32) {
+        let id = id.as_ref();
+        let _frame = crate::frame_thread::frame_thread_guard("ListUniform::scroll_to_row_align");
+        unsafe { crate::sys::fl_list_uniform_scroll_to_row_align(crate::sys::RawStr::borrow(id), row, align) }
     }
 
     /// Scrolls list `id` by the smallest amount needed to keep the zero-based `row` inside the viewport with

@@ -9,10 +9,10 @@ static f32 stride(ListRowGeometry rows) {
     return rows.row_px + rows.gap_px;
 }
 
-ListRowGeometry list_row_geometry(f32 row_height, f32 gap, f32 ui_scale, u32 count) {
+ListRowGeometry list_row_geometry_ex(f32 row_height, f32 gap, bool no_gap, f32 ui_scale, u32 count) {
     f32 scale = ui_scale_or_one(ui_scale);
     f32 height = row_height > 0.0f ? row_height : LIST_ROW_DEFAULT_HEIGHT;
-    f32 row_gap = gap > 0.0f ? gap : LIST_ROW_DEFAULT_GAP;
+    f32 row_gap = no_gap ? 0.0f : (gap > 0.0f ? gap : LIST_ROW_DEFAULT_GAP);
     return (ListRowGeometry) {
         .row_height = height,
         .gap = row_gap,
@@ -20,6 +20,10 @@ ListRowGeometry list_row_geometry(f32 row_height, f32 gap, f32 ui_scale, u32 cou
         .gap_px = ui_scale_and_snap(row_gap, scale),
         .count = count,
     };
+}
+
+ListRowGeometry list_row_geometry(f32 row_height, f32 gap, f32 ui_scale, u32 count) {
+    return list_row_geometry_ex(row_height, gap, false, ui_scale, count);
 }
 
 bool list_geometry_rows_have_extent(ListRowGeometry rows) {

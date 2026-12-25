@@ -217,6 +217,21 @@ impl ListUniform {
         }
     }
 
+    /// Returns the measured viewport, scroll offsets and exact visible row range for the active
+    /// list opened by [`ListUniform::begin`].
+    ///
+    /// Call this after [`ListUniform::begin`] and before emitting rows. Returns a zeroed
+    /// [`ListUniformBeginInfo`](crate::ListUniformBeginInfo) when no list is active.
+    ///
+    /// # Panics
+    /// Panics unless an active UI frame is open on the calling thread.
+    #[inline]
+    pub fn begin_info() -> sys::ListUniformBeginInfo {
+        let _frame = open_frame_guard("ListUniform::begin_info");
+        // SAFETY: `_frame` verified an active native UI frame on this thread.
+        unsafe { sys::fl_list_uniform_begin_info() }
+    }
+
     /// Starts the row at `index`.
     ///
     /// # Panics
@@ -354,7 +369,7 @@ impl ListUniform {
     /// Panics unless a live [`Application`](crate::Application) with a UI context or an active UI
     /// frame owns the calling thread.
     #[inline]
-    pub fn scroll_offset_x(id: impl AsRef<str>) -> f32 {
+    pub fn scroll_offset_x(id: impl AsRef<str>) -> f64 {
         let id = id.as_ref();
         let _frame = ui_context_or_open_frame_guard("ListUniform::scroll_offset_x");
         // SAFETY: `_frame` verified a live UI context on this thread; `RawStr::borrow` is valid
@@ -372,7 +387,7 @@ impl ListUniform {
     /// Panics unless a live [`Application`](crate::Application) with a UI context or an active UI
     /// frame owns the calling thread.
     #[inline]
-    pub fn set_scroll_offset_x(id: impl AsRef<str>, offset: f32) {
+    pub fn set_scroll_offset_x(id: impl AsRef<str>, offset: f64) {
         let id = id.as_ref();
         let _frame = ui_context_or_open_frame_guard("ListUniform::set_scroll_offset_x");
         // SAFETY: `_frame` verified a live UI context on this thread; `RawStr::borrow` is valid
@@ -395,6 +410,26 @@ impl ListUniform {
         // SAFETY: `_frame` verified a live UI context on this thread; `RawStr::borrow` is valid
         // for the synchronous call and the C hashmap copies the key bytes into its arena.
         unsafe { sys::fl_list_uniform_scroll_to_row(sys::RawStr::borrow(id), row, align) }
+    }
+
+    /// Scrolls list `id` so that the zero-based `row` is placed at fractional `align` inside the
+    /// viewport.
+    ///
+    /// `align` is clamped to `[0.0, 1.0]` (`0.0` places the row at the top edge, `0.5` centers it,
+    /// `1.0` places it at the bottom edge; non-finite values default to `0.0`). If the viewport
+    /// has not been measured yet, the command is deferred until the first measured frame. A row
+    /// past the last row is ignored.
+    ///
+    /// # Panics
+    /// Panics unless a live [`Application`](crate::Application) with a UI context or an active UI
+    /// frame owns the calling thread.
+    #[inline]
+    pub fn scroll_to_row_align(id: impl AsRef<str>, row: u32, align: f32) {
+        let id = id.as_ref();
+        let _frame = ui_context_or_open_frame_guard("ListUniform::scroll_to_row_align");
+        // SAFETY: `_frame` verified a live UI context on this thread; `RawStr::borrow` is valid
+        // for the synchronous call and the C hashmap copies the key bytes into its arena.
+        unsafe { sys::fl_list_uniform_scroll_to_row_align(sys::RawStr::borrow(id), row, align) }
     }
 
     /// Scrolls list `id` by the smallest amount needed to keep the zero-based `row` inside the

@@ -23,6 +23,9 @@ typedef struct ListRowSpan {
 // A row_height or gap of 0 or less takes the default. A ui_scale of 0 or less counts as 1.
 ListRowGeometry list_row_geometry(f32 row_height, f32 gap, f32 ui_scale, u32 count);
 
+// Like list_row_geometry, except when no_gap is true the gap is 0 regardless of gap.
+ListRowGeometry list_row_geometry_ex(f32 row_height, f32 gap, bool no_gap, f32 ui_scale, u32 count);
+
 // A row and its gap take up more than zero pixels.
 bool list_geometry_rows_have_extent(ListRowGeometry rows);
 

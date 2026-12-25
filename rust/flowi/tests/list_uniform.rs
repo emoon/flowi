@@ -6,8 +6,8 @@ use std::sync::Mutex;
 
 use flowi::{
     col, fixed, grow, Application, Key, LayoutAlignmentY, ListUniform, ListUniformAlign,
-    ListUniformOpts, ListUniformResult, ListUniformRowSignal, ListUniformZone,
-    ScrollbarDisplayMode, Text, TextConfig,
+    ListUniformBeginInfo, ListUniformOpts, ListUniformResult, ListUniformRowSignal,
+    ListUniformZone, ScrollbarDisplayMode, Text, TextConfig,
 };
 
 mod common;
@@ -164,6 +164,9 @@ fn frame_guards_panic_cleanly_without_app_and_allow_between_frame_commands() {
         ListUniformAlign::Top
     ))
     .is_err());
+    assert!(
+        std::panic::catch_unwind(|| ListUniform::scroll_to_row_align("no_app", 0, 0.25)).is_err()
+    );
     assert!(std::panic::catch_unwind(|| ListUniform::ensure_visible("no_app", 0, 10.0)).is_err());
     assert!(std::panic::catch_unwind(|| ListUniform::begin(
         "no_app",
@@ -171,6 +174,7 @@ fn frame_guards_panic_cleanly_without_app_and_allow_between_frame_commands() {
         ListUniformOpts::default()
     ))
     .is_err());
+    assert!(std::panic::catch_unwind(ListUniform::begin_info).is_err());
     assert!(std::panic::catch_unwind(|| ListUniform::item_begin_split(0)).is_err());
     assert!(std::panic::catch_unwind(ListUniform::item_gutter_begin).is_err());
     assert!(std::panic::catch_unwind(ListUniform::item_gutter_end).is_err());
@@ -251,12 +255,14 @@ struct SplitProbe {
     id: &'static str,
     opts: ListUniformOpts,
     row0: Option<ListUniformRowSignal>,
+    begin_info: Option<ListUniformBeginInfo>,
     result: Option<ListUniformResult>,
 }
 
 fn split_frame(p: &mut SplitProbe) {
     col! { width: fixed!(300.0), height: fixed!(240.0) {
         let range = ListUniform::begin(p.id, 80, p.opts);
+        p.begin_info = Some(ListUniform::begin_info());
         for i in range.start..range.end {
             let sig = ListUniform::item_begin_split(i);
             if i == 0 {
@@ -293,6 +299,7 @@ fn pinned_gutter_shift_wheel_and_split_hit_testing() {
             ..Default::default()
         },
         row0: None,
+        begin_info: None,
         result: None,
     };
 
@@ -332,5 +339,102 @@ fn pinned_gutter_shift_wheel_and_split_hit_testing() {
     let sx = probe.result.expect("body click result").scroll_offset_x;
     assert_eq!(row0.hovered_zone, ListUniformZone::Body);
     assert_eq!(row0.clicked_zone, ListUniformZone::Body);
-    assert!((row0.body.mouse_pos.x - (50.0 + sx)).abs() < 0.75);
+    assert!((row0.body.mouse_pos.x - (50.0 + sx as f32)).abs() < 0.75);
+}
+
+#[test]
+fn no_gap_immediate_scroll_and_fractional_align() {
+    let _guard = APP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = Application::new(400, 300, true);
+    app.set_test_dt(1.0 / 60.0);
+    let opts = ListUniformOpts {
+        height_hint: 20.0,
+        gap: 10.0,
+        no_gap: true,
+        immediate_scroll: true,
+        ..Default::default()
+    };
+    let mut probe = Probe::new("rs_uniform_174", 1_000, opts);
+
+    // Deferred fractional align before frame 1 resolves on frame 2 with zero-gap stride (20px).
+    ListUniform::scroll_to_row_align(probe.id, 100, 0.25);
+    app.inject_mouse_move(150, 120);
+    common::tick_n(&mut app, &mut probe, frame, 2, "measure and apply align");
+    let res = probe.result();
+    let expected = 100.0 * 20.0 + (20.0 - 240.0) * 0.25;
+    assert!((res.scroll_offset - expected).abs() < 1e-6);
+    assert_eq!(res.visible_end - res.visible_start, 13);
+
+    // Immediate wheel scroll snaps by 90px (-3 notches * 30px) on that single frame.
+    app.inject_wheel(0.0, -3.0);
+    assert!(app.tick(&mut probe, frame), "immediate wheel frame");
+    assert!((probe.result().scroll_offset - (expected + 90.0)).abs() < 1e-6);
+}
+
+#[test]
+fn begin_info_f64_hscroll_and_gutter_inset_scrollbar() {
+    let _guard = APP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = Application::new(400, 300, true);
+    app.set_test_dt(1.0 / 60.0);
+    // Both content_w and max_scroll_x (content_w - 224) have .5 fractional precision beyond 2^24.
+    let target_x = 20_000_000.5_f64;
+    let content_w = 40_000_000.5_f64;
+    let mut probe = SplitProbe {
+        id: "rs_uniform_175",
+        opts: ListUniformOpts {
+            height_hint: 24.0,
+            gap: 2.0,
+            scrollbar_mode: ScrollbarDisplayMode::Always,
+            pinned_gutter_width: 60.0,
+            content_width: content_w,
+            horizontal_scrollbar_mode: ScrollbarDisplayMode::Always,
+            ..Default::default()
+        },
+        row0: None,
+        begin_info: None,
+        result: None,
+    };
+
+    ListUniform::set_scroll_offset_x(probe.id, target_x);
+    ListUniform::scroll_to_row(probe.id, 10, ListUniformAlign::Top);
+    common::tick_n(&mut app, &mut probe, split_frame, 5, "measure and settle");
+
+    let info = probe.begin_info.expect("begin_info captured");
+    let res = probe.result.expect("result captured");
+    let expected_max_x = content_w - 224.0;
+    assert!(info.viewport_measured);
+    assert!((info.viewport_height - 224.0).abs() < 0.5);
+    assert!((info.body_viewport_width - 224.0).abs() < 0.5);
+    assert!((info.scroll_offset_y - 260.0).abs() < 1e-6);
+    assert!((info.scroll_offset_x - target_x).abs() < 1e-9);
+    assert!((res.scroll_offset_x - target_x).abs() < 1e-9);
+    assert!((ListUniform::scroll_offset_x(probe.id) - target_x).abs() < 1e-9);
+    assert!((info.max_scroll_x - expected_max_x).abs() < 1e-6);
+    assert!((res.max_scroll_x - expected_max_x).abs() < 1e-6);
+    assert_eq!(info.first_visible_row, 10);
+    assert_eq!(info.visible_row_count, res.visible_end - res.visible_start);
+
+    // Clicks under the 60px gutter leave the offset alone; clicks on the inset track move it.
+    probe.opts.content_width = 800.0;
+    ListUniform::set_scroll_offset_x(probe.id, 576.0);
+    common::tick_n(
+        &mut app,
+        &mut probe,
+        split_frame,
+        3,
+        "settle at max_scroll_x",
+    );
+    assert!((ListUniform::scroll_offset_x(probe.id) - 576.0).abs() < 0.5);
+
+    common::click_at(&mut app, &mut probe, split_frame, 30, 232);
+    assert!(
+        (ListUniform::scroll_offset_x(probe.id) - 576.0).abs() < 0.5,
+        "clicking under the pinned gutter must not engage the inset horizontal scrollbar"
+    );
+
+    common::click_at(&mut app, &mut probe, split_frame, 120, 232);
+    assert!(
+        ListUniform::scroll_offset_x(probe.id) < 300.0,
+        "clicking on the horizontal scrollbar track past the gutter must scroll horizontally"
+    );
 }

@@ -77,6 +77,7 @@ typedef struct ScrollOverlayBarSpec {
     FlScrollbarDisplayMode mode;
     ScrollExtent extent;
     f32 bar_length_px;
+    f32 bar_offset_logical; // Offset along the bar's axis from the attach edge, in logical pixels
     bool horizontal;
 } ScrollOverlayBarSpec;
 

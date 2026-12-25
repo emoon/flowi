@@ -646,6 +646,8 @@ impl Default for sys::ListUniformOpts {
         Self {
             height_hint: 0.0,
             gap: 0.0,
+            no_gap: false,
+            immediate_scroll: false,
             scroll_to: 0,
             scrollbar_mode: sys::ScrollbarDisplayMode::Never,
             pinned_gutter_width: 0.0,

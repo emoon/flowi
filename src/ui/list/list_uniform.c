@@ -42,8 +42,8 @@ typedef enum ListUniformItemPhase {
 typedef struct ListUniformPendingScroll {
     ListUniformPendingScrollKind kind;
     u32 row;
-    FlListUniformAlign align;
-    f32 margin; // Logical pixels (used for EnsureVisible)
+    f32 align_fraction; // Clamped to [0.0, 1.0] (used for Row)
+    f32 margin;         // Logical pixels (used for EnsureVisible)
 } ListUniformPendingScroll;
 
 typedef struct ListUniformState {
@@ -93,7 +93,7 @@ typedef struct ListUniformFrame {
     f32 viewport_width_usable;
     f32 body_viewport_width;
     f32 effective_gutter_logical;
-    f32 effective_body_content_logical;
+    f64 effective_body_content_logical;
     f64 content_height;
     f64 content_width_px;
     f64 max_scroll_x;
@@ -152,6 +152,16 @@ static f32 sanitize_positive_f32(f32 value) {
     return (isfinite(value) && value > 0.0f) ? value : 0.0f;
 }
 
+static f64 sanitize_positive_f64(f64 value) {
+    return (isfinite(value) && value > 0.0) ? value : 0.0;
+}
+
+static f64 logical_to_physical_scroll(f64 offset, f64 scale) {
+    f64 clamped = sanitize_positive_f64(offset);
+    f64 physical = clamped * scale;
+    return isfinite(physical) ? physical : DBL_MAX;
+}
+
 static bool is_measured(const ListUniformState* state) {
     return state->container_width > 0.0f && state->container_height > 0.0f;
 }
@@ -188,18 +198,22 @@ static void ensure_zone_id_prefixes(FlListUniformContext* self) {
     state->rows_clip_name = append_id_suffix(self->arena, id, FL_S("#lu_rows"));
 }
 
-static f64 scroll_target_for_row(ListRowGeometry rows, u32 row, FlListUniformAlign align, f64 viewport) {
-    f64 row_top = list_geometry_row_top(rows, row);
-    f64 row_height = (f64)rows.row_px;
+static f32 align_enum_to_fraction(FlListUniformAlign align) {
     switch (align) {
         case FlListUniformAlign_Top:
-            return row_top;
+            return 0.0f;
         case FlListUniformAlign_Center:
-            return row_top + row_height * 0.5 - viewport * 0.5;
+            return 0.5f;
         case FlListUniformAlign_Bottom:
-            return row_top + row_height - viewport;
+            return 1.0f;
     }
-    return row_top;
+    return 0.0f;
+}
+
+static f64 scroll_target_for_row(ListRowGeometry rows, u32 row, f32 align_fraction, f64 viewport) {
+    f64 row_top = list_geometry_row_top(rows, row);
+    f64 row_height = (f64)rows.row_px;
+    return row_top + (row_height - viewport) * (f64)align_fraction;
 }
 
 static bool scroll_target_ensure_visible(const ListUniformFrame* f, u32 row, f64 max_scroll, f64 margin_px,
@@ -235,7 +249,8 @@ static bool pending_scroll_target(const FlListUniformContext* self, ListUniformP
                                   f64* out_target) {
     const ListUniformFrame* f = &self->active;
     if (pending.kind == ListUniformPendingScroll_Row) {
-        *out_target = scroll_target_for_row(f->current_rows, pending.row, pending.align, (f64)f->viewport_height);
+        *out_target
+            = scroll_target_for_row(f->current_rows, pending.row, pending.align_fraction, (f64)f->viewport_height);
         return true;
     }
     f64 margin_logical = (isfinite(pending.margin) && pending.margin > 0.0f) ? (f64)pending.margin : 0.0;
@@ -280,23 +295,31 @@ static void update_scroll_for_selection(FlListUniformContext* self, u32 selected
     f->current_state->scroll_target = clamp(target, 0.0, max_scroll);
 }
 
-static void scroll_by_wheel(FlListUniformContext* self, f64 max_scroll_y, f64 max_scroll_x) {
+static bool apply_wheel_axis(f64 step_px, f64 max_scroll, bool immediate, f64* offset, f64* target) {
+    if (step_px == 0.0 || max_scroll <= 0.0) {
+        return false;
+    }
+    f64 base = immediate ? *offset : *target;
+    *target = clamp(base - step_px, 0.0, max_scroll);
+    if (immediate) {
+        *offset = *target;
+    }
+    return true;
+}
+
+static void scroll_by_wheel(FlListUniformContext* self, f64 max_scroll_y, f64 max_scroll_x, bool immediate) {
     ListUniformFrame* f = &self->active;
     FlVec2 wheel = ui_get_mouse_wheel();
     bool has_wheel = wheel.x != 0.0f || wheel.y != 0.0f;
     if (!has_wheel || !wheel_scope_owns_wheel(self->ui_ctx, f->current_layout_id)) {
         return;
     }
-    if (wheel.y != 0.0f && max_scroll_y > 0.0) {
-        f32 step_y = wheel.y * SCROLL_CORE_DEFAULT_WHEEL_SPEED * (f32)list_scale_y(self->ui_ctx);
-        f64 target_y = f->current_state->scroll_target - (f64)step_y;
-        f->current_state->scroll_target = clamp(target_y, 0.0, max_scroll_y);
-    }
-    if (wheel.x != 0.0f && max_scroll_x > 0.0) {
-        f32 step_x = wheel.x * SCROLL_CORE_DEFAULT_WHEEL_SPEED * (f32)list_scale_x(self->ui_ctx);
-        f64 target_x = f->current_state->scroll_target_x - (f64)step_x;
-        f->current_state->scroll_target_x = clamp(target_x, 0.0, max_scroll_x);
-        f->current_state->pending_clamp_target_x = false;
+    ListUniformState* state = f->current_state;
+    f64 step_y = (f64)(wheel.y * SCROLL_CORE_DEFAULT_WHEEL_SPEED * (f32)list_scale_y(self->ui_ctx));
+    f64 step_x = (f64)(wheel.x * SCROLL_CORE_DEFAULT_WHEEL_SPEED * (f32)list_scale_x(self->ui_ctx));
+    apply_wheel_axis(step_y, max_scroll_y, immediate, &state->scroll_offset, &state->scroll_target);
+    if (apply_wheel_axis(step_x, max_scroll_x, immediate, &state->scroll_offset_x, &state->scroll_target_x)) {
+        state->pending_clamp_target_x = false;
     }
 }
 
@@ -350,7 +373,8 @@ static void scrollbar_update(FlListUniformContext* self) {
         .owner_id = f->current_layout_id,
         .mode = f->current_h_scrollbar_mode,
         .extent = h_extent,
-        .bar_length_px = f->viewport_width_usable,
+        .bar_length_px = f->body_viewport_width,
+        .bar_offset_logical = f->effective_gutter_logical,
         .horizontal = true,
     };
     AxisBarOutcome h = update_axis_scrollbar(h_spec, f->max_scroll_x, &state->scroll_offset_x, &state->scroll_target_x);
@@ -364,6 +388,34 @@ static void scrollbar_update(FlListUniformContext* self) {
     state->scrollbar_engaged = v.engaged || h.engaged;
 }
 
+static FlListUniformBeginInfo build_begin_info(const FlListUniformContext* self) {
+    const ListUniformFrame* f = &self->active;
+    const ListUniformState* state = f->current_state;
+    f64 scale_y = list_scale_y(self->ui_ctx);
+    f64 scale_x = list_scale_x(self->ui_ctx);
+    bool measured = is_measured(state);
+    FlListUniformBeginInfo info = {
+        .scroll_offset_y = state->scroll_offset / scale_y,
+        .scroll_offset_x = state->scroll_offset_x / scale_x,
+        .viewport_measured = measured,
+    };
+    if (!measured) {
+        return info;
+    }
+
+    FlVec2 vp = ui_to_logical(self->ui_ctx, f->body_viewport_width, f->viewport_height);
+    info.viewport_height = vp.y;
+    info.body_viewport_width = vp.x;
+    info.max_scroll_x = f->max_scroll_x / scale_x;
+
+    f64 stride = (f64)(f->current_rows.row_px + f->current_rows.gap_px);
+    ScrollRange exact = scroll_exact_visible_range(state->scroll_offset, (f64)f->viewport_height,
+                                                   (f64)f->current_rows.row_px, stride, f->current_rows.count);
+    info.first_visible_row = exact.end > exact.start ? exact.start : 0u;
+    info.visible_row_count = exact.end - exact.start;
+    return info;
+}
+
 static FlListUniformResult build_uniform_result(const FlListUniformContext* self) {
     const ListUniformFrame* f = &self->active;
     const ListUniformState* state = f->current_state;
@@ -373,14 +425,14 @@ static FlListUniformResult build_uniform_result(const FlListUniformContext* self
     FlListUniformResult result = {
         .scroll_offset = state->scroll_offset / scale_y,
         .viewport_measured = measured,
-        .scroll_offset_x = (f32)(state->scroll_offset_x / scale_x),
+        .scroll_offset_x = state->scroll_offset_x / scale_x,
     };
 
     if (measured) {
         FlVec2 vp = ui_to_logical(self->ui_ctx, state->container_width, f->viewport_height);
         result.viewport_width = vp.x;
         result.viewport_height = vp.y;
-        result.max_scroll_x = (f32)(f->max_scroll_x / scale_x);
+        result.max_scroll_x = f->max_scroll_x / scale_x;
 
         f64 stride = (f64)(f->current_rows.row_px + f->current_rows.gap_px);
         ScrollRange exact = scroll_exact_visible_range(state->scroll_offset, (f64)f->viewport_height,
@@ -549,9 +601,9 @@ FlListUniformRange list_uniform_begin_rows(FlListUniformContext* self, FlString 
     refresh_measured_viewport(self);
 
     f32 req_gutter_logical = sanitize_positive_f32(scroll.pinned_gutter_width);
-    f32 content_width_logical = sanitize_positive_f32(scroll.content_width);
+    f64 content_width_logical = sanitize_positive_f64(scroll.content_width);
     f->content_height = list_geometry_content_height(rows);
-    f->content_width_px = (f64)content_width_logical * list_scale_x(self->ui_ctx);
+    f->content_width_px = logical_to_physical_scroll(content_width_logical, list_scale_x(self->ui_ctx));
 
     ListUniformBarLayout bars = is_measured(f->current_state)
                                     ? resolve_measured_bar_layout(self, scroll, req_gutter_logical)
@@ -563,11 +615,10 @@ FlListUniformRange list_uniform_begin_rows(FlListUniformContext* self, FlString 
     f->effective_gutter_logical = bars.effective_gutter_logical;
     f->max_scroll_x = bars.max_scroll_x;
 
-    f32 body_vp_logical = bars.body_viewport_width_px / (f32)list_scale_x(self->ui_ctx);
-    f->effective_body_content_logical
-        = content_width_logical > 0.0f ? max(content_width_logical, body_vp_logical) : 0.0f;
+    f64 body_vp_logical = (f64)bars.body_viewport_width_px / list_scale_x(self->ui_ctx);
+    f->effective_body_content_logical = content_width_logical > 0.0 ? max(content_width_logical, body_vp_logical) : 0.0;
 
-    scroll_by_wheel(self, bars.max_scroll_y, bars.max_scroll_x);
+    scroll_by_wheel(self, bars.max_scroll_y, bars.max_scroll_x, scroll.immediate_scroll);
     wheel_scope_begin(self->ui_ctx, f->current_layout_id, bars.max_scroll_y > 0.0 || bars.max_scroll_x > 0.0);
 
     if (scroll.scroll_to != 0 && scroll.scroll_to <= rows.count) {
@@ -600,7 +651,8 @@ FlListUniformRange list_uniform_begin_rows(FlListUniformContext* self, FlString 
 
 FlListUniformRange list_uniform_begin(FlListUniformContext* self, FlString id, u32 total_count,
                                       FlListUniformOpts opts) {
-    ListRowGeometry rows = list_uniform_geometry(self->ui_ctx, opts.height_hint, opts.gap, total_count);
+    ListRowGeometry rows
+        = list_row_geometry_ex(opts.height_hint, opts.gap, opts.no_gap, self->ui_ctx->ui_scale, total_count);
     return list_uniform_begin_rows(self, id, rows,
                                    (ListUniformScroll) {
                                        .scroll_to = opts.scroll_to,
@@ -609,7 +661,16 @@ FlListUniformRange list_uniform_begin(FlListUniformContext* self, FlString id, u
                                        .content_width = opts.content_width,
                                        .horizontal_scrollbar_mode = opts.horizontal_scrollbar_mode,
                                        .row_align_y = opts.row_align_y,
+                                       .immediate_scroll = opts.immediate_scroll,
                                    });
+}
+
+FlListUniformBeginInfo fl_list_uniform_begin_info(void) {
+    FlListUniformContext* self = g_ui_ctx->list_uniform_ctx;
+    if (self->active.current_state == nullptr) {
+        return (FlListUniformBeginInfo) { 0 };
+    }
+    return build_begin_info(self);
 }
 
 FlLayoutId list_uniform_row_begin(FlListUniformContext* self, u32 index, FlLayoutConfig decoration) {
@@ -644,8 +705,8 @@ static void open_body_containers(FlListUniformContext* self, u32 index) {
         = { .horizontal = true, .vertical = true, .manual_scroll = true, .scroll_pos = { -scroll_x_logical, 0.0f } },
     });
 
-    FlLayoutSizingAxis body_w
-        = f->effective_body_content_logical > 0.0f ? sizing_fixed(f->effective_body_content_logical) : sizing_grow();
+    f32 body_w_f32 = (f32)min(f->effective_body_content_logical, (f64)FLT_MAX);
+    FlLayoutSizingAxis body_w = f->effective_body_content_logical > 0.0 ? sizing_fixed(body_w_f32) : sizing_grow();
     fl_layout_start(list_row_layout_id(state->body_content_id_prefix, index));
     fl_layout_configure((FlLayoutConfig) {
         .sizing = { body_w, sizing_grow() },
@@ -660,7 +721,7 @@ void list_uniform_item_begin(FlListUniformContext* self, u32 index) {
         return;
     }
     f->current_item_index = index;
-    if (f->effective_body_content_logical > 0.0f) {
+    if (f->effective_body_content_logical > 0.0) {
         open_fixed_row(f, index, FlLayoutAlignmentY_Top);
         open_body_containers(self, index);
         f->item_phase = ListUniformItemPhase_PlainHScroll;
@@ -836,12 +897,6 @@ void list_uniform_nudge_scroll(FlListUniformContext* self, FlString id, f32 delt
     state->pending_scroll.kind = ListUniformPendingScroll_None;
 }
 
-static f64 logical_to_physical_scroll(f64 offset, f64 scale) {
-    f64 clamped = (isfinite(offset) && offset > 0.0) ? offset : 0.0;
-    f64 physical = clamped * scale;
-    return isfinite(physical) ? physical : DBL_MAX;
-}
-
 static void queue_pending_scroll(FlString id, ListUniformPendingScroll pending) {
     FlListUniformContext* self = g_ui_ctx->list_uniform_ctx;
     ListUniformState* state = get_or_create_state(self, id);
@@ -865,27 +920,32 @@ void fl_list_uniform_set_scroll_offset(FlString id, double offset) {
     state->pending_scroll.kind = ListUniformPendingScroll_None;
 }
 
-float fl_list_uniform_scroll_offset_x(FlString id) {
+double fl_list_uniform_scroll_offset_x(FlString id) {
     FlListUniformContext* self = g_ui_ctx->list_uniform_ctx;
     ListUniformState* state = hashmap_string_get(&self->states, id);
-    return state != nullptr ? (f32)(state->scroll_offset_x / list_scale_x(self->ui_ctx)) : 0.0f;
+    return state != nullptr ? state->scroll_offset_x / list_scale_x(self->ui_ctx) : 0.0;
 }
 
-void fl_list_uniform_set_scroll_offset_x(FlString id, float offset) {
+void fl_list_uniform_set_scroll_offset_x(FlString id, double offset) {
     FlListUniformContext* self = g_ui_ctx->list_uniform_ctx;
     ListUniformState* state = get_or_create_state(self, id);
     ANALYZER_ASSUME_NONNULL(state);
-    f64 physical = logical_to_physical_scroll((f64)offset, list_scale_x(self->ui_ctx));
+    f64 physical = logical_to_physical_scroll(offset, list_scale_x(self->ui_ctx));
     state->scroll_offset_x = physical;
     state->scroll_target_x = physical;
     state->pending_clamp_target_x = true;
 }
 
 void fl_list_uniform_scroll_to_row(FlString id, uint32_t row, FlListUniformAlign align) {
+    fl_list_uniform_scroll_to_row_align(id, row, align_enum_to_fraction(align));
+}
+
+void fl_list_uniform_scroll_to_row_align(FlString id, uint32_t row, float align) {
+    f32 clamped = isfinite(align) ? clamp(align, 0.0f, 1.0f) : 0.0f;
     queue_pending_scroll(id, (ListUniformPendingScroll) {
                                  .kind = ListUniformPendingScroll_Row,
                                  .row = row,
-                                 .align = align,
+                                 .align_fraction = clamped,
                              });
 }
 

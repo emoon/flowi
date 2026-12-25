@@ -30,6 +30,7 @@ typedef struct SplitFrameInput {
 
 typedef struct SplitFrameOut {
     FlListUniformRange range;
+    FlListUniformBeginInfo begin_info;
     FlListUniformResult result;
     FlListUniformRowSignal row_signals[SPLIT_MAX_TRACKED_ROWS];
     bool row_seen[SPLIT_MAX_TRACKED_ROWS];
@@ -123,6 +124,7 @@ static SplitFrameOut run_split_frame(FlUiCtx* ctx, FlString id, const SplitFrame
     ui_layout_area(.sizing = { sizing_fixed(width), sizing_fixed(height) },
                    .direction = FlLayoutDirection_TopToBottom) {
         out.range = fl_list_uniform_begin(id, in->total, in->opts);
+        out.begin_info = fl_list_uniform_begin_info();
         for (u32 i = out.range.start; i < out.range.end; i++) {
             FlListUniformRowSignal sig = fl_list_uniform_item_begin_split(i);
             if (i < SPLIT_MAX_TRACKED_ROWS) {
@@ -340,7 +342,7 @@ UTEST(list_uniform_split, shift_wheel_routes_to_horizontal_and_plain_wheel_to_ve
     ASSERT_TRUE_MSG(fabs(after_h.result.scroll_offset - v_before) < 0.01, "Shift+wheel leaves vertical scroll alone");
 
     // Direct horizontal wheel (wheel_x without Shift) also advances horizontal scroll.
-    const f32 h_before = after_h.result.scroll_offset_x;
+    const f64 h_before = after_h.result.scroll_offset_x;
     SplitFrameInput direct_h = idle;
     direct_h.wheel_x = -2.0f;
     run_split_frame(ctx, id, &direct_h);
@@ -362,7 +364,9 @@ static void expect_dual_bar_geometry(int* utest_result, u32 owner) {
     const Clay_BoundingBox corner = elem_bbox((FlLayoutId) { .name = FL_S("_scrollbar_corner"), .id = (int)owner });
 
     ASSERT_NEAR_MSG(224.0f, vbar.height, 0.5f, "vertical bar stops above 16px horizontal bar");
-    ASSERT_NEAR_MSG(284.0f, hbar.width, 0.5f, "horizontal bar stops left of 16px vertical bar");
+    ASSERT_NEAR_MSG(60.0f, hbar.x, 0.5f, "horizontal bar starts past 60px pinned gutter");
+    ASSERT_NEAR_MSG(224.0f, hbar.width, 0.5f, "horizontal bar spans body width up to 16px vertical bar");
+    ASSERT_NEAR_MSG(284.0f, hbar.x + hbar.width, 0.5f, "horizontal bar right edge meets corner spacer");
     ASSERT_NEAR_MSG(284.0f, corner.x, 0.5f, "corner spacer aligns with vertical bar left edge");
     ASSERT_NEAR_MSG(224.0f, corner.y, 0.5f, "corner spacer aligns with horizontal bar top edge");
     ASSERT_NEAR_MSG(16.0f, corner.width, 0.5f, "corner spacer width matches scrollbar reserve");
@@ -433,7 +437,7 @@ UTEST(list_uniform_split, dual_scrollbars_and_corner_spacer_coordinate_and_drag)
     expect_scrollbar_strips_block_row_clicks(utest_result, ctx, id, in);
 
     // Drag the horizontal scrollbar thumb to the right and verify scroll_offset_x reaches near max_scroll_x.
-    in.mx = 40.0f;
+    in.mx = 80.0f;
     in.my = 232.0f;
     for_count(i, 3) {
         run_split_frame(ctx, id, &in);
@@ -548,8 +552,15 @@ UTEST(list_uniform_split, non_unit_scale_gutter_hscroll_and_hit_testing) {
     fl_list_uniform_set_scroll_offset_x(id, 100.0f);
     run_split_frame(ctx, id, &base);
     SplitFrameOut f2 = run_split_frame(ctx, id, &base);
-    ASSERT_NEAR_MSG(100.0f, f2.result.scroll_offset_x, 0.5f, "logical scroll_offset_x at 1.5x");
-    ASSERT_NEAR_MSG(276.0f, f2.result.max_scroll_x, 0.5f, "logical max_scroll_x at 1.5x");
+    ASSERT_NEAR_MSG(100.0, f2.result.scroll_offset_x, 0.5, "logical scroll_offset_x at 1.5x");
+    ASSERT_NEAR_MSG(276.0, f2.result.max_scroll_x, 0.5, "logical max_scroll_x at 1.5x");
+
+    const u32 owner = ui_layout_id_to_clay_id(list_container_layout_id(id));
+    const Clay_BoundingBox hbar = elem_bbox((FlLayoutId) { .name = FL_S("_scrollbar_h_float"), .id = (int)owner });
+    const Clay_BoundingBox corner = elem_bbox((FlLayoutId) { .name = FL_S("_scrollbar_corner"), .id = (int)owner });
+    ASSERT_NEAR_MSG(90.0f, hbar.x, 0.75f, "scaled horizontal bar starts past 60 logical px gutter (90 physical px)");
+    ASSERT_NEAR_MSG(336.0f, hbar.width, 0.75f, "scaled horizontal bar spans 224 logical px body (336 physical px)");
+    ASSERT_NEAR_MSG(corner.x, hbar.x + hbar.width, 0.75f, "scaled horizontal bar right edge meets corner spacer");
 
     // Physical mouse (150, 18) = logical (100, 12): 40 logical px into body + 100 scroll = 140 logical content x.
     SplitFrameInput click_in = base;
@@ -778,4 +789,134 @@ UTEST(list_uniform_split, nested_lists_preserve_outer_scope_without_clay_errors)
         emit_nested_uniform_in_list_row(ctx);
     }
     ASSERT_EQ_MSG(0u, ctx->clay_error_count, "ListUniform inside List row has zero Clay errors");
+}
+
+static void run_nested_begin_info_frame(FlUiCtx* ctx, FlString outer_id, const SplitFrameInput* in,
+                                        FlListUniformBeginInfo* out_inner, FlListUniformBeginInfo* out_outer) {
+    const FlListUniformOpts inner_opts = { .height_hint = 16.0f, .gap = 1.0f };
+    push_split_input(ctx, in);
+    ui_update_begin(ctx);
+    ui_layout_area(.sizing = { sizing_fixed(300), sizing_fixed(240) }, .direction = FlLayoutDirection_TopToBottom) {
+        FlListUniformRange outer_r = fl_list_uniform_begin(outer_id, in->total, in->opts);
+        for (u32 i = outer_r.start; i < outer_r.end; i++) {
+            fl_list_uniform_item_begin_split(i);
+            fl_list_uniform_item_gutter_begin();
+            fl_list_uniform_item_gutter_end();
+            fl_list_uniform_item_body_begin();
+            if (i == 10u) {
+                ui_layout_area(.sizing = { sizing_fixed(120), sizing_fixed(20) },
+                               .direction = FlLayoutDirection_TopToBottom) {
+                    FlListUniformRange inner_r = fl_list_uniform_begin(FL_S("lu_begin_info_inner"), 5u, inner_opts);
+                    *out_inner = fl_list_uniform_begin_info();
+                    for (u32 j = inner_r.start; j < inner_r.end; j++) {
+                        fl_list_uniform_item_begin(j);
+                        fl_list_uniform_item_end();
+                    }
+                    fl_list_uniform_end_result();
+                }
+                *out_outer = fl_list_uniform_begin_info();
+            }
+            fl_list_uniform_item_body_end();
+            fl_list_uniform_item_end();
+        }
+        fl_list_uniform_end_result();
+    }
+    ui_update_end(ctx, 1.0f / 60.0f);
+}
+
+static void expect_unmeasured_begin_info(int* utest_result, FlListUniformBeginInfo info) {
+    ASSERT_FALSE_MSG(info.viewport_measured, "begin_info is unmeasured");
+    ASSERT_NEAR_MSG(0.0f, info.viewport_height + info.body_viewport_width, 0.01f, "unmeasured viewport dims are 0");
+    ASSERT_EQ_MSG(0u, info.first_visible_row + info.visible_row_count, "unmeasured visible row range is 0");
+}
+
+static void expect_measured_begin_info(int* utest_result, FlListUniformBeginInfo info, FlListUniformResult res) {
+    ASSERT_TRUE_MSG(info.viewport_measured, "begin_info is measured");
+    ASSERT_NEAR_MSG(224.0f, info.viewport_height, 0.5f, "begin_info viewport_height excludes hbar");
+    ASSERT_NEAR_MSG(224.0f, info.body_viewport_width, 0.5f, "begin_info body_viewport_width excludes vbar and gutter");
+    f64 y_err = fabs(info.scroll_offset_y - 260.0);
+    f64 x_err = fabs(info.scroll_offset_x - 150.0);
+    ASSERT_TRUE_MSG(y_err < 1e-6 && x_err < 1e-6, "begin_info scroll offsets match pending/set offsets");
+    ASSERT_NEAR_MSG(576.0, info.max_scroll_x, 0.5, "begin_info max_scroll_x = 800 - 224");
+    ASSERT_EQ_MSG(10u, info.first_visible_row, "begin_info exact first_visible_row");
+    ASSERT_EQ_MSG(res.visible_end - res.visible_start, info.visible_row_count,
+                  "begin_info visible_row_count matches end_result exact span");
+}
+
+UTEST(list_uniform_split, begin_info_reports_metrics_before_rows_and_survives_nesting) {
+    FlUiCtx* ctx = split_fixture();
+    ASSERT_TRUE_MSG(ctx != nullptr, "fixture creation failed");
+    const FlString id = FL_S("lu_begin_info");
+    const SplitFrameInput in = {
+        .width = 300.0f,
+        .height = 240.0f,
+        .total = 100u,
+        .opts = {
+            .height_hint = 24.0f,
+            .gap = 2.0f,
+            .scrollbar_mode = FlScrollbarDisplayMode_Always,
+            .pinned_gutter_width = 60.0f,
+            .content_width = 800.0,
+            .horizontal_scrollbar_mode = FlScrollbarDisplayMode_Always,
+        },
+        .mx = 150.0f,
+        .my = 120.0f,
+    };
+
+    expect_unmeasured_begin_info(utest_result, fl_list_uniform_begin_info());
+    expect_unmeasured_begin_info(utest_result, run_split_frame(ctx, id, &in).begin_info);
+
+    run_split_frame(ctx, id, &in);
+    fl_list_uniform_scroll_to_row(id, 10u, FlListUniformAlign_Top);
+    fl_list_uniform_set_scroll_offset_x(id, 150.0);
+    SplitFrameOut f3 = run_split_frame(ctx, id, &in);
+    expect_measured_begin_info(utest_result, f3.begin_info, f3.result);
+
+    FlListUniformBeginInfo inner_info = { 0 };
+    FlListUniformBeginInfo outer_after_inner = { 0 };
+    for_count(frame, 2) {
+        run_nested_begin_info_frame(ctx, id, &in, &inner_info, &outer_after_inner);
+    }
+    ASSERT_NEAR_MSG(20.0f, inner_info.viewport_height, 0.5f, "inner list reports its own viewport_height");
+    ASSERT_NEAR_MSG(224.0f, outer_after_inner.viewport_height, 0.5f, "outer begin_info restored after inner end");
+    ASSERT_EQ_MSG(10u, outer_after_inner.first_visible_row, "outer first_visible_row restored after nesting");
+}
+
+UTEST(list_uniform_split, f64_horizontal_scroll_preserves_precision_beyond_f32) {
+    FlUiCtx* ctx = split_fixture();
+    ASSERT_TRUE_MSG(ctx != nullptr, "fixture creation failed");
+    const FlString id = FL_S("lu_hscroll_f64");
+    const f64 content_w = 40000000.5;
+    const f64 target_x = 20000000.5;
+    const SplitFrameInput in = {
+        .width = 300.0f,
+        .height = 240.0f,
+        .total = 40u,
+        .opts = {
+            .height_hint = 24.0f,
+            .gap = 2.0f,
+            .scrollbar_mode = FlScrollbarDisplayMode_Always,
+            .pinned_gutter_width = 60.0f,
+            .content_width = content_w,
+            .horizontal_scrollbar_mode = FlScrollbarDisplayMode_Always,
+        },
+        .mx = 150.0f,
+        .my = 120.0f,
+    };
+
+    fl_list_uniform_set_scroll_offset_x(id, target_x);
+    SplitFrameOut f = { 0 };
+    for_count(i, 10) {
+        f = run_split_frame(ctx, id, &in);
+    }
+
+    const f64 expected_max_x = content_w - 224.0;
+    const bool offsets_exact = fabs(fl_list_uniform_scroll_offset_x(id) - target_x) < 1e-9
+                               && fabs(f.begin_info.scroll_offset_x - target_x) < 1e-9
+                               && fabs(f.result.scroll_offset_x - target_x) < 1e-9;
+    const bool max_exact = fabs(f.begin_info.max_scroll_x - expected_max_x) < 1e-6
+                           && fabs(f.result.max_scroll_x - expected_max_x) < 1e-6;
+    ASSERT_TRUE_MSG(f.result.viewport_measured, "viewport measured");
+    ASSERT_TRUE_MSG(offsets_exact, "scroll_offset_x preserves exact f64 precision in query, begin_info, and result");
+    ASSERT_TRUE_MSG(max_exact, "max_scroll_x preserves fractional f64 precision beyond f32");
 }
