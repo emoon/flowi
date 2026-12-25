@@ -450,6 +450,28 @@ typedef struct UiScopeEntry {
     UiScopeFocusSnapshot focus;
 } UiScopeEntry;
 
+struct FlTextInputState;
+
+// Persistent per-window interaction state for DragInt (non-zero widget_id marks an active phase).
+typedef struct UiDragIntState {
+    u32 press_widget_id;
+    FlVec2 press_mouse_pos;
+    float press_raw_dx;
+    u64 press_frame;
+
+    u32 drag_widget_id;
+    i32 drag_start_value;
+    double drag_accum;
+    u64 drag_last_frame;
+
+    u32 edit_widget_id;
+    bool edit_had_focus;
+    bool edit_dirty;
+    i32 edit_start_value;
+    u64 edit_last_frame;
+    struct FlTextInputState* edit_input;
+} UiDragIntState;
+
 typedef struct FlUiCtx {
     FlArena* persistant;
     FlArena* render_frame_allocator;
@@ -565,6 +587,8 @@ typedef struct FlUiCtx {
     bool warp_pending;
     float warp_x;
     float warp_y;
+
+    UiDragIntState drag_int;
 
     // Focus management
     u32 focused_id;      // Currently focused widget
@@ -776,6 +800,14 @@ void ui_virtual_keyboard_finish_if_inactive(FlUiCtx* ctx);
 // arbitrary int formats like "%3d" or "%d ms" are well-defined and a nullptr format falls back to "%d"); float
 // sliders apply it to the value (nullptr falls back to "%.2f").
 FlString ui_slider_format_value(FlArena* arena, const char* format, double value, bool is_int);
+
+// Context-scoped hidden-cursor relative drag capture (used by public wrappers and DragInt).
+void ui_hidden_drag_begin(FlUiCtx* ctx, float scale, FlVec2 press_pos);
+void ui_hidden_drag_end(FlUiCtx* ctx, bool schedule_warp);
+
+// Releases active DragInt hidden-cursor capture and stale edit state at frame end or context destruction.
+void ui_drag_int_end_frame(FlUiCtx* ctx);
+void ui_drag_int_teardown(FlUiCtx* ctx);
 
 #ifdef FLOWI_UI_INSPECTOR
 // Look up a Clay element's string name by ID (wraps Clay's internal hashmap).

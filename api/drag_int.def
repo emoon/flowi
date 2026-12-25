@@ -1,0 +1,73 @@
+/// Settings for an integer drag-scrub field.
+///
+/// Each numeric field falls back to its default when left at 0.
+#[attributes(Mirror)]
+struct DragIntConfig {
+    /// The display format for the value, using literal text plus one signed integer conversion (`%d` or `%i`, with
+    /// optional flags, bounded width and precision, and `%%` for a literal percent; max 128 bytes).
+    ///
+    /// An empty, over-long, or unsupported format falls back to "%d".
+    format: String,
+    /// The increment used by steppers, keyboard Up and Down, and drag snapping (0 or negative uses 1).
+    step: i32,
+    /// The horizontal drag sensitivity, in value units per logical pixel (0 or negative uses 1.0).
+    speed: f32,
+    /// The multiplier applied to horizontal drag speed while Shift is held (0 or negative uses 0.1).
+    ///
+    /// Keyboard stepping with Shift held always multiplies `step` by 10 instead.
+    shift_scale: f32,
+    /// Whether to draw a horizontal range fill bar behind the value when the range is non-empty.
+    show_fill: bool,
+    /// Whether to omit the hover `<` and `>` stepper buttons on the left and right edges.
+    hide_steppers: bool,
+    /// Whether to disable click and keyboard inline text entry.
+    no_inline_edit: bool,
+    /// The width of the field, in logical pixels (0 grows to fill its parent).
+    width: f32,
+    /// The height of the field, in logical pixels (0 uses `widget.size`, or `WidgetHeight::SM` when `WidgetSize::Default`).
+    height: f32,
+    /// The corner radius of the field, in logical pixels (0 uses `Radius::SM`).
+    corner_radius: f32,
+    /// The border width of the field, in whole logical pixels (0 uses `BorderWidth::Medium`; fractional values truncate).
+    border_width: f32,
+    /// The size of the displayed text, in pixels (0 uses the font's default size).
+    font_size: u16,
+    /// Optional fill bar color override (alpha 0 uses `ThemeSurface.selected`).
+    fill_color: Color,
+    /// The settings shared by every widget.
+    widget: WidgetConfig,
+}
+
+/// The outcome of a `DragInt` for one frame.
+///
+/// Returned by `DragInt::new_impl`. Read `changed` for live value updates while scrubbing, stepping or clamping,
+/// `committed` when an edit finishes, and `cancelled` when Escape or an invalid inline edit reverts the value.
+#[attributes(Copy)]
+struct DragIntResult {
+    /// The underlying pointer, focus and drag interaction signal for the widget.
+    signal: Signal,
+    /// Whether the bound value changed on this frame.
+    changed: bool,
+    /// Whether the user committed an edit on this frame (drag release or focus loss, inline Enter or modified blur, or a stepper/keyboard step that changed the value).
+    committed: bool,
+    /// Whether an active inline edit or drag was cancelled on this frame (via Escape, or via unparseable inline text).
+    cancelled: bool,
+    /// Whether the widget is currently in inline text-editing mode.
+    editing: bool,
+}
+
+/// An integer scrub field with horizontal drag, hover steppers, keyboard stepping, and inline text editing.
+///
+/// Call it inside a frame callback. Drag horizontally to scrub the value (hold Shift to scale by
+/// `DragIntConfig.shift_scale`), click the hover `<` or `>` steppers, or focus the field and press Up or Down to
+/// step (Shift multiplies the keyboard step by 10; Home and End jump to the range bounds). Click the field or
+/// activate it with the keyboard to type a value inline (Enter commits and Escape reverts), unless
+/// `DragIntConfig.no_inline_edit` is set.
+#[frame_context]
+api DragInt {
+    /// Draws an integer scrub field bound to `value` in `[min, max]` and returns its `DragIntResult`.
+    ///
+    /// If `value` is null, nothing is drawn and a zeroed `DragIntResult` is returned. When `min` is less than or
+    /// equal to `max`, `value` is clamped to `[min, max]` and snapped to `DragIntConfig.step` on edits.
+    [manual] [rust_doc(DragInt::new)] new_impl(label: String, value: *i32, min: i32, max: i32, config: DragIntConfig) -> DragIntResult
+}

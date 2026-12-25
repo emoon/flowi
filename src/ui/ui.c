@@ -329,6 +329,7 @@ static void unbind_context(FlUiCtx* ctx) {
 }
 
 void ui_destroy(FlUiCtx* ctx) {
+    ui_drag_int_teardown(ctx);
 
     if (ctx->list_uniform_ctx) {
         list_uniform_destroy(ctx->list_uniform_ctx);
@@ -757,24 +758,34 @@ f32 ui_gamepad_axis(u32 slot, FlGamepadAxis axis) {
     return g_ui_ctx->input_state.gamepads[slot].axes[axis];
 }
 
-void ui_mouse_hidden_drag_begin(float scale) {
-    g_ui_ctx->hidden_drag_active = true;
-    g_ui_ctx->hidden_drag_scale = scale;
-    // Grab the current absolute mouse position as the press point, the warp-back target on end.
-    g_ui_ctx->hidden_drag_press_x = g_ui_ctx->input_state.mouse.x;
-    g_ui_ctx->hidden_drag_press_y = g_ui_ctx->input_state.mouse.y;
-    g_ui_ctx->relative_mouse_mode = true;
+void ui_hidden_drag_begin(FlUiCtx* ctx, float scale, FlVec2 press_pos) {
+    ctx->hidden_drag_active = true;
+    ctx->hidden_drag_scale = scale;
+    ctx->hidden_drag_press_x = press_pos.x;
+    ctx->hidden_drag_press_y = press_pos.y;
+    ctx->relative_mouse_mode = true;
     // A fresh begin cancels any warp the previous end left pending but unflushed.
-    g_ui_ctx->warp_pending = false;
+    ctx->warp_pending = false;
+}
+
+void ui_hidden_drag_end(FlUiCtx* ctx, bool schedule_warp) {
+    ctx->hidden_drag_active = false;
+    ctx->relative_mouse_mode = false;
+    // One-shot warp back to where the drag began; the app's flush consumes it via ui_take_pending_warp.
+    ctx->warp_pending = schedule_warp;
+    if (schedule_warp) {
+        ctx->warp_x = ctx->hidden_drag_press_x;
+        ctx->warp_y = ctx->hidden_drag_press_y;
+    }
+}
+
+void ui_mouse_hidden_drag_begin(float scale) {
+    FlVec2 press_pos = { g_ui_ctx->input_state.mouse.x, g_ui_ctx->input_state.mouse.y };
+    ui_hidden_drag_begin(g_ui_ctx, scale, press_pos);
 }
 
 void ui_mouse_hidden_drag_end(void) {
-    g_ui_ctx->hidden_drag_active = false;
-    g_ui_ctx->relative_mouse_mode = false;
-    // One-shot warp back to where the drag began; the app's flush consumes it via ui_take_pending_warp.
-    g_ui_ctx->warp_pending = true;
-    g_ui_ctx->warp_x = g_ui_ctx->hidden_drag_press_x;
-    g_ui_ctx->warp_y = g_ui_ctx->hidden_drag_press_y;
+    ui_hidden_drag_end(g_ui_ctx, true);
 }
 
 FlVec2 ui_mouse_drag_delta(void) {
@@ -1136,6 +1147,8 @@ void ui_update_end(FlUiCtx* self, float dt) {
     // hot_id is what the next frame reads.
     self->hot_id = self->next_hot_id;
     self->hot_scroll_target_id = self->next_hot_scroll_target_id;
+
+    ui_drag_int_end_frame(self);
 
     ui_navigation_update(self);
 

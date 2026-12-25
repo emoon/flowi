@@ -233,6 +233,10 @@ pub use flowi_macros::{menubar, menubar_menu};
 /// bool channels (hovered, focused, pressed, ...) directly.
 pub use crate::sys::Signal;
 
+/// The per-frame outcome of [`DragInt::new`]: the interaction [`Signal`] plus `changed`,
+/// `committed`, `cancelled`, and `editing` flags.
+pub use crate::sys::DragIntResult;
+
 /// The per-element behavior opt-in mask for the generic [`Item::behavior`]
 /// primitive: compose the behaviors a custom element reacts to with ItemFlags::CLICKABLE |
 /// ItemFlags::DRAGGABLE | ItemFlags::DOUBLE_CLICK | ItemFlags::RIGHT_CLICK, then read the matching channels
@@ -403,7 +407,7 @@ pub fn natural_cmp_bytes(a: &[u8], b: &[u8]) -> std::cmp::Ordering {
 pub use crate::sys::DockSide;
 /// The fill/close flags [`Painter::polyline`] takes.
 pub use crate::sys::PolylineFlags;
-pub use frame_thread::{CollapsibleHeader, Modal, ModalScope, PopupScope};
+pub use frame_thread::{CollapsibleHeader, DragInt, Modal, ModalScope, PopupScope};
 pub use generated::background::Background;
 pub use generated::button::Button;
 pub use generated::cell::Cell;
@@ -545,6 +549,7 @@ pub use crate::sys::{Focusable, WidgetSize, WidgetVariant};
 ///     ..Default::default()
 /// };
 /// ```
+pub use generated::drag_int::DragIntConfig;
 pub use generated::widget_config::{
     ButtonConfig, CheckboxConfig, CollapsibleHeaderConfig, DropdownConfig, LinkConfig,
     ProgressConfig, RadioConfig, ScrollbarConfig, SwitchConfig, TabBarConfig, TextInputConfig,
@@ -633,6 +638,7 @@ mod public_surface_guard {
         crate::DockSide = crate::sys::DockSide,
         crate::PolylineFlags = crate::sys::PolylineFlags,
         crate::DialogResult = crate::sys::DialogResult,
+        crate::DragIntResult = crate::sys::DragIntResult,
         crate::DropRelationship = crate::sys::DropRelationship,
         crate::ElementId = crate::sys::ElementId,
         crate::FileChangeType = crate::sys::FileChangeType,

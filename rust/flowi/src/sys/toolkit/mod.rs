@@ -17,6 +17,7 @@ pub mod collapsible_header;
 pub mod cursor;
 pub mod design_tokens;
 pub mod dock;
+pub mod drag_int;
 pub mod dropdown;
 pub mod dynamic_image;
 pub mod element_id;

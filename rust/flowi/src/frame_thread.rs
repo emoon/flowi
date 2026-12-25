@@ -19,6 +19,7 @@ use std::thread::{self, ThreadId};
 
 use crate::sys;
 
+use crate::generated::drag_int::DragIntConfig;
 use crate::generated::popup::PopupConfig;
 use crate::generated::widget_config::{ButtonConfig, CollapsibleHeaderConfig, TextInputConfig};
 use crate::{Button, Dock, Font, Layout, LayoutId, Popup, TextInput, Theme};
@@ -162,6 +163,52 @@ fn open_frame_guard(entry_point: &str) -> MutexGuard<'static, Option<FrameOwner>
         panic!("flowi: {entry_point} requires an active UI frame");
     }
     owner
+}
+
+/// An integer scrub field with horizontal drag, hover steppers, keyboard stepping, and inline text
+/// editing.
+///
+/// Call it inside a frame callback. Drag horizontally to scrub the value (hold Shift for scaled
+/// scrubbing), click the hover `<` or `>` steppers or press Up and Down while focused to step, or
+/// click the field to type a value inline (Enter commits and Escape reverts).
+pub struct DragInt;
+
+impl DragInt {
+    /// Draws an integer scrub field bound to `value` in `[min, max]` and returns its
+    /// [`DragIntResult`](crate::DragIntResult).
+    ///
+    /// When `min <= max`, `value` is clamped to `[min, max]` and snapped to
+    /// [`DragIntConfig::step`](crate::DragIntConfig#structfield.step) on edits.
+    ///
+    /// # Panics
+    /// Panics unless an active UI frame is open on the calling thread.
+    // Immediate-mode widget constructor matching `Button::new` / `CollapsibleHeader::new`,
+    // returning the per-frame `DragIntResult` rather than an owned `Self`.
+    #[allow(clippy::new_ret_no_self)]
+    #[inline]
+    pub fn new(
+        label: impl AsRef<str>,
+        value: &mut i32,
+        min: i32,
+        max: i32,
+        config: DragIntConfig<'_>,
+    ) -> sys::DragIntResult {
+        let label = label.as_ref();
+        let _frame = open_frame_guard("DragInt::new");
+        let sys_cfg = config.to_sys();
+        // SAFETY: `_frame` verified an active native UI context and open frame on this thread;
+        // `fl_frame_str` copies `label` into the frame arena, `value` is a live `&mut i32`,
+        // and `sys_cfg` holds frame-arena strings and a borrowed theme override valid for this call.
+        unsafe {
+            sys::fl_drag_int_impl(
+                sys::fl_frame_str(label.as_ptr().cast(), label.len()),
+                value,
+                min,
+                max,
+                sys_cfg,
+            )
+        }
+    }
 }
 
 /// A disclosure header row with a chevron and label for expanding or collapsing a section.

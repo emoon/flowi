@@ -13,6 +13,7 @@ pub mod chip;
 pub mod clipboard;
 pub mod cursor;
 pub mod dock;
+pub mod drag_int;
 pub mod dropdown;
 pub mod focused;
 pub mod font;

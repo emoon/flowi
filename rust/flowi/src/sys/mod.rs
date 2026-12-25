@@ -155,6 +155,7 @@ pub use toolkit::cell::*;
 pub use toolkit::checkbox::*;
 pub use toolkit::chip::*;
 pub use toolkit::collapsible_header::*;
+pub use toolkit::drag_int::*;
 pub use toolkit::dropdown::*;
 pub use toolkit::dynamic_image::*;
 pub use toolkit::link::*;

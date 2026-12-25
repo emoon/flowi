@@ -89,6 +89,7 @@ EXPORTS
     fl_dock_workspace_begin
     fl_dock_workspace_emit
     fl_dock_workspace_end
+    fl_drag_int_impl
     fl_dropdown_impl
     fl_dynamic_image
     fl_dynamic_image_create
