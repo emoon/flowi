@@ -15,9 +15,8 @@ typedef enum FlJsonParseFlags {
     // Strict JSON.
     FlJsonParseFlags_Default = 0,
 
-    // JSON5: comments, unquoted and single-quoted keys, single-quoted strings, multi-line strings, trailing commas,
-    // hexadecimal numbers, leading '+', leading or trailing decimal points, Infinity and NaN, and a top-level object
-    // without braces.
+    // JSON5: comments, unquoted and single-quoted keys, single-quoted strings, trailing commas, hexadecimal numbers,
+    // leading '+', leading or trailing decimal points, Infinity and NaN, and a top-level object without braces.
     FlJsonParseFlags_AllowJson5 = 0x1,
 } FlJsonParseFlags;
 

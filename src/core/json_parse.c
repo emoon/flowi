@@ -102,15 +102,16 @@ static void skip_line_comment(JsonParser* p) {
     }
 }
 
-static void skip_block_comment(JsonParser* p) {
+static bool skip_block_comment(JsonParser* p) {
     advance_by(p, 2);
     while (!at_end(p)) {
         if (peek(p) == '*' && peek_at(p, 1) == '/') {
             advance_by(p, 2);
-            return;
+            return true;
         }
         advance(p);
     }
+    return fail(p, FlJsonParseError_PrematureEndOfBuffer);
 }
 
 static bool skip_comment(JsonParser* p) {
@@ -123,20 +124,20 @@ static bool skip_comment(JsonParser* p) {
         return true;
     }
     if (next == '*') {
-        skip_block_comment(p);
-        return true;
+        return skip_block_comment(p);
     }
     return false;
 }
 
-static void skip_trivia(JsonParser* p) {
+static bool skip_trivia(JsonParser* p) {
     while (!at_end(p)) {
         if (is_space(peek(p))) {
             advance(p);
         } else if (!p->json5 || !skip_comment(p)) {
-            return;
+            return p->failure.error == FlJsonParseError_None;
         }
     }
+    return p->failure.error == FlJsonParseError_None;
 }
 
 static bool match_word(JsonParser* p, const char* word) {
@@ -162,8 +163,19 @@ static char* copy_text(JsonParser* p, const char* text, size_t length) {
     return copy;
 }
 
+static bool at_comment_start(const JsonParser* p) {
+    if (!p->json5 || peek(p) != '/') {
+        return false;
+    }
+    const char next = peek_at(p, 1);
+    return next == '/' || next == '*';
+}
+
 static bool check_number_end(JsonParser* p) {
     if (at_end(p) || char_in(peek(p), " \t\r\n},]")) {
+        return true;
+    }
+    if (at_comment_start(p)) {
         return true;
     }
     return fail(p, FlJsonParseError_InvalidNumberFormat);
@@ -231,6 +243,9 @@ static bool scan_decimal(JsonParser* p) {
         return false;
     }
     const bool had_integer = p->offset > start;
+    if (!had_integer && !p->json5) {
+        return fail(p, FlJsonParseError_InvalidNumberFormat);
+    }
     if (!scan_fraction(p, had_integer)) {
         return false;
     }
@@ -262,6 +277,9 @@ static bool scan_signed_number(JsonParser* p) {
     if (char_in(peek(p), p->json5 ? "+-" : "-")) {
         advance(p);
     }
+    if (at_hex_prefix(p)) {
+        return scan_hex(p);
+    }
     if (p->json5 && char_in(peek(p), "IN")) {
         return scan_special(p) || fail(p, FlJsonParseError_InvalidNumberFormat);
     }
@@ -269,8 +287,7 @@ static bool scan_signed_number(JsonParser* p) {
 }
 
 static bool scan_number(JsonParser* p) {
-    const bool scanned = at_hex_prefix(p) ? scan_hex(p) : scan_signed_number(p);
-    return scanned && check_number_end(p);
+    return scan_signed_number(p) && check_number_end(p);
 }
 
 static FlJsonValue* parse_number_value(JsonParser* p) {
@@ -381,11 +398,10 @@ static bool decode_escape(JsonParser* p, JsonSink* sink) {
 
 static bool decode_plain(JsonParser* p, JsonSink* sink) {
     const char c = peek(p);
-    if (c == '\0' || c == '\t') {
-        return fail(p, FlJsonParseError_InvalidString);
-    }
-    if (char_in(c, "\r\n") && !p->json5) {
-        return fail(p, FlJsonParseError_InvalidStringEscapeSequence);
+    if ((u8)c < 0x20) {
+        const FlJsonParseError err
+            = char_in(c, "\r\n") ? FlJsonParseError_InvalidStringEscapeSequence : FlJsonParseError_InvalidString;
+        return fail(p, err);
     }
     emit(sink, c);
     advance(p);
@@ -487,7 +503,9 @@ static JsonItem list_check_end(JsonParser* p, const JsonList* list) {
 }
 
 static JsonItem list_next(JsonParser* p, JsonList* list) {
-    skip_trivia(p);
+    if (!skip_trivia(p)) {
+        return JsonItem_Failed;
+    }
     const JsonItem state = list_check_end(p, list);
     if (state != JsonItem_Next || list->count == 0) {
         return state;
@@ -496,7 +514,9 @@ static JsonItem list_next(JsonParser* p, JsonList* list) {
         return list_fail(p, FlJsonParseError_ExpectedCommaOrClosingBracket);
     }
     advance(p);
-    skip_trivia(p);
+    if (!skip_trivia(p)) {
+        return JsonItem_Failed;
+    }
     return p->json5 ? list_check_end(p, list) : JsonItem_Next;
 }
 
@@ -526,7 +546,9 @@ static bool parse_member(JsonParser* p, FlJsonObjectElement* element) {
     if (!parse_key(p, element->name)) {
         return false;
     }
-    skip_trivia(p);
+    if (!skip_trivia(p)) {
+        return false;
+    }
     if (peek(p) != ':') {
         return fail(p, at_end(p) ? FlJsonParseError_PrematureEndOfBuffer : FlJsonParseError_ExpectedColon);
     }
@@ -573,7 +595,9 @@ static bool at_number_start(const JsonParser* p) {
 }
 
 static FlJsonValue* parse_value(JsonParser* p) {
-    skip_trivia(p);
+    if (!skip_trivia(p)) {
+        return nullptr;
+    }
     if (at_end(p)) {
         return fail_value(p, FlJsonParseError_PrematureEndOfBuffer);
     }
@@ -594,7 +618,9 @@ static FlJsonValue* parse_value(JsonParser* p) {
 
 static FlJsonValue* parse_document(JsonParser* p) {
     if (p->json5) {
-        skip_trivia(p);
+        if (!skip_trivia(p)) {
+            return nullptr;
+        }
         if (peek(p) != '{') {
             return parse_container(p, FlJsonType_Object, true);
         }
@@ -603,7 +629,9 @@ static FlJsonValue* parse_document(JsonParser* p) {
 }
 
 static bool finish_document(JsonParser* p) {
-    skip_trivia(p);
+    if (!skip_trivia(p)) {
+        return false;
+    }
     return at_end(p) || fail(p, FlJsonParseError_UnexpectedTrailingCharacters);
 }
 

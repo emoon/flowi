@@ -27,6 +27,10 @@ _Static_assert(FL_APP_WINDOW_POS_DEFAULT == FL_WINDOW_POS_DEFAULT,
 // callback the tick loop calls for it. The main window (windows[0]) has a nullptr frame (fl_app_tick supplies its
 // callback), while a window opened with fl_app_window_open stores its own.
 struct FlAppWindow {
+    FlAppWindow* handle; // opaque generational handle handed to callers and dock
+    u32 generation;      // bumped on each slot reuse so stale handles never alias a new window
+    bool in_use;         // true while live or pending in app->window_slots[]
+
     FlWindow* os_window; // window-backend handle (every live window has one)
     FlSurface* surface;  // this window's backend-owned render target
     FlUiCtx* ctx;        // this window's UI context (its own Clay tree, input, focus)
@@ -43,11 +47,6 @@ struct FlAppWindow {
     // exists and is returned to the caller, but its os_window/surface/ctx are nullptr until then and it is not yet in
     // the window list. fl_app_window_close on a still-pending handle cancels the queued open.
     bool pending;
-
-    // For a promoted dock window: the workspace this window hosts. Stashed by the default dock host on the
-    // (queued) handle; app_attach_window binds it onto the context right after ui_create. nullptr for a plain window
-    // (it keeps the registry default bound by ui_create).
-    struct FlDockWorkspace* dock_workspace_to_bind;
 
     int width; // current render/layout pixel size (tracks the live window)
     int height;
@@ -83,6 +82,10 @@ struct FlApp {
     FlAppGpu* gpu; // non-null for headless GPU only: owns the EGL surfaceless context (windowed GPU's
                    // GL context + compositor live in the SDL window backend)
 
+    // Fixed pool of window slots. Callers receive an opaque generational handle encoded from (slot_index, generation)
+    // so stale handles remain safe to pass to fl_app_window_close after close/failure without UAF or ABA reuse.
+    struct FlAppWindow window_slots[FL_APP_MAX_WINDOWS];
+
     // The window list. windows[0] is the main window; the rest are opened via fl_app_window_open.
     FlAppWindow* windows[FL_APP_MAX_WINDOWS];
     int window_count;
@@ -96,8 +99,9 @@ struct FlApp {
     // Mid-frame open queue. A fl_app_window_open issued while a frame is emitting records its handle +
     // (copied) settings here instead of touching the window list; fl_app_tick materializes each at the boundary.
     struct FlPendingOpen {
-        FlAppWindow* handle;       // the handle already returned to the caller
-        FlWindowSettings settings; // copied at queue time (title bytes duplicated into the app arena)
+        FlAppWindow* handle;                    // the handle already returned to the caller
+        FlWindowSettings settings;              // copied at queue time (title bytes heap-duplicated)
+        struct FlDockWorkspace* dock_workspace; // non-null for a promoted dock window; bound at attach
     } pending_opens[FL_APP_MAX_WINDOWS];
     int pending_open_count;
 
@@ -133,9 +137,59 @@ typedef struct {
     FlWindow* os_window;
     bool is_main;
     FrameBinding frame;
+    struct FlDockWorkspace* dock_workspace;
     int width;
     int height;
 } WindowAttach;
+
+static FlAppWindow* app_encode_window_handle(u32 slot_index, u32 generation) {
+    return (FlAppWindow*)(uintptr_t)(((uintptr_t)generation << 8) | (uintptr_t)(slot_index + 1u));
+}
+
+static FlAppWindow* app_alloc_window_slot(FlApp* app) {
+    for_count(i, FL_APP_MAX_WINDOWS) {
+        FlAppWindow* slot = &app->window_slots[i];
+        if (!slot->in_use) {
+            u32 next_gen = slot->generation + 1u;
+            if (next_gen == 0) {
+                next_gen = 1u;
+            }
+            *slot = (FlAppWindow) { 0 };
+            slot->in_use = true;
+            slot->generation = next_gen;
+            slot->handle = app_encode_window_handle((u32)i, next_gen);
+            return slot;
+        }
+    }
+    return nullptr;
+}
+
+static void app_release_window_slot(FlAppWindow* slot) {
+    if (slot) {
+        slot->in_use = false;
+        slot->pending = false;
+        slot->ctx = nullptr;
+        slot->surface = nullptr;
+        slot->os_window = nullptr;
+    }
+}
+
+static FlAppWindow* app_resolve_window(FlApp* app, FlAppWindow* handle) {
+    const uintptr_t raw = (uintptr_t)handle;
+    if (raw == 0) {
+        return nullptr;
+    }
+    const uintptr_t slot_index = (raw & 0xFFu) - 1u;
+    const u32 generation = (u32)(raw >> 8);
+    if (slot_index >= FL_APP_MAX_WINDOWS) {
+        return nullptr;
+    }
+    FlAppWindow* slot = &app->window_slots[slot_index];
+    if (!slot->in_use || slot->generation != generation) {
+        return nullptr;
+    }
+    return slot;
+}
 
 // Attach a host-level window to the shared tier: create its render surface and its UI context, wire the shared
 // font cache + default font onto it, and append it to the window list. os_window must already exist, because the GPU
@@ -170,8 +224,8 @@ static bool app_attach_window(FlApp* app, FlAppWindow* w, const WindowAttach* at
         return false;
     }
     // A promoted dock window binds its own workspace here, the one safe point right after the context exists.
-    if (w->dock_workspace_to_bind) {
-        ui_ctx_set_dock_workspace(w->ctx, w->dock_workspace_to_bind);
+    if (attach->dock_workspace) {
+        ui_ctx_set_dock_workspace(w->ctx, attach->dock_workspace);
     }
     ui_ctx_set_clipboard_enabled(w->ctx, !app->headless);
 
@@ -203,8 +257,11 @@ static bool app_dock_on_close(void* user_data) {
     return true;
 }
 
+static FlAppWindow* app_window_open_impl(FlApp* app, const FlWindowSettings* settings, FrameBinding frame,
+                                         struct FlDockWorkspace* dock_workspace);
+
 // flowi → host: open an OS window hosting the promoted workspace ws. Reuses the main window's frame fn, lets the
-// compositor place the window, stashes ws so materialization binds it, and wires demote-on-close. Returns the
+// compositor place the window, passes ws through to materialization, and wires demote-on-close. Returns the
 // FlAppWindow* as the opaque host handle. Called from inside a frame (the docking flush), so the open is queued
 // and materialized at the next tick boundary.
 static void* app_dock_open_promoted_window(void* ud, struct FlDockWorkspace* ws, f32 w, f32 h) {
@@ -218,11 +275,11 @@ static void* app_dock_open_promoted_window(void* ud, struct FlDockWorkspace* ws,
                                   .height = (int)h,
                                   .x = FL_APP_WINDOW_POS_DEFAULT, // compositor-placed
                                   .y = FL_APP_WINDOW_POS_DEFAULT };
-    FlAppWindow* win = fl_app_window_open(app, &settings, app->main_frame, app->main_frame_user_data);
+    FlAppWindow* win
+        = app_window_open_impl(app, &settings, (FrameBinding) { app->main_frame, app->main_frame_user_data }, ws);
     if (!win) {
         return nullptr;
     }
-    win->dock_workspace_to_bind = ws; // bound onto the context at materialization (app_attach_window)
     fl_app_window_set_on_close(app, win, app_dock_on_close, win);
     return win;
 }
@@ -414,11 +471,14 @@ FlApp* fl_app_create(const FlAppSettings* settings) {
     FL_APP_BAIL(app, !app_init_cpu_window(app, settings, use_gpu, &main_os_window));
 
     // Attach the main window (windows[0]). Its frame callback is supplied per-tick by fl_app_tick (nullptr here).
-    FlAppWindow* main_win = arena_alloc(app->arena, FlAppWindow);
-    *main_win = (FlAppWindow) { 0 };
+    FlAppWindow* main_win = app_alloc_window_slot(app);
     const WindowAttach main_attach
         = { .os_window = main_os_window, .is_main = true, .width = settings->width, .height = settings->height };
-    FL_APP_BAIL(app, !app_attach_window(app, main_win, &main_attach));
+    if (!main_win || !app_attach_window(app, main_win, &main_attach)) {
+        app_release_window_slot(main_win);
+        fl_app_destroy(app);
+        return nullptr;
+    }
     // windows[] now owns the OS handle; drop the pending reference so teardown never destroys it twice.
     app->pending_main_os_window = nullptr;
 
@@ -432,7 +492,8 @@ FlApp* fl_app_create(const FlAppSettings* settings) {
 
 // Create the OS window + surface + context for a (non-main) window into the caller-provided handle. Shared by the
 // immediate open path and the mid-frame deferred-open materialization. Returns false (logging, no leak) on failure.
-static bool app_open_window_into(FlApp* app, FlAppWindow* w, const FlWindowSettings* settings, FrameBinding frame) {
+static bool app_open_window_into(FlApp* app, FlAppWindow* w, const FlWindowSettings* settings, FrameBinding frame,
+                                 struct FlDockWorkspace* dock_workspace) {
     FlWindowConfig window_cfg = { .title = settings->title,
                                   .width = settings->width,
                                   .height = settings->height,
@@ -445,7 +506,12 @@ static bool app_open_window_into(FlApp* app, FlAppWindow* w, const FlWindowSetti
         return false;
     }
     const WindowAttach attach = {
-        .os_window = os_window, .is_main = false, .frame = frame, .width = settings->width, .height = settings->height
+        .os_window = os_window,
+        .is_main = false,
+        .frame = frame,
+        .dock_workspace = dock_workspace,
+        .width = settings->width,
+        .height = settings->height,
     };
     if (!app_attach_window(app, w, &attach)) {
         // Surface/context creation failed after the OS window came up; drop the OS window so it does not leak.
@@ -457,10 +523,8 @@ static bool app_open_window_into(FlApp* app, FlAppWindow* w, const FlWindowSetti
     return true;
 }
 
-FlAppWindow* fl_app_window_open(FlApp* app, const FlWindowSettings* settings, FlAppFrameFn frame, void* user_data) {
-    FL_ASSERT(app != nullptr && settings != nullptr);
-    FL_ASSERT_MSG(settings->width > 0 && settings->height > 0, "fl_app_window_open requires a positive window size");
-
+static FlAppWindow* app_window_open_impl(FlApp* app, const FlWindowSettings* settings, FrameBinding frame,
+                                         struct FlDockWorkspace* dock_workspace) {
     if (!app->window_backend.create_window) {
         log_error("fl_app: multi-window requires an initialized window backend");
         return nullptr;
@@ -472,43 +536,69 @@ FlAppWindow* fl_app_window_open(FlApp* app, const FlWindowSettings* settings, Fl
         return nullptr;
     }
 
-    FlAppWindow* w = arena_alloc(app->arena, FlAppWindow);
-    *w = (FlAppWindow) { 0 };
+    FlAppWindow* w = app_alloc_window_slot(app);
+    if (!w) {
+        log_error("fl_app: window slot pool full (%d)", FL_APP_MAX_WINDOWS);
+        return nullptr;
+    }
 
     // Mid-frame open: creating the window now would mutate the window list and swap the current context out from
-    // under the emitting window. Queue the handle + a copy of the settings (the caller's title bytes need not
+    // under the emitting window. Queue the slot + a copy of the settings (the caller's title bytes need not
     // outlive this call) and materialize it at the next tick boundary.
     if (s_frame_active) {
         FlWindowSettings copy = *settings;
-        copy.title = fl_string_copy(app->arena, settings->title);
+        copy.title = fl_string_copy_malloc(settings->title);
+        if (settings->title.length > 0 && copy.title.data == nullptr) {
+            app_release_window_slot(w);
+            return nullptr;
+        }
         w->pending = true;
-        w->frame = frame;
-        w->user_data = user_data;
-        app->pending_opens[app->pending_open_count].handle = w;
-        app->pending_opens[app->pending_open_count].settings = copy;
-        app->pending_open_count++;
-        return w;
+        w->frame = frame.fn;
+        w->user_data = frame.user_data;
+        app->pending_opens[app->pending_open_count++] = (struct FlPendingOpen) {
+            .handle = w,
+            .settings = copy,
+            .dock_workspace = dock_workspace,
+        };
+        return w->handle;
     }
 
     // Between-frame open: create the window immediately.
-    if (!app_open_window_into(app, w, settings, (FrameBinding) { frame, user_data })) {
+    if (!app_open_window_into(app, w, settings, frame, dock_workspace)) {
+        app_release_window_slot(w);
         return nullptr;
     }
-    return w;
+    return w->handle;
+}
+
+FlAppWindow* fl_app_window_open(FlApp* app, const FlWindowSettings* settings, FlAppFrameFn frame, void* user_data) {
+    FL_ASSERT(app != nullptr && settings != nullptr);
+    FL_ASSERT_MSG(settings->width > 0 && settings->height > 0, "fl_app_window_open requires a positive window size");
+    return app_window_open_impl(app, settings, (FrameBinding) { frame, user_data }, nullptr);
 }
 
 // Materialize every window queued mid-frame by fl_app_window_open. Runs at the tick boundary, where mutating the
-// window list and (re)making a context current is safe. A failure leaves the handle inert (ctx/os_window nullptr, not
-// in the list); the caller's pointer stays valid but dead.
+// window list and (re)making a context current is safe. A failed promoted dock window notifies the dock layer so the
+// panel demotes back into its source workspace before the slot is released.
 static void app_apply_pending_opens(FlApp* app) {
-    for (int i = 0; i < app->pending_open_count; i++) {
-        FlAppWindow* w = app->pending_opens[i].handle;
-        if (!app_open_window_into(app, w, &app->pending_opens[i].settings, (FrameBinding) { w->frame, w->user_data })) {
-            w->pending = false; // left inert: never entered the window list
+    const int count = app->pending_open_count;
+    app->pending_open_count = 0;
+
+    for_count(i, count) {
+        struct FlPendingOpen pending = app->pending_opens[i];
+        FlAppWindow* w = pending.handle;
+        bool opened = app_open_window_into(app, w, &pending.settings, (FrameBinding) { w->frame, w->user_data },
+                                           pending.dock_workspace);
+        fl_string_free(pending.settings.title);
+        if (!opened) {
             log_error("fl_app: deferred window open failed");
+            if (pending.dock_workspace) {
+                ui_make_current(app->windows[0]->ctx);
+                fl_dock_notify_window_closed(w->handle);
+            }
+            app_release_window_slot(w);
         }
     }
-    app->pending_open_count = 0;
 }
 
 static FlWindow* app_first_os_window(const FlApp* app) {
@@ -556,10 +646,20 @@ static void app_make_shared_context_current(FlApp* app) {
     }
 }
 
+static void app_free_pending_opens(FlApp* app) {
+    for_count(i, app->pending_open_count) {
+        fl_string_free(app->pending_opens[i].settings.title);
+        app_release_window_slot(app->pending_opens[i].handle);
+    }
+    app->pending_open_count = 0;
+}
+
 void fl_app_destroy(FlApp* app) {
     if (!app) {
         return;
     }
+
+    app_free_pending_opens(app);
 
     // Teardown order: every window's context, then the host (asset mount, shared tier, surfaces, render backend,
     // the process-global VFS and image-system singletons it owns), then every window's OS handle. The GPU render
@@ -655,6 +755,7 @@ static void app_close_requested_secondaries(FlApp* app) {
         FlAppWindow* w = app->windows[i];
         if (app_window_close_approved(w)) {
             app_window_destroy(app, w);
+            app_release_window_slot(w);
         } else {
             app->windows[keep++] = w;
         }
@@ -904,36 +1005,46 @@ void fl_app_run(FlApp* app, void* user_data, FlAppFrameFn frame) {
 
 void fl_app_window_close(FlApp* app, FlAppWindow* window) {
     FL_ASSERT(app != nullptr && window != nullptr);
-    if (window->is_main) {
+    FlAppWindow* w = app_resolve_window(app, window);
+    if (!w) {
+        return; // already closed, cancelled, or failed deferred open
+    }
+    if (w->is_main) {
         // The main window's close is the app quit (let it reach fl_app_tick); fl_app_window_close cannot close it.
         log_warning("fl_app_window_close: ignoring close of the main window (close it to quit the app)");
         return;
     }
     // A window still queued by a mid-frame open has no context to mark, so it is dropped from the open queue and
-    // never comes up.
-    if (window->pending) {
+    // its slot and copied title are released.
+    if (w->pending) {
         int keep = 0;
         for (int i = 0; i < app->pending_open_count; i++) {
-            if (app->pending_opens[i].handle != window) {
+            if (app->pending_opens[i].handle == w) {
+                fl_string_free(app->pending_opens[i].settings.title);
+            } else {
                 app->pending_opens[keep++] = app->pending_opens[i];
             }
         }
         app->pending_open_count = keep;
-        window->pending = false;
+        app_release_window_slot(w);
         return;
     }
-    if (!window->ctx) {
-        return; // already closed (or a failed deferred open): nothing to mark
+    if (!w->ctx) {
+        return;
     }
     // Mark it for teardown at the start of the next tick (the same path a window-manager close takes) so it is
     // safe to call from inside a frame callback. Its on_close hook still runs and may veto.
-    window->ctx->input_state.quit_requested = true;
+    w->ctx->input_state.quit_requested = true;
 }
 
 void fl_app_window_set_on_close(FlApp* app, FlAppWindow* window, FlAppCloseFn on_close, void* user_data) {
     FL_ASSERT(app != nullptr && window != nullptr);
-    window->on_close = on_close;
-    window->on_close_user_data = user_data;
+    FlAppWindow* w = app_resolve_window(app, window);
+    if (!w) {
+        return;
+    }
+    w->on_close = on_close;
+    w->on_close_user_data = user_data;
 }
 
 void fl_app_set_ui_zoom(FlApp* app, float zoom) {
@@ -1013,20 +1124,23 @@ void fl_app_inject_drop_file(FlApp* app, FlString path, float x, float y) {
 
 void fl_app_inject_window_close_for(FlApp* app, FlAppWindow* window) {
     FL_APP_REQUIRE_HEADLESS(app);
-    FL_ASSERT(window != nullptr);
-    window_backend_headless_inject_window_close(&app->window_backend, window->os_window);
+    FlAppWindow* w = app_resolve_window(app, window);
+    FL_ASSERT(w != nullptr);
+    window_backend_headless_inject_window_close(&app->window_backend, w->os_window);
 }
 
 void fl_app_inject_window_focus_for(FlApp* app, FlAppWindow* window, bool gained) {
     FL_APP_REQUIRE_HEADLESS(app);
-    FL_ASSERT(window != nullptr);
-    window_backend_headless_inject_window_focus(&app->window_backend, window->os_window, gained);
+    FlAppWindow* w = app_resolve_window(app, window);
+    FL_ASSERT(w != nullptr);
+    window_backend_headless_inject_window_focus(&app->window_backend, w->os_window, gained);
 }
 
 void fl_app_set_window_content_scale_for(FlApp* app, FlAppWindow* window, float scale) {
     FL_APP_REQUIRE_HEADLESS(app);
-    FL_ASSERT(window != nullptr);
-    window_backend_headless_set_content_scale(window->os_window, scale);
+    FlAppWindow* w = app_resolve_window(app, window);
+    FL_ASSERT(w != nullptr);
+    window_backend_headless_set_content_scale(w->os_window, scale);
 }
 
 FlAppWindow* fl_app_main_window(FlApp* app) {
@@ -1040,7 +1154,7 @@ int fl_app_window_count(FlApp* app) {
 
 FlAppWindow* fl_app_window_at(FlApp* app, int index) {
     FL_ASSERT(app != nullptr && index >= 0 && index < app->window_count);
-    return app->windows[index];
+    return app->windows[index]->handle;
 }
 
 FlCursorShape fl_app_headless_cursor_shape(FlApp* app) {

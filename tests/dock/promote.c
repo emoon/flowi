@@ -410,3 +410,25 @@ UTEST(dock_workspace, promote_open_close_demote_via_fl_app) {
                     "201 demoted back into the source workspace by stable id");
     ASSERT_EQ((int)dock_tree_collect_panels(st.main_ws->tree, nullptr, 0), 2);
 }
+
+UTEST(dock_workspace, deferred_promoted_window_open_failure_demotes_cleanly) {
+    DOCK_APP(app, "dockpromotefail", 800, 600);
+    DockPromoteE2E st = { 0 };
+
+    // Tick 1: install layout and enqueue promote.
+    fl_app_tick(app, &st, dock_promote_e2e_frame);
+    ASSERT_TRUE_MSG(st.main_ws != nullptr, "main workspace captured");
+
+    // Tick 2: flush promote into a second workspace and queue the deferred OS window open.
+    fl_app_tick(app, &st, dock_promote_e2e_frame);
+    ASSERT_TRUE_MSG(dock_tree_find_leaf_with_panel(st.main_ws->tree, 201) == nullptr,
+                    "201 left the source workspace while the deferred open is queued");
+
+    // Tick 3: fail the deferred OS window creation; the panel must demote back into main_ws.
+    window_backend_headless_set_fail_next_create(true);
+    fl_app_tick(app, &st, dock_promote_e2e_frame);
+    ASSERT_EQ_MSG(fl_app_window_count(app), 1, "failed deferred open leaves only the main window");
+    ASSERT_TRUE_MSG(dock_tree_find_leaf_with_panel(st.main_ws->tree, 201) != nullptr,
+                    "201 demoted back into the source workspace after deferred open failure");
+    ASSERT_EQ((int)dock_tree_collect_panels(st.main_ws->tree, nullptr, 0), 2);
+}

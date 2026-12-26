@@ -200,7 +200,11 @@ FlString fl_string_copy_malloc(const FlString str) {
         return str.is_static ? str : string_empty();
     }
 
-    return string_copy_impl(mi_malloc(str.length), str);
+    char* buffer = mi_malloc(str.length);
+    if (!buffer) {
+        return string_empty();
+    }
+    return string_copy_impl(buffer, str);
 }
 
 FlString fl_string_to_lower(struct FlArena* arena, const FlString str) {
@@ -287,12 +291,11 @@ FlString fl_sb_to_string(FlStringBuilder sb) {
 }
 
 const char* fl_sb_to_cstr(FlStringBuilder sb) {
-    fl_arena_alloc_raw(sb.arena, 1, 1);
-    char* null_term = (char*)sb.arena->ptr + sb.arena->pos - 1;
+    char* null_term = fl_arena_alloc_raw(sb.arena, 1, 1);
     *null_term = '\0';
+    fl_arena_compact_bytes(sb.arena, 1);
 
-    const char* data = (const char*)sb.arena->ptr + sb.start_pos;
-    return data;
+    return (const char*)sb.arena->ptr + sb.start_pos;
 }
 
 u64 fl_sb_length(FlStringBuilder sb) {
@@ -331,10 +334,10 @@ static StringParseStatus parse_begin(const FlString str, char* buffer, u64 buffe
     return StringParseStatus_Success;
 }
 
-// Status of a strto* call that stopped at endptr: the whole buffer has to be consumed, and errno carries the range
-// error, which the caller names in range_status.
-static StringParseStatus parse_end(const char* buffer, const char* endptr, StringParseStatus range_status) {
-    if (endptr == buffer || *endptr != '\0') {
+// Status of a strto* call that stopped at endptr: every input byte has to be consumed (rejecting trailing
+// characters and embedded NULs), and errno carries the range error, which the caller names in range_status.
+static StringParseStatus parse_end(const char* buffer, u64 length, const char* endptr, StringParseStatus range_status) {
+    if (endptr != buffer + length) {
         return StringParseStatus_InvalidFormat;
     }
 
@@ -374,7 +377,7 @@ StringParseResultU64 fl_string_parse_u64(const FlString str) {
     if (status == StringParseStatus_Success) {
         char* endptr;
         value = strtoull(buffer, &endptr, 10);
-        status = parse_end(buffer, endptr, StringParseStatus_Overflow);
+        status = parse_end(buffer, str.length, endptr, StringParseStatus_Overflow);
     }
 
     return (StringParseResultU64) { status == StringParseStatus_Success ? value : 0, status };
@@ -390,7 +393,7 @@ StringParseResultI64 fl_string_parse_i64(const FlString str) {
     char* endptr;
     const i64 value = strtoll(buffer, &endptr, 10);
     // On a range error strtoll returns the limit that was crossed
-    const StringParseStatus status = parse_end(buffer, endptr, range_status(value == LLONG_MAX, true));
+    const StringParseStatus status = parse_end(buffer, str.length, endptr, range_status(value == LLONG_MAX, true));
 
     return (StringParseResultI64) { status == StringParseStatus_Success ? value : 0, status };
 }
@@ -408,7 +411,7 @@ StringParseResultF64 fl_string_parse_f64(const FlString str) {
     StringParseStatus status = parse_begin(str, buffer, sizeof(buffer));
     if (status == StringParseStatus_Success) {
         value = strtod(buffer, &endptr);
-        status = parse_end(buffer, endptr, f64_range_status(value));
+        status = parse_end(buffer, str.length, endptr, f64_range_status(value));
     }
 
     if (status != StringParseStatus_Success) {

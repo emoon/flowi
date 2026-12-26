@@ -218,9 +218,10 @@ extern "C" {
     /// The string lives in the arena of the builder. It is only valid until you call `fl_sb_clear` or
     /// rewind the arena.
     pub fn fl_sb_to_string(sb: crate::sys::StringBuilder) -> crate::sys::RawStr;
-    /// Ends the text built so far with a zero byte and returns it as a C string.
+    /// Writes a zero byte past the end of the built text without advancing the builder and returns it as a C string.
     ///
-    /// The C string lives in the arena of the builder. Each call adds one byte to the arena.
+    /// The C string lives in the arena of the builder. It is only valid until the next append, `fl_sb_clear`,
+    /// or another allocation or rewind on the same arena.
     pub fn fl_sb_to_cstr(sb: crate::sys::StringBuilder) -> *const core::ffi::c_char;
     /// Returns the number of bytes appended so far.
     pub fn fl_sb_length(sb: crate::sys::StringBuilder) -> u64;

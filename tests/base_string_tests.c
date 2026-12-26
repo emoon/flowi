@@ -221,6 +221,25 @@ UTEST(string_builder, fl_sb_to_cstr) {
     fl_arena_destroy(arena);
 }
 
+UTEST(string_builder, fl_sb_to_cstr_does_not_corrupt_subsequent_appends) {
+    FlArena* arena = arena_new(.reserved_size = MB(64));
+    FlStringBuilder sb = fl_sb_create(arena);
+
+    ASSERT_STREQ(fl_sb_to_cstr(sb), "");
+    expect_sb_length(utest_result, sb, 0UL);
+
+    sb = fl_sb_append_cstr(sb, "hello");
+    ASSERT_STREQ(fl_sb_to_cstr(sb), "hello");
+    expect_sb_length(utest_result, sb, 5UL);
+
+    sb = fl_sb_append_cstr(sb, " world");
+    expect_sb_length(utest_result, sb, 11UL);
+    expect_string(utest_result, fl_sb_to_string(sb), FL_S("hello world"));
+    ASSERT_STREQ(fl_sb_to_cstr(sb), "hello world");
+
+    fl_arena_destroy(arena);
+}
+
 UTEST(string_builder, sb_mixed_operations) {
     FlArena* arena = arena_new(.reserved_size = MB(64));
     FlStringBuilder sb = fl_sb_create(arena);

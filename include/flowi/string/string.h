@@ -170,9 +170,10 @@ FL_API FlStringBuilder fl_sb_clear(FlStringBuilder sb);
 // The string lives in the arena of the builder. It is only valid until you call `fl_sb_clear` or
 // rewind the arena.
 FL_API FlString fl_sb_to_string(FlStringBuilder sb);
-// Ends the text built so far with a zero byte and returns it as a C string.
+// Writes a zero byte past the end of the built text without advancing the builder and returns it as a C string.
 //
-// The C string lives in the arena of the builder. Each call adds one byte to the arena.
+// The C string lives in the arena of the builder. It is only valid until the next append, `fl_sb_clear`,
+// or another allocation or rewind on the same arena.
 FL_API const char* fl_sb_to_cstr(FlStringBuilder sb);
 // Returns the number of bytes appended so far.
 FL_API uint64_t fl_sb_length(FlStringBuilder sb);

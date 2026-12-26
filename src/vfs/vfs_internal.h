@@ -110,8 +110,7 @@ struct VfsOp {
     FlVfsMount* mount;
     FlString path;
     VfsOperationType op_type;
-    u32 id;    // Key in the slot table; FL_VFS_HANDLE_INVALID for the mount's own operation, which has none
-    int depth; // Depth for directory listing operations
+    u32 id; // Key in the slot table; FL_VFS_HANDLE_INVALID for the mount's own operation, which has none
 
     // Set by the job once its result and error_status are published; what fl_vfs_is_ready reports.
     _Atomic bool done;

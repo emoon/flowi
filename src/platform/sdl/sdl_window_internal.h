@@ -41,7 +41,6 @@ typedef struct FlWindow {
 typedef struct SdlWindowMode SdlWindowMode;
 
 typedef struct SdlWindowContext {
-    struct FlArena* arena;
     SdlInputCommon input;
     const SdlWindowMode* ops; // the construction mode: window create/destroy/measure + present path
 

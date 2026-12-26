@@ -46,8 +46,6 @@ typedef struct FlWindow {
 } FlWindow;
 
 typedef struct HeadlessWindowContext {
-    struct FlArena* arena;
-
     // Cursor + hidden-drag state the core flushed, recorded for test read-back.
     FlCursor last_cursor;
     bool cursor_visible;
@@ -57,9 +55,22 @@ typedef struct HeadlessWindowContext {
 
 // Window lifecycle
 
+static bool s_fail_next_create = false;
+
+void window_backend_headless_set_fail_next_create(bool fail) {
+    s_fail_next_create = fail;
+}
+
 static FlWindow* headless_create_window(void* ud, const FlWindowConfig* config) {
-    HeadlessWindowContext* self = (HeadlessWindowContext*)ud;
-    FlWindow* window = arena_alloc_zero(self->arena, FlWindow);
+    UNUSED(ud);
+    if (s_fail_next_create) {
+        s_fail_next_create = false;
+        return nullptr;
+    }
+    FlWindow* window = mi_alloc_zero(FlWindow);
+    if (window == nullptr) {
+        return nullptr;
+    }
     window->width = config ? config->width : 0;
     window->height = config ? config->height : 0;
     window->content_scale = 1.0f;
@@ -68,8 +79,7 @@ static FlWindow* headless_create_window(void* ud, const FlWindowConfig* config) 
 
 static void headless_destroy_window(void* ud, FlWindow* window) {
     UNUSED(ud);
-    UNUSED(window);
-    // Arena-allocated; nothing to free.
+    mi_free(window);
 }
 
 // Event pump: drain each window's injected queue into its own context
@@ -167,7 +177,6 @@ static void headless_destroy(void* ud) {
 
 FlWindowBackend headless_window_backend_create(struct FlArena* arena) {
     HeadlessWindowContext* self = arena_alloc_zero(arena, HeadlessWindowContext);
-    self->arena = arena;
     self->last_cursor = (FlCursor) { .shape = FlCursorShape_Arrow };
     self->cursor_visible = true;
     self->relative_mouse_mode = false;

@@ -252,3 +252,24 @@ UTEST(string_parse, parse_trailing_whitespace) {
     ASSERT_STATUS_EQ(result.status, StringParseStatus_InvalidFormat);
     ASSERT_EQ(result.value, 0ULL);
 }
+
+UTEST(string_parse, rejects_embedded_nuls) {
+    const FlString u_nul = { .data = "123\0abc", .length = 7 };
+    const FlString u_trail_nul = { .data = "123\0", .length = 4 };
+    const FlString i_nul = { .data = "-42\0x", .length = 5 };
+    const FlString f_nul = { .data = "1.5\0x", .length = 5 };
+    const FlString hex_nul = { .data = "0x10\0x", .length = 6 };
+
+    ASSERT_STATUS_EQ(fl_string_parse_u64(u_nul).status, StringParseStatus_InvalidFormat);
+    ASSERT_STATUS_EQ(fl_string_parse_u64(u_trail_nul).status, StringParseStatus_InvalidFormat);
+    ASSERT_STATUS_EQ(fl_string_parse_u32(u_nul).status, StringParseStatus_InvalidFormat);
+
+    ASSERT_STATUS_EQ(fl_string_parse_i64(i_nul).status, StringParseStatus_InvalidFormat);
+    ASSERT_STATUS_EQ(fl_string_parse_i32(i_nul).status, StringParseStatus_InvalidFormat);
+
+    ASSERT_STATUS_EQ(fl_string_parse_f64(f_nul).status, StringParseStatus_InvalidFormat);
+    ASSERT_STATUS_EQ(fl_string_parse_f32(f_nul).status, StringParseStatus_InvalidFormat);
+
+    ASSERT_STATUS_EQ(fl_string_parse_hex_u64(hex_nul).status, StringParseStatus_InvalidFormat);
+    ASSERT_STATUS_EQ(fl_string_parse_number_u64(u_nul).status, StringParseStatus_InvalidFormat);
+}

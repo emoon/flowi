@@ -552,9 +552,9 @@ impl Application {
             window.app, self.id,
             "flowi: close_window given a Window opened by a different Application"
         );
-        // SAFETY: the app is borrowed here and its windows live until it is torn down. The id check
-        // proves window came from this app's open_window, and Window is consumed by value, so the
-        // handle names a window of this app that is closed at most once through it.
+        // SAFETY: the app is borrowed here and `fl_app_window_close` validates the opaque handle's
+        // slot and generation without dereferencing it, so an expired or failed handle is a no-op.
+        // The id check proves window came from this app's open_window, and Window is consumed by value.
         unsafe { sys::fl_app_window_close(self.app(), window.window) };
     }
 

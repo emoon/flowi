@@ -13,6 +13,7 @@
 
 #include "sdl_window_internal.h"
 #include <core/log.h>
+#include <core/memory.h>
 
 #define SDL_WINDOW_PUMP_MAX 32 // upper bound on live windows the per-pump windowID array holds
 
@@ -61,7 +62,7 @@ static int sdl_window_coordinate(int requested) {
     return requested != FL_WINDOW_POS_DEFAULT ? requested : (int)SDL_WINDOWPOS_CENTERED;
 }
 
-static SdlWindowParams sdl_window_params(SdlWindowContext* self, const FlWindowConfig* config) {
+static SdlWindowParams sdl_window_params(FlArena* scratch, const FlWindowConfig* config) {
     SdlWindowParams params = {
         .title = "flowi",
         .pos_x = (int)SDL_WINDOWPOS_CENTERED,
@@ -72,7 +73,7 @@ static SdlWindowParams sdl_window_params(SdlWindowContext* self, const FlWindowC
         return params;
     }
     if (config->title.data) {
-        params.title = fl_string_to_cstr(self->arena, config->title);
+        params.title = fl_string_to_cstr(scratch, config->title);
     }
     params.pos_x = sdl_window_coordinate(config->x);
     params.pos_y = sdl_window_coordinate(config->y);
@@ -85,9 +86,14 @@ static SdlWindowParams sdl_window_params(SdlWindowContext* self, const FlWindowC
 
 static FlWindow* sdl_create_window(void* ud, const FlWindowConfig* config) {
     SdlWindowContext* self = (SdlWindowContext*)ud;
-    const SdlWindowParams params = sdl_window_params(self, config);
-    FlWindow* window = arena_alloc_zero(self->arena, FlWindow);
+    FlWindow* window = mi_alloc_zero(FlWindow);
+    if (window == nullptr) {
+        return nullptr;
+    }
+    arena_scratch_auto(temp);
+    const SdlWindowParams params = sdl_window_params(temp.arena, config);
     if (!self->ops->create_window(self, window, &params)) {
+        mi_free(window);
         return nullptr;
     }
     return window;
@@ -95,12 +101,15 @@ static FlWindow* sdl_create_window(void* ud, const FlWindowConfig* config) {
 
 static void sdl_destroy_window(void* ud, FlWindow* window) {
     SdlWindowContext* self = (SdlWindowContext*)ud;
-    if (window == nullptr || window->window == nullptr) {
+    if (window == nullptr) {
         return;
     }
-    self->ops->destroy_window(self, window);
-    SDL_DestroyWindow(window->window);
-    window->window = nullptr;
+    if (window->window != nullptr) {
+        self->ops->destroy_window(self, window);
+        SDL_DestroyWindow(window->window);
+        window->window = nullptr;
+    }
+    mi_free(window);
 }
 
 // Event pump: build the parallel windowID array the shared pump demuxes against (windows[i] -> contexts[i])
@@ -225,7 +234,6 @@ FlWindowBackend sdl_window_backend_create(struct FlArena* arena, FlWindowBackend
     }
 
     SdlWindowContext* self = arena_alloc_zero(arena, SdlWindowContext);
-    self->arena = arena;
     self->ops = mode_ops;
     sdl_input_common_init(&self->input, (SdlPadSink) { 0 });
 

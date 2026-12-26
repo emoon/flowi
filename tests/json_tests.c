@@ -206,10 +206,9 @@ UTEST(json_parser, json5_accepts_extensions) {
         S_("{a: 1, b_2: 2,}"),
         S_("{'a': 'single', \"b\": 'its'}"),
         S_("// line\n/* block\n */ {\"a\": 1 // tail\n}"),
-        S_("{\"a\": \"line1\nline2\"}"),
         S_("{\"a\": [0xFF, +123, .5, 5., -.5, Infinity, -Infinity, NaN]}"),
     };
-    for (size_t i = 0; i < sizeof_array(cases); i++) {
+    for_count(i, sizeof_array(cases)) {
         ASSERT_TRUE(is_accepted(arena, cases[i], FlJsonParseFlags_AllowJson5));
     }
 
@@ -474,6 +473,54 @@ UTEST(json_parser, null_data_reports_the_error_of_empty_text) {
     const FlJsonParseResult null_data = parse_error(arena, (FlString) { 0 }, FlJsonParseFlags_Default);
     ASSERT_NE((int)null_data.error, (int)FlJsonParseError_None);
     ASSERT_EQ((int)null_data.error, (int)empty.error);
+
+    fl_arena_destroy(arena);
+}
+
+UTEST(json_parser, json5_accepts_leading_dot_signed_hex_and_trailing_comments) {
+    FlArena* arena = arena_new(.reserved_size = MB(64));
+
+    FlString cases[] = {
+        S_("{a: .5, b: +.5, c: -.5}"),
+        S_("{a: +0x10, b: -0x10, c: +0X1F, d: -0X1F}"),
+        S_("{a: 1/*c*/}"),
+        S_("{a: [1/*c*/, 2//line\n]}"),
+    };
+    for_count(i, sizeof_array(cases)) {
+        ASSERT_TRUE(is_accepted(arena, cases[i], FlJsonParseFlags_AllowJson5));
+    }
+
+    FlJsonValue* nums = parse_json5(arena, S("{a: .5, b: +0x10, c: -0x10, d: 1/*c*/}"));
+    ASSERT_NEAR(fl_json_get_f64_prop(nums, S("a")), 0.5, 1e-9);
+    ASSERT_EQ(fl_json_get_u32_prop(nums, S("b")), 16u);
+    ASSERT_NEAR(fl_json_get_f64_prop(nums, S("c")), -16.0, 1e-9);
+    ASSERT_EQ(fl_json_get_u32_prop(nums, S("d")), 1u);
+
+    fl_arena_destroy(arena);
+}
+
+UTEST(json_parser, rejects_unescaped_control_chars_and_invalid_number_forms) {
+    FlArena* arena = arena_new(.reserved_size = MB(64));
+
+    // Strict JSON rejects leading-dot with sign, signed hex, and comments after numbers.
+    FlString strict_bad[] = { S_("-.5"), S_("+0x10"), S_("-0x10"), S_("1/*c*/") };
+    for_count(i, sizeof_array(strict_bad)) {
+        ASSERT_TRUE(is_rejected(arena, strict_bad[i], FlJsonParseFlags_Default));
+    }
+
+    // JSON5 still rejects a non-comment slash or an unterminated block comment after a number.
+    ASSERT_TRUE(is_rejected(arena, S("{a: 1/2}"), FlJsonParseFlags_AllowJson5));
+    ASSERT_TRUE(is_rejected(arena, S("a: 1/*"), FlJsonParseFlags_AllowJson5));
+
+    // Unescaped control characters U+0001..U+001F are rejected in both strict JSON and JSON5.
+    char buf[4] = { '"', 0, '"', 0 };
+    for (u8 c = 0x01; c < 0x20; c++) {
+        buf[1] = (char)c;
+        FlString s = { .data = buf, .length = 3 };
+        ASSERT_TRUE(is_rejected(arena, s, FlJsonParseFlags_Default));
+        char j5[8] = { '{', 'a', ':', '"', (char)c, '"', '}', 0 };
+        ASSERT_TRUE(is_rejected(arena, (FlString) { .data = j5, .length = 7 }, FlJsonParseFlags_AllowJson5));
+    }
 
     fl_arena_destroy(arena);
 }

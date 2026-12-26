@@ -529,6 +529,9 @@ static void destroy(void* user_data) {
 // Rebind the shared font layer and drop any glyph cache bound to the previous one; the next render rebuilds it.
 static void set_font_cache(void* user_data, struct FlFontCache* font_cache) {
     RenderData* self = user_data;
+    if (self->font_cache == font_cache) {
+        return;
+    }
     self->font_cache = font_cache;
     if (self->glyph_cache != nullptr) {
         sw_glyph_cache_destroy(self->glyph_cache);

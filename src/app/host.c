@@ -55,6 +55,30 @@ struct FlHost {
         }                             \
     } while (0)
 
+static bool host_mount_working_directory(FlHost* host) {
+    FlVfsMountResult asset_mount = vfs_mount(get_current_directory_os(host->arena));
+    if (asset_mount.status != FlVfsMountErrorStatus_Success || asset_mount.mount == nullptr) {
+        return false;
+    }
+    host->asset_mount = asset_mount.mount;
+    vfs_wait_all();
+    if (fl_vfs_mount_get_status(host->asset_mount) != FlVfsMountStatus_Ready) {
+        return false;
+    }
+    ui_set_asset_mount(host->asset_mount);
+    return true;
+}
+
+static bool host_open_initial_window(FlHost* host, i32 width, i32 height) {
+    host->window_surface = host_surface_create(host, width, height);
+    if (host->window_surface == nullptr) {
+        log_error("fl_host: render surface creation failed");
+        return false;
+    }
+    host->window_ctx = host_window_attach(host, host->window_surface, width, height);
+    return host->window_ctx != nullptr;
+}
+
 // Construction order: font cache -> render backend -> shared tier -> fl_vfs_init -> image_create_system ->
 // (optional) asset mount. The font cache comes first so the software renderer can be built against it.
 
@@ -93,22 +117,17 @@ FlHost* host_create(FlArena* arena, const FlHostSettings* settings, const FlRend
     // relative to the cwd) against it. On the main thread vfs_mount dispatches asynchronously, so wait for it
     // to finish before the first frame can issue a load.
     if (settings->mount_working_directory) {
-        FlVfsMountResult asset_mount = vfs_mount(get_current_directory_os(arena));
-        FL_HOST_FAIL(host, asset_mount.status != FlVfsMountErrorStatus_Success || asset_mount.mount == nullptr,
+        FL_HOST_FAIL(host, !host_mount_working_directory(host),
                      "fl_host: failed to mount working directory for assets");
-        vfs_wait_all();
-        host->asset_mount = asset_mount.mount;
-        ui_set_asset_mount(host->asset_mount);
     }
 
     // A sized create opens the host's one window here; a multi-window caller (fl_app) asks for no size and
     // drives host_surface_create / host_window_attach per OS window instead.
     if (settings->render_width > 0 && settings->render_height > 0) {
-        host->window_surface = host_surface_create(host, settings->render_width, settings->render_height);
-        FL_HOST_FAIL(host, host->window_surface == nullptr, "fl_host: render surface creation failed");
-        host->window_ctx
-            = host_window_attach(host, host->window_surface, settings->render_width, settings->render_height);
-        FL_HOST_FAIL(host, host->window_ctx == nullptr, "fl_host: UI context creation failed");
+        if (!host_open_initial_window(host, settings->render_width, settings->render_height)) {
+            host_destroy(host);
+            return nullptr;
+        }
     }
 
     return host;
@@ -174,7 +193,7 @@ void host_destroy(FlHost* host) {
     // The host's own window goes first, because contexts are torn down before the shared tier they attach to. A
     // multi-window caller has no window here and has already detached its own.
     if (host->window_ctx) {
-        ui_destroy(host->window_ctx);
+        host_window_detach(host, host->window_ctx);
         host->window_ctx = nullptr;
     }
 
@@ -230,8 +249,11 @@ FlUiCtx* host_window_attach(FlHost* host, FlSurface* surface, i32 width, i32 hei
     FL_ASSERT(host != nullptr);
     FL_ASSERT(surface != nullptr);
 
-    FlUiCtx* ctx = ui_create(host->arena, host->shared);
+    // Each window gets its own persistent arena so host_window_detach reclaims FlUiCtx and Clay's buffer.
+    FlArena* ctx_arena = arena_new();
+    FlUiCtx* ctx = ui_create(ctx_arena, host->shared);
     if (!ctx) {
+        fl_arena_destroy(ctx_arena);
         log_error("fl_host: UI context creation failed");
         return nullptr;
     }
@@ -248,7 +270,9 @@ FlUiCtx* host_window_attach(FlHost* host, FlSurface* surface, i32 width, i32 hei
 void host_window_detach(FlHost* host, FlUiCtx* ctx) {
     FL_ASSERT(host != nullptr);
     if (ctx) {
+        FlArena* ctx_arena = ctx->persistant;
         ui_destroy(ctx);
+        fl_arena_destroy(ctx_arena);
     }
 }
 
@@ -269,20 +293,13 @@ FlUiCtx* host_window_context(FlHost* host) {
 
 void host_window_size(const FlHost* host, float* out_width, float* out_height) {
     FL_ASSERT(host != nullptr);
-    if (host->window_ctx != nullptr) {
-        if (out_width) {
-            *out_width = host->window_ctx->layout_width;
-        }
-        if (out_height) {
-            *out_height = host->window_ctx->layout_height;
-        }
-    } else {
-        if (out_width) {
-            *out_width = 0.0f;
-        }
-        if (out_height) {
-            *out_height = 0.0f;
-        }
+    const float width = host->window_ctx ? host->window_ctx->layout_width : 0.0f;
+    const float height = host->window_ctx ? host->window_ctx->layout_height : 0.0f;
+    if (out_width) {
+        *out_width = width;
+    }
+    if (out_height) {
+        *out_height = height;
     }
 }
 

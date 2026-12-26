@@ -325,7 +325,6 @@ typedef struct VfsOpParams {
     FlVfsMount* mount;
     FlString path;
     VfsOperationType op_type;
-    int depth;
     FlVfsReadCallback callback;
     void* user_data;
     FlVfsReleaseCallback release;
@@ -354,7 +353,6 @@ static VfsOp* vfs_op_create(VfsState* self, const VfsOpParams* params) {
     op->callback = params->callback;
     op->user_data = params->user_data;
     op->release = params->release;
-    op->depth = params->depth;
 
     atomic_init(&op->done, false);
     atomic_init(&op->scheduled, false);
@@ -569,6 +567,7 @@ void fl_vfs_set_priority(FlVfsHandle handle, FlVfsLoadPriority priority) {
 
 FlVfsDirHandle fl_vfs_get_listing(FlVfsMount* mount, FlString relative_path, int depth) {
     profile_function_auto_nc("vfs:fl_vfs_get_listing", PROFILE_COLOR_CYAN);
+    UNUSED(depth);
 
     FL_VALIDATE_LOG(mount != nullptr, FL_VFS_DIR_HANDLE_INVALID, logc_error(VFS_ID, "Invalid mount for get_listing"));
 
@@ -576,7 +575,6 @@ FlVfsDirHandle fl_vfs_get_listing(FlVfsMount* mount, FlString relative_path, int
                                         .mount = mount,
                                         .path = relative_path,
                                         .op_type = VfsOp_MountList,
-                                        .depth = depth,
                                     });
 }
 

@@ -1110,6 +1110,182 @@ UTEST(app, on_close_clear_restores_default_policy) {
     fl_app_destroy(app);
 }
 
+static bool s_fail_asset_mount = false;
+static int s_fail_mount_sentinel = 0;
+
+static bool fail_mount_match(FlString path) {
+    UNUSED(path);
+    return s_fail_asset_mount;
+}
+
+static FlVfsOpenResult fail_mount_open(void* inst, void* parent, FlString path, uint32_t flags,
+                                       FlVfsMountOptions opts) {
+    UNUSED(inst);
+    UNUSED(parent);
+    UNUSED(path);
+    UNUSED(flags);
+    UNUSED(opts);
+    if (!s_fail_asset_mount) {
+        return (FlVfsOpenResult) { .handle = nullptr, .error = { .vfs_status = FlVfsStatus_FileNotFound } };
+    }
+    return (FlVfsOpenResult) { .handle = &s_fail_mount_sentinel, .is_directory = false };
+}
+
+static bool fail_mount_is_directory(void* inst, void* handle) {
+    UNUSED(inst);
+    UNUSED(handle);
+    return false;
+}
+
+static FlVfsSizeResult fail_mount_get_size(void* inst, void* handle, FlString rel) {
+    UNUSED(inst);
+    UNUSED(handle);
+    UNUSED(rel);
+    return (FlVfsSizeResult) { .size = -1, .error = { .vfs_status = FlVfsStatus_NotADirectory } };
+}
+
+static void fail_mount_close(void* inst, void* handle) {
+    UNUSED(inst);
+    UNUSED(handle);
+}
+
+static FlVfsDriverCapabilities fail_mount_caps(void) {
+    return FlVfsDriverCapabilities_Read;
+}
+
+static const FlVfsPlugin s_fail_mount_plugin = {
+    .api_version = FL_VFS_PLUGIN_API_VERSION,
+    .plugin_name = S_("test_fail_mount"),
+    .supports_path = fail_mount_match,
+    .can_open = fail_mount_match,
+    .open = fail_mount_open,
+    .is_directory = fail_mount_is_directory,
+    .get_size = fail_mount_get_size,
+    .close = fail_mount_close,
+    .get_capabilities = fail_mount_caps,
+};
+
+UTEST(app, host_create_fails_when_asset_mount_errors) {
+    ASSERT_TRUE_MSG(render_fixture_get() != nullptr, "render fixture creation failed");
+
+    vfs_test_register_driver(&s_fail_mount_plugin);
+
+    const FlHostSettings settings = { .mount_working_directory = true };
+    s_fail_asset_mount = true;
+    FlHost* failed = fl_host_create(s_arena, &settings);
+    s_fail_asset_mount = false;
+    ASSERT_TRUE_MSG(failed == nullptr, "host_create must fail when the asset mount resolves to Error");
+
+    FlHost* ok = fl_host_create(s_arena, &settings);
+    ASSERT_TRUE_MSG(ok != nullptr, "host_create succeeds once the working directory mount resolves to Ready");
+    fl_host_destroy(ok);
+}
+
+static void find_app_arena_cb(FlArena* arena, void* user_data) {
+    FlArenaStats stats;
+    arena_stats(arena, &stats);
+    if (stats.site_file && strstr(stats.site_file, "app.c") != nullptr) {
+        *(FlArena**)user_data = arena;
+    }
+}
+
+UTEST(app, secondary_window_churn_does_not_grow_app_arena) {
+    ASSERT_TRUE_MSG(render_fixture_get() != nullptr, "render fixture creation failed");
+
+    FlAppSettings settings = { .window_title = FL_S("main"), .width = 160, .height = 120, .headless = true };
+    FlApp* app = fl_app_create(&settings);
+    ASSERT_TRUE_MSG(app != nullptr, "fl_app_create(headless) failed");
+
+    FlArena* app_arena = nullptr;
+    arena_tracker_iterate_all(find_app_arena_cb, &app_arena);
+    ASSERT_TRUE_MSG(app_arena != nullptr, "app arena found in tracker");
+
+    WinFrameCount main_c = { 0 };
+    WinFrameCount sec_c = { 0 };
+    ASSERT_TRUE(fl_app_tick(app, &main_c, win_frame_count));
+
+    FlArenaStats before;
+    arena_stats(app_arena, &before);
+
+    const FlWindowSettings ws = {
+        .title = FL_S("secondary"),
+        .width = 120,
+        .height = 90,
+        .x = FL_APP_WINDOW_POS_DEFAULT,
+        .y = FL_APP_WINDOW_POS_DEFAULT,
+    };
+
+    for_count(i, 16) {
+        // Immediate open + close cycle.
+        FlAppWindow* sec = fl_app_window_open(app, &ws, win_frame_count, &sec_c);
+        ASSERT_TRUE(sec != nullptr);
+        ASSERT_TRUE(fl_app_tick(app, &main_c, win_frame_count));
+        fl_app_window_close(app, sec);
+        ASSERT_TRUE(fl_app_tick(app, &main_c, win_frame_count));
+
+        // Mid-frame deferred open + cancel cycle.
+        MidFrameOpen cancel_st = { .app = app, .sec_frame = win_frame_count, .sec_user_data = &sec_c };
+        ASSERT_TRUE(fl_app_tick(app, &cancel_st, mid_frame_open_main));
+        fl_app_window_close(app, cancel_st.opened);
+        ASSERT_TRUE(fl_app_tick(app, &main_c, win_frame_count));
+    }
+
+    FlArenaStats after;
+    arena_stats(app_arena, &after);
+    ASSERT_EQ_MSG(after.pos, before.pos, "repeated secondary window open/close must not grow app->arena");
+
+    fl_app_destroy(app);
+}
+
+UTEST(app, stale_window_handles_are_safe_after_close_and_failed_deferred_open) {
+    ASSERT_TRUE_MSG(render_fixture_get() != nullptr, "render fixture creation failed");
+
+    FlAppSettings settings = { .window_title = FL_S("main"), .width = 160, .height = 120, .headless = true };
+    FlApp* app = fl_app_create(&settings);
+    ASSERT_TRUE_MSG(app != nullptr, "fl_app_create(headless) failed");
+
+    const FlWindowSettings ws = {
+        .title = FL_S("secondary"),
+        .width = 120,
+        .height = 90,
+        .x = FL_APP_WINDOW_POS_DEFAULT,
+        .y = FL_APP_WINDOW_POS_DEFAULT,
+    };
+
+    WinFrameCount main_c = { 0 };
+    WinFrameCount sec_c = { 0 };
+    FlAppWindow* first = fl_app_window_open(app, &ws, win_frame_count, &sec_c);
+    ASSERT_TRUE(first != nullptr);
+    ASSERT_TRUE(fl_app_tick(app, &main_c, win_frame_count));
+
+    // Close via injected WM close, then reuse the slot for a second window.
+    fl_app_inject_window_close_for(app, first);
+    ASSERT_TRUE(fl_app_tick(app, &main_c, win_frame_count));
+    ASSERT_EQ(fl_app_window_count(app), 1);
+
+    FlAppWindow* second = fl_app_window_open(app, &ws, win_frame_count, &sec_c);
+    ASSERT_TRUE(second != nullptr);
+    ASSERT_TRUE(second != first);
+
+    // Closing the stale first handle must be a no-op and must not close the new window in the recycled slot.
+    fl_app_window_close(app, first);
+    ASSERT_TRUE(fl_app_tick(app, &main_c, win_frame_count));
+    ASSERT_EQ_MSG(fl_app_window_count(app), 2, "stale handle must not close a newer window");
+
+    // Failed plain deferred open leaves a stale handle that is also safe to pass to fl_app_window_close.
+    MidFrameOpen deferred = { .app = app, .sec_frame = win_frame_count, .sec_user_data = &sec_c };
+    ASSERT_TRUE(fl_app_tick(app, &deferred, mid_frame_open_main));
+    ASSERT_TRUE(deferred.opened != nullptr);
+    window_backend_headless_set_fail_next_create(true);
+    ASSERT_TRUE(fl_app_tick(app, &main_c, win_frame_count));
+    ASSERT_EQ(fl_app_window_count(app), 2);
+    fl_app_window_close(app, deferred.opened);
+    ASSERT_TRUE(fl_app_tick(app, &main_c, win_frame_count));
+    ASSERT_EQ(fl_app_window_count(app), 2);
+
+    fl_app_destroy(app);
+}
+
 // The flowi UI surface is a set of plain exported `fl_*` functions. Plugins link the shared library and call them
 // directly.
 
@@ -1462,6 +1638,50 @@ UTEST(sdl_pump, controller_database_applies_to_pads_opened_afterwards) {
     fl_sdl_pump_destroy(pump);
     fl_host_destroy(host);
     SDL_QuitSubSystem(SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER);
+}
+
+UTEST(sdl_pump, sdl_window_create_close_and_fail_do_not_grow_arena) {
+    FlArena* arena = arena_new(.reserved_size = MB(4));
+    SDL_SetHint(SDL_HINT_VIDEODRIVER, "dummy");
+    FlWindowBackend wb = sdl_window_backend_create(arena, FlWindowBackendMode_Software);
+    if (wb.create_window == nullptr) {
+        fl_arena_destroy(arena);
+        UTEST_SKIP("SDL dummy video driver unavailable");
+    }
+
+    FlArenaStats before;
+    arena_stats(arena, &before);
+
+    const FlWindowConfig ok_cfg = {
+        .title = FL_S("secondary sdl window title for arena churn check"),
+        .width = 160,
+        .height = 120,
+        .x = FL_WINDOW_POS_DEFAULT,
+        .y = FL_WINDOW_POS_DEFAULT,
+        .resizable = true,
+    };
+    const FlWindowConfig bad_cfg = {
+        .title = FL_S("failing sdl window title for arena churn check"),
+        .width = 1 << 24,
+        .height = 1 << 24,
+        .x = FL_WINDOW_POS_DEFAULT,
+        .y = FL_WINDOW_POS_DEFAULT,
+    };
+
+    for_count(i, 16) {
+        FlWindow* w = wb.create_window(wb.user_data, &ok_cfg);
+        ASSERT_TRUE(w != nullptr);
+        wb.destroy_window(wb.user_data, w);
+
+        ASSERT_TRUE(wb.create_window(wb.user_data, &bad_cfg) == nullptr);
+    }
+
+    FlArenaStats after;
+    arena_stats(arena, &after);
+    ASSERT_EQ_MSG(after.pos, before.pos, "SDL window create/destroy and failed creates must not grow the app arena");
+
+    wb.destroy(wb.user_data);
+    fl_arena_destroy(arena);
 }
 
 #endif // BACKEND_USE_SDL

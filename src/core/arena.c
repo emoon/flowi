@@ -237,11 +237,12 @@ static void arena_fatal(const FlArena* self, const char* reason) {
     exit(1);
 }
 
-static void arena_check_size_overflow(const FlArena* self, u64 aligned_pos, u64 size) {
-    // A size large enough to wrap aligned_pos + size would produce a small new_pos that slips
-    // past the reserved_size check and hand back an overlapping pointer.
-    if (FL_UNLIKELY(size > UINT64_MAX - aligned_pos)) {
-        arena_fatal(self, "Out of reserved memory in arena (allocation size overflow)");
+static void arena_check_bounds(const FlArena* self, u64 current_pos, u64 aligned_pos, u64 size) {
+    if (FL_UNLIKELY(aligned_pos < current_pos)) {
+        arena_fatal(self, "Out of reserved memory in arena (alignment overflow)");
+    }
+    if (FL_UNLIKELY(aligned_pos > self->reserved_size || size > self->reserved_size - aligned_pos)) {
+        arena_fatal(self, "Out of reserved memory in arena");
     }
 }
 
@@ -269,10 +270,11 @@ static void arena_commit_up_to(FlArena* self, u64 new_pos) {
             return;
         }
 
-        u64 required_committed = align_pow2(new_pos, self->page_size);
-        if (FL_UNLIKELY(required_committed > self->reserved_size)) {
+        if (FL_UNLIKELY(new_pos > self->reserved_size)) {
             arena_fatal(self, "Out of reserved memory in arena");
         }
+
+        u64 required_committed = align_pow2(new_pos, self->page_size);
 
         u64 commit_size = required_committed - current_committed;
         if (commit_size == 0) {
@@ -294,7 +296,7 @@ void* fl_arena_alloc_raw(FlArena* self, u64 size, u64 alignment) {
         u64 current_pos = atomic_load(&self->pos);
         const u64 aligned_pos = align_pow2(current_pos, alignment);
 
-        arena_check_size_overflow(self, aligned_pos, size);
+        arena_check_bounds(self, current_pos, aligned_pos, size);
 
         const u64 new_pos = aligned_pos + size;
 
@@ -318,33 +320,10 @@ void* fl_arena_alloc_raw_st(FlArena* self, u64 size, u64 alignment) {
     u64 current_pos = atomic_load_explicit(&self->pos, memory_order_relaxed);
     const u64 aligned_pos = align_pow2(current_pos, alignment);
 
-    arena_check_size_overflow(self, aligned_pos, size);
+    arena_check_bounds(self, current_pos, aligned_pos, size);
 
     const u64 new_pos = aligned_pos + size;
-
-    u64 current_committed = atomic_load_explicit(&self->committed_size, memory_order_relaxed);
-    if (FL_UNLIKELY(new_pos > current_committed)) {
-        const u64 required_commit = new_pos - current_committed;
-        const u64 commit_size = align_pow2(required_commit, self->page_size);
-
-        if (FL_UNLIKELY(current_committed + commit_size > self->reserved_size)) {
-            log_fatal(
-                "Out of reserved memory in arena: %s:%d (requested: %.2f MB, committed: %.2f MB, reserved: %.2f MB)",
-                self->allocation_site_file, self->allocation_site_line, size / (1024.0 * 1024.0),
-                current_committed / (1024.0 * 1024.0), self->reserved_size / (1024.0 * 1024.0));
-            fl_log_flush();
-            exit(1);
-        }
-
-        ArenaError result = commit_memory_os((char*)self->ptr + current_committed, commit_size);
-        if (FL_UNLIKELY(result != ARENA_SUCCESS)) {
-            log_fatal("Unable to commit memory arena: %s:%d", self->allocation_site_file, self->allocation_site_line);
-            fl_log_flush();
-            exit(1);
-        }
-
-        atomic_store_explicit(&self->committed_size, current_committed + commit_size, memory_order_relaxed);
-    }
+    arena_commit_up_to(self, new_pos);
 
     void* return_ptr = (char*)self->ptr + aligned_pos;
     atomic_store_explicit(&self->pos, new_pos, memory_order_relaxed);
@@ -485,38 +464,8 @@ void fl_arena_align(FlArena* self, u64 alignment) {
     u64 current_pos = atomic_load_explicit(&self->pos, memory_order_relaxed);
     const u64 aligned_pos = align_pow2(current_pos, alignment);
 
-    // Rounding up can wrap for a pathological alignment; a wrapped aligned_pos would slip
-    // past the reserved-size check below. Reject it like an out-of-reservation request.
-    if (FL_UNLIKELY(aligned_pos < current_pos)) {
-        log_fatal("Out of reserved memory in arena (alignment overflow): %s:%d", self->allocation_site_file,
-                  self->allocation_site_line);
-        fl_log_flush();
-        exit(1);
-    }
-
-    u64 current_committed = atomic_load_explicit(&self->committed_size, memory_order_relaxed);
-    if (FL_UNLIKELY(aligned_pos > current_committed)) {
-        // Crossing into pages that are not committed yet is normal: commit on demand. Only
-        // running past the reservation is fatal.
-        const u64 required_committed = align_pow2(aligned_pos, self->page_size);
-        if (FL_UNLIKELY(required_committed > self->reserved_size)) {
-            log_fatal("Out of reserved memory in arena: %s:%d", self->allocation_site_file, self->allocation_site_line);
-            fl_log_flush();
-            exit(1);
-        }
-
-        ArenaError result
-            = commit_memory_os((char*)self->ptr + current_committed, required_committed - current_committed);
-        if (FL_UNLIKELY(result != ARENA_SUCCESS)) {
-            log_fatal("Unable to commit memory arena: %s:%d", self->allocation_site_file, self->allocation_site_line);
-            fl_log_flush();
-            exit(1);
-        }
-
-        // If the CAS fails another thread committed concurrently; the pages we need are
-        // committed either way, so no retry loop is required here.
-        atomic_compare_exchange_strong(&self->committed_size, &current_committed, required_committed);
-    }
+    arena_check_bounds(self, current_pos, aligned_pos, 0);
+    arena_commit_up_to(self, aligned_pos);
 
     atomic_store_explicit(&self->pos, aligned_pos, memory_order_relaxed);
 }

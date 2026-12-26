@@ -466,7 +466,7 @@ static void* thread_large_alloc_test(void* arg) {
 }
 
 static void run_thread_test_data(int* utest_result, void* (*thread_fn)(void*), int num_threads, int num_allocations,
-                                int* total_errors) {
+                                 int* total_errors) {
     FlArenaMt* arena_mt = arena_mt_new();
 
     // MSVC has no VLAs, so this is heap allocated.
@@ -731,3 +731,96 @@ UTEST(arena, stress_lock_free_rounds) {
         }
     }
 }
+
+UTEST(arena, st_alloc_and_align_commit_across_pages) {
+    FlArena* arena = arena_new(.reserved_size = MB(1));
+
+    void* p1 = fl_arena_alloc_raw_st(arena, KB(16), 8);
+    ASSERT_NE(p1, nullptr);
+    fill_memory_pattern(p1, KB(16), 0x5A);
+
+    fl_arena_align(arena, KB(64));
+    void* p2 = fl_arena_alloc_raw_st(arena, KB(8), 16);
+    ASSERT_EQ(((uintptr_t)p2 - (uintptr_t)arena->ptr) % KB(64), (uintptr_t)0);
+    fill_memory_pattern(p2, KB(8), 0xA5);
+
+    ASSERT_TRUE(check_memory_pattern(p1, KB(16), 0x5A));
+    ASSERT_TRUE(check_memory_pattern(p2, KB(8), 0xA5));
+
+    fl_arena_destroy(arena);
+}
+
+#if defined(__linux__)
+#include <sys/resource.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+typedef enum ArenaOomCase {
+    ArenaOomCase_RawNearMaxWrap,
+    ArenaOomCase_StNearMaxWrap,
+    ArenaOomCase_RawExceedsReserved,
+    ArenaOomCase_AlignExceedsReserved,
+} ArenaOomCase;
+
+static void arena_oom_run_child(ArenaOomCase which, int write_fd) {
+    setrlimit(RLIMIT_CORE, &(struct rlimit) { .rlim_cur = 0, .rlim_max = 0 });
+    dup2(write_fd, STDOUT_FILENO);
+    dup2(write_fd, STDERR_FILENO);
+    close(write_fd);
+    FlArena* arena = arena_new(.reserved_size = KB(64));
+    if (which == ArenaOomCase_RawNearMaxWrap) {
+        (void)fl_arena_alloc_raw(arena, UINT64_MAX - 1024, 8);
+    } else if (which == ArenaOomCase_StNearMaxWrap) {
+        (void)fl_arena_alloc_raw_st(arena, UINT64_MAX - 1024, 8);
+    } else if (which == ArenaOomCase_RawExceedsReserved) {
+        (void)fl_arena_alloc_raw(arena, KB(64), 8);
+    } else {
+        fl_arena_align(arena, KB(128));
+    }
+    _exit(0);
+}
+
+static void arena_oom_read_pipe(int read_fd, char* buf, size_t cap) {
+    size_t total = 0;
+    while (total + 1 < cap) {
+        ssize_t n = read(read_fd, buf + total, cap - 1 - total);
+        if (n <= 0) {
+            break;
+        }
+        total += (size_t)n;
+    }
+    buf[total] = '\0';
+}
+
+static bool arena_oom_case_terminates(ArenaOomCase which) {
+    int pipe_fds[2];
+    if (pipe(pipe_fds) != 0) {
+        return false;
+    }
+    fflush(nullptr);
+    pid_t pid = fork();
+    if (pid == 0) {
+        close(pipe_fds[0]);
+        arena_oom_run_child(which, pipe_fds[1]);
+    }
+    close(pipe_fds[1]);
+    char output[512];
+    arena_oom_read_pipe(pipe_fds[0], output, sizeof(output));
+    close(pipe_fds[0]);
+    int status = 0;
+    if (waitpid(pid, &status, 0) != pid) {
+        return false;
+    }
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != 1) {
+        return false;
+    }
+    return strstr(output, "Out of reserved memory in arena") != nullptr;
+}
+
+UTEST(arena, rejects_sizes_exceeding_reserved_without_wrap) {
+    ASSERT_TRUE(arena_oom_case_terminates(ArenaOomCase_RawNearMaxWrap));
+    ASSERT_TRUE(arena_oom_case_terminates(ArenaOomCase_StNearMaxWrap));
+    ASSERT_TRUE(arena_oom_case_terminates(ArenaOomCase_RawExceedsReserved));
+    ASSERT_TRUE(arena_oom_case_terminates(ArenaOomCase_AlignExceedsReserved));
+}
+#endif

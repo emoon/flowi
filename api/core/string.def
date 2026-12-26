@@ -161,9 +161,10 @@ api String {
     /// The string lives in the arena of the builder. It is only valid until you call `String::fl_sb_clear` or
     /// rewind the arena.
     fl_sb_to_string(sb: StringBuilder) -> String
-    /// Ends the text built so far with a zero byte and returns it as a C string.
+    /// Writes a zero byte past the end of the built text without advancing the builder and returns it as a C string.
     ///
-    /// The C string lives in the arena of the builder. Each call adds one byte to the arena.
+    /// The C string lives in the arena of the builder. It is only valid until the next append, `String::fl_sb_clear`,
+    /// or another allocation or rewind on the same arena.
     fl_sb_to_cstr(sb: StringBuilder) -> *const char
     /// Returns the number of bytes appended so far.
     fl_sb_length(sb: StringBuilder) -> u64

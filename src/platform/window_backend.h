@@ -161,3 +161,4 @@ FlCursor window_backend_headless_last_cursor(FlWindowBackend* backend);
 bool window_backend_headless_cursor_visible(FlWindowBackend* backend);
 bool window_backend_headless_relative_mouse_mode(FlWindowBackend* backend);
 FlVec2 window_backend_headless_last_warp(FlWindowBackend* backend);
+void window_backend_headless_set_fail_next_create(bool fail);
