@@ -46,6 +46,10 @@ static const SdlWindowMode* sdl_window_mode_for(FlWindowBackendMode mode) {
 }
 
 bool sdl_create_base_window(FlWindow* window, const SdlWindowParams* params, u32 mode_flags, const char* mode_label) {
+    if (params->width <= 0 || params->height <= 0) {
+        log_error("fl_app window: invalid window size (%dx%d) for %s", params->width, params->height, mode_label);
+        return false;
+    }
     const u32 resizable_flag = params->resizable ? SDL_WINDOW_RESIZABLE : 0;
     window->window = SDL_CreateWindow(params->title, params->pos_x, params->pos_y, params->width, params->height,
                                       mode_flags | params->fullscreen_flag | resizable_flag | SDL_WINDOW_ALLOW_HIGHDPI);

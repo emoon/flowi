@@ -1662,8 +1662,8 @@ UTEST(sdl_pump, sdl_window_create_close_and_fail_do_not_grow_arena) {
     };
     const FlWindowConfig bad_cfg = {
         .title = FL_S("failing sdl window title for arena churn check"),
-        .width = 1 << 24,
-        .height = 1 << 24,
+        .width = 0,
+        .height = 0,
         .x = FL_WINDOW_POS_DEFAULT,
         .y = FL_WINDOW_POS_DEFAULT,
     };
