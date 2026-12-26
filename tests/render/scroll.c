@@ -292,54 +292,6 @@ UTEST(render, scroll_wheel_clipped_away) {
     scroll_nested_reset_input(ctx);
 }
 
-// When scroll-state allocation fails, fl_scroll_area_begin still pushes a stack entry with a null state, so the
-// paired fl_scroll_area_end pops its own entry and not the enclosing scroll area's. The ui_scroll test seam
-// forces the failure for the inner area only, and the outer area's entry and depth are unchanged afterwards.
-
-UTEST(render, scroll_state_alloc_failure_stack_balance) {
-    FlUiCtx* ctx = render_fixture_get();
-    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
-
-    ctx->layout_width = 256.0f;
-    ctx->layout_height = 256.0f;
-    Clay_SetLayoutDimensions((Clay_Dimensions) { .width = 256.0f, .height = 256.0f });
-
-    const u32 outer_id = ui_layout_id_to_clay_id(FL_ID("balance_outer"));
-    const u32 inner_id = ui_layout_id_to_clay_id(FL_ID("balance_inner"));
-
-    ui_update_begin(ctx);
-
-    fl_scroll_area_id(FL_ID("balance_outer"), .sizing = { sizing_fixed(200), sizing_fixed(160) },
-                      .direction = FlLayoutDirection_TopToBottom) {
-        ASSERT_EQ_MSG(1u, ctx->scroll_area_stack_depth, "outer scroll area must push one stack entry");
-        ASSERT_EQ_MSG(outer_id, ctx->scroll_area_stack[0].scroll_area_id, "stack top is the outer area");
-        ScrollAreaState* outer_state = ctx->scroll_area_stack[0].state;
-        ASSERT_TRUE_MSG(outer_state != nullptr, "outer area has real scroll state");
-
-        ui_scroll_test_force_state_alloc_failure(true);
-        fl_scroll_area_id(FL_ID("balance_inner"), .sizing = { sizing_fixed(100), sizing_fixed(80) },
-                          .direction = FlLayoutDirection_TopToBottom) {
-            ASSERT_EQ_MSG(2u, ctx->scroll_area_stack_depth, "fallback begin must still push a stack entry");
-            ASSERT_EQ_MSG(inner_id, ctx->scroll_area_stack[1].scroll_area_id, "fallback entry carries the inner id");
-            ASSERT_TRUE_MSG(ctx->scroll_area_stack[1].state == nullptr, "fallback entry has no scroll state");
-            // A widget inside the fallback area runs against a stack entry with no scroll state.
-            ui_button(FL_S("balance_inner_btn"));
-        }
-        ui_scroll_test_force_state_alloc_failure(false);
-
-        ASSERT_EQ_MSG(1u, ctx->scroll_area_stack_depth,
-                      "inner begin/end pair must leave the enclosing depth untouched");
-        ASSERT_EQ_MSG(outer_id, ctx->scroll_area_stack[0].scroll_area_id,
-                      "outer stack entry survives the inner fallback scope");
-        ASSERT_TRUE_MSG(ctx->scroll_area_stack[0].state == outer_state,
-                        "outer stack entry still points at the outer scroll state");
-        ui_button(FL_S("balance_outer_btn"));
-    }
-    ASSERT_EQ_MSG(0u, ctx->scroll_area_stack_depth, "all scroll scopes unwound");
-
-    ui_update_end(ctx, 1.0f / 60.0f);
-}
-
 // Scroll areas nested past the stack capacity do not pop an enclosing area's entry when they end.
 
 UTEST(render, scroll_area_overflow_stays_paired) {

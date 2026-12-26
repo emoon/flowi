@@ -42,12 +42,10 @@ void platform_input_push_window_event(FlUiCtx* ctx, FlWindowEvent event) {
             break;
 
         case FlWindowEvent_Resize:
-            window_events->resized = true;
             break;
 
         case FlWindowEvent_Close:
             state->quit_requested = true;
-            window_events->close_requested = true;
             break;
 
         case FlWindowEvent_Drop_File:

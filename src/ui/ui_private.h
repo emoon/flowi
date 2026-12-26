@@ -76,14 +76,12 @@ typedef struct MouseState {
     bool buttons_pressed[FlMouseButton_Count];
     bool buttons_released[FlMouseButton_Count];
     float button_hold_duration[FlMouseButton_Count];
-    u64 button_press_timestamp[FlMouseButton_Count];
     float click_pos_x[FlMouseButton_Count];
     float click_pos_y[FlMouseButton_Count];
     float drag_max_distance_sqr[FlMouseButton_Count];
     u32 click_count[FlMouseButton_Count];
     u64 last_click_time[FlMouseButton_Count];
     float stationary_timer;
-    bool is_inside_window;
     bool position_valid;
 } MouseState;
 
@@ -139,8 +137,6 @@ typedef struct GamepadState {
 typedef struct WindowEventState {
     bool focus_gained;
     bool focus_lost;
-    bool resized;
-    bool close_requested;
 
     // Files the OS dropped since the last update. The paths ride render_frame_allocator, so
     // ui_input_update snapshots them into stable FlUiCtx storage before the frame body runs.
@@ -239,7 +235,6 @@ typedef struct ItemState {
     bool analog_active;
 
     // Double-click tracking (valid if FlItemFlags_double_click flag set)
-    u32 click_count;
     f64 last_click_time;
 
     // Toggle animation (0.0 to 1.0): checkbox check/uncheck, switch knob slide, and radio dot.
@@ -641,7 +636,6 @@ typedef struct FlUiCtx {
 
     // Focus management
     u32 focused_id;      // Currently focused widget
-    u32 prev_focused_id; // Focus from last frame (for persistence)
     u32 last_focused_id; // Last widget that had focus (for restoration)
 
     // Tab order (built each frame in frame arena)
@@ -845,7 +839,6 @@ void ui_app_frame_begin(FlUiCtx* self);
 void ui_app_frame_end(FlUiCtx* self);
 
 void ui_set_physical_keyboard_available(FlUiCtx* ctx, bool available);
-void ui_virtual_keyboard_update_and_render(FlUiCtx* ctx);
 void ui_virtual_keyboard_finish_if_inactive(FlUiCtx* ctx);
 
 // Validate a slider/DragInt printf format string (same grammar as ui_slider_format_value).

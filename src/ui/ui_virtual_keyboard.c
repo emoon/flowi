@@ -385,18 +385,6 @@ void ui_set_physical_keyboard_available(FlUiCtx* ctx, bool available) {
     ctx->physical_keyboard_available = available;
 }
 
-void ui_virtual_keyboard_update_and_render(FlUiCtx* ctx) {
-    if (!ctx->active_virtual_keyboard) {
-        return;
-    }
-
-    ui_virtual_keyboard_update(ctx->active_virtual_keyboard, ctx);
-
-    ui_virtual_keyboard_render(ctx->active_virtual_keyboard, ctx);
-
-    ui_virtual_keyboard_finish_if_inactive(ctx);
-}
-
 void ui_virtual_keyboard_detach_target(FlUiCtx* ctx, FlTextInputState* target) {
     if (!ctx || !target) {
         return;

@@ -24,14 +24,6 @@
 #define SCROLLBAR_MIN_THUMB_SIZE 40.0f // Minimum scrollbar thumb height
 #define SCROLLBAR_PADDING 2.0f         // Padding around scrollbar
 
-// Test-only: makes state creation report allocation failure so the begin-path fallback can be exercised.
-// Only affects scroll areas without existing state; already-created states are returned as usual.
-static bool g_force_state_alloc_failure = false;
-
-void ui_scroll_test_force_state_alloc_failure(bool enable) {
-    g_force_state_alloc_failure = enable;
-}
-
 static ScrollAreaState* get_or_create_scroll_state(u32 element_id, FlLayoutDirection direction) {
     FlUiCtx* ctx = g_ui_ctx;
 
@@ -40,10 +32,6 @@ static ScrollAreaState* get_or_create_scroll_state(u32 element_id, FlLayoutDirec
         state->direction = direction;
         state->frame = ctx->shared->item_epoch;
         return state;
-    }
-
-    if (g_force_state_alloc_failure) {
-        return nullptr;
     }
 
     ScrollAreaState new_state = {
@@ -55,8 +43,9 @@ static ScrollAreaState* get_or_create_scroll_state(u32 element_id, FlLayoutDirec
         .frame = ctx->shared->item_epoch,
     };
 
-    hashmap_insert(&ctx->shared->scroll_states, element_id, new_state);
-    return hashmap_get(&ctx->shared->scroll_states, element_id);
+    ScrollAreaState* inserted = hashmap_insert(&ctx->shared->scroll_states, element_id, new_state);
+    FL_ASSERT(inserted != nullptr);
+    return inserted;
 }
 
 static void update_smooth_scroll(ScrollAreaState* state, FlVec2 max_scroll, f32 delta_time) {
@@ -436,29 +425,6 @@ void fl_scroll_area_begin(FlLayoutId id, FlScrollAreaConfig config) {
     wheel_scope_begin_untracked(ctx, element_id, true);
 
     ScrollAreaState* state = get_or_create_scroll_state(element_id, config.direction);
-    if (state == nullptr) {
-        // Fallback: render without scroll. Still push a stack entry with a nullptr state (every stack consumer treats
-        // it as "no scroll tracking") so the paired fl_scroll_area_end pops this entry.
-        scroll_stack_push(ctx, (ScrollAreaStackEntry) {
-                                   .scroll_area_id = element_id,
-                                   .state = nullptr,
-                                   .viewport_pos = { 0, 0 },
-                                   .viewport_size = { 0, 0 },
-                                   .config = config,
-                               });
-
-        ui_layout_open_untracked(id);
-        ui_scope_push(ctx, UiScope_ScrollArea);
-        fl_layout_configure((FlLayoutConfig) {
-            .sizing = config.sizing,
-            .padding = config.padding,
-            .child_gap = config.child_gap,
-            .radius = config.corner_radius,
-            .direction = config.direction,
-            .color = config.background_color,
-        });
-        return;
-    }
 
     // Calculate max scroll based on previous frame's content/viewport sizes
     FlVec2 max_scroll = calculate_max_scroll(state->content_size, state->viewport_size);
@@ -475,8 +441,6 @@ void fl_scroll_area_begin(FlLayoutId id, FlScrollAreaConfig config) {
     scroll_stack_push(ctx, (ScrollAreaStackEntry) {
                                .scroll_area_id = element_id,
                                .state = state,
-                               .viewport_pos = { 0, 0 },  // Will be updated after layout
-                               .viewport_size = { 0, 0 }, // Will be updated after layout
                                .config = config,
                            });
 
@@ -549,7 +513,7 @@ static void scroll_area_update_extent(ScrollAreaState* state, u32 scroll_area_id
 void ui_scroll_area_unwind_top(FlUiCtx* ctx) {
     ScrollAreaStackEntry* entry = scroll_stack_pop(ctx);
     wheel_scope_end_untracked(ctx);
-    if (entry != nullptr && entry->state != nullptr) {
+    if (entry != nullptr) {
         scroll_area_update_extent(entry->state, entry->scroll_area_id);
     }
 }
@@ -560,7 +524,7 @@ void fl_scroll_area_end(void) {
     ScrollAreaStackEntry* entry = scroll_stack_pop(ctx);
     wheel_scope_end_untracked(ctx);
 
-    if (entry != nullptr && entry->state != nullptr) {
+    if (entry != nullptr) {
         scroll_area_update_extent(entry->state, entry->scroll_area_id);
 
         if (scroll_area_has_bar(&entry->config)) {

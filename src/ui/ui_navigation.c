@@ -86,7 +86,6 @@ static void ui_restore_focus_if_needed(FlUiCtx* self) {
         self->focused_id = focus_restore_target(self, popup_active);
     }
 
-    self->prev_focused_id = self->focused_id;
     if (self->focused_id != 0) {
         self->last_focused_id = self->focused_id;
     }

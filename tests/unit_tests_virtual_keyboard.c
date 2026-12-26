@@ -132,9 +132,8 @@ UTEST(virtual_keyboard, focus_gain_uses_vk_arena_and_does_not_grow) {
     ui_virtual_keyboard_detach_target(ctx, &rig.state);
 }
 
-// A keyboard that closed itself is retired by the close-out code that ui_update_end and
-// ui_virtual_keyboard_update_and_render both run. A submit commits its buffer to the target input and a cancel
-// discards it. Both clear the two context slots.
+// A keyboard that closed itself is retired by ui_virtual_keyboard_finish_if_inactive (called from ui_update_end).
+// A submit commits its buffer to the target input and a cancel discards it. Both clear the two context slots.
 
 UTEST(virtual_keyboard, close_out_commits_on_submit_and_discards_on_cancel) {
     FlUiCtx* ctx = render_fixture_get();

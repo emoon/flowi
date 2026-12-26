@@ -91,7 +91,6 @@ typedef struct ListUniformFrame {
     u32 visible_end;
 
     f32 viewport_height;
-    f32 viewport_width_usable;
     f32 body_viewport_width;
     f32 effective_gutter_logical;
     f64 effective_body_content_logical;
@@ -616,7 +615,6 @@ FlListUniformRange list_uniform_begin_rows(FlListUniformContext* self, FlString 
                                     : resolve_unmeasured_bar_layout(f, rows, scroll, req_gutter_logical);
 
     f->viewport_height = bars.viewport_height_px;
-    f->viewport_width_usable = bars.viewport_width_px;
     f->body_viewport_width = bars.body_viewport_width_px;
     f->effective_gutter_logical = bars.effective_gutter_logical;
     f->max_scroll_x = bars.max_scroll_x;

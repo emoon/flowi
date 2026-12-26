@@ -1287,6 +1287,7 @@ void ui_set_display_resolution(int width, int height) {
     }
 }
 
+// Returns 1.0f when no UI context is current.
 float ui_get_scale(void) {
     FlUiCtx* ctx = g_ui_ctx;
     return ctx ? ctx->ui_scale : 1.0f;

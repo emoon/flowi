@@ -9,7 +9,6 @@ static void mouse_button_down(MouseState* mouse, FlMouseEvent event) {
     }
     mouse->buttons[event.button.button] = true;
     mouse->buttons_pressed[event.button.button] = true;
-    mouse->button_press_timestamp[event.button.button] = event.timestamp;
     mouse->button_hold_duration[event.button.button] = 0.0f;
 }
 
@@ -39,11 +38,7 @@ static void mouse_push_motion_event(MouseState* mouse, FlMouseEvent event) {
             break;
 
         case FlMouseEvent_Enter:
-            mouse->is_inside_window = true;
-            break;
-
         case FlMouseEvent_Leave:
-            mouse->is_inside_window = false;
             break;
 
         case FlMouseEvent_Relative_Motion:

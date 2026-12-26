@@ -75,7 +75,7 @@ static const FlRenderBackend* renderer_3d(void) {
 // destroyed (viewport3d_release_owner).
 static Viewport3d* find_or_create(u32 element_id) {
     FlUiCtx* ctx = g_ui_ctx;
-    const u64 frame = ctx != nullptr ? ctx->frame_counter : 0;
+    const u64 frame = ctx->frame_counter;
     Viewport3d* stale = nullptr;
     u64 stale_age = 1;
     for (u32 i = 0; i < s_viewport_count; i++) {

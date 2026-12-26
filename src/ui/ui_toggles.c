@@ -341,33 +341,11 @@ typedef struct ToggleWidgetState {
     FlColor bg_color;
     FlColor text_color;
     FlColor border_color;
-    bool valid; // false if validation failed
 } ToggleWidgetState;
 
-typedef struct ToggleWidgetParams {
-    FlString label;
-    bool* selected;
-    FlWidgetConfig cfg;
-    FlWidgetVariant variant;
-    f32 bg_alpha_boost; // multiplier for background alpha when selected (1.0 = no change)
-    const char* func_name;
-} ToggleWidgetParams;
-
-static ToggleWidgetState toggle_widget_prepare(const ToggleWidgetParams* params) {
-    FlString label = params->label;
-    bool* selected = params->selected;
-    FlWidgetConfig cfg = params->cfg;
-    FlWidgetVariant variant = params->variant;
-    f32 bg_alpha_boost = params->bg_alpha_boost;
-    const char* func_name = params->func_name;
+static ToggleWidgetState toggle_widget_prepare(FlString label, bool* selected, FlWidgetConfig cfg,
+                                               FlWidgetVariant variant, f32 bg_alpha_boost) {
     ToggleWidgetState state = { 0 };
-
-    if (!selected) {
-        log_error("%s: selected pointer is null", func_name);
-        return state;
-    }
-
-    state.valid = true;
 
     // The toggle widgets are custom-coloured: they recompute bg/border below from the variant bg override +
     // surface.elevated border.
@@ -403,14 +381,13 @@ static ToggleWidgetState toggle_widget_prepare(const ToggleWidgetParams* params)
 
 // clang-format off
 FlSignal ui_pill_impl(FlString label, bool* selected, FlWidgetConfig cfg) {
-    FlWidgetVariant variant = (selected && *selected) ? FlWidgetVariant_Solid : FlWidgetVariant_Ghost;
-    ToggleWidgetState s = toggle_widget_prepare(&(ToggleWidgetParams) {
-        .label = label, .selected = selected, .cfg = cfg, .variant = variant,
-        .bg_alpha_boost = 1.0f, .func_name = "ui_pill_impl" });
-
-    if (!s.valid) {
+    if (!selected) {
+        log_error("ui_pill_impl: selected pointer is null");
         return (FlSignal) { 0 };
     }
+
+    FlWidgetVariant variant = *selected ? FlWidgetVariant_Solid : FlWidgetVariant_Ghost;
+    ToggleWidgetState s = toggle_widget_prepare(label, selected, cfg, variant, 1.0f);
 
     ui_layout_area_id(s.id, .sizing = { sizing_fit(), sizing_fixed(FlWidgetHeight_SM) },
                       .padding = fl_padding_hv(FlSpacing_MD, FlSpacing_SM),
@@ -429,14 +406,13 @@ static const f32 CHIP_SELECTED_ALPHA_BOOST = 1.5f;
 
 // clang-format off
 FlSignal ui_chip_impl(FlString label, bool* selected, FlWidgetConfig cfg) {
-    f32 alpha_boost = (selected && *selected) ? CHIP_SELECTED_ALPHA_BOOST : 1.0f;
-    ToggleWidgetState s = toggle_widget_prepare(&(ToggleWidgetParams) {
-        .label = label, .selected = selected, .cfg = cfg, .variant = FlWidgetVariant_Soft,
-        .bg_alpha_boost = alpha_boost, .func_name = "ui_chip_impl" });
-
-    if (!s.valid) {
+    if (!selected) {
+        log_error("ui_chip_impl: selected pointer is null");
         return (FlSignal) { 0 };
     }
+
+    f32 alpha_boost = *selected ? CHIP_SELECTED_ALPHA_BOOST : 1.0f;
+    ToggleWidgetState s = toggle_widget_prepare(label, selected, cfg, FlWidgetVariant_Soft, alpha_boost);
 
     ui_layout_area_id(s.id, .sizing = { sizing_fit(), sizing_fit() },
                       .padding = fl_padding_hv(FlSpacing_SM, FlSpacing_XS),

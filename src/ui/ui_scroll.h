@@ -52,18 +52,14 @@ typedef struct FlScrollToOptions {
 typedef struct ScrollAreaStackEntry {
     u32 scroll_area_id;
     ScrollAreaState* state;
-    FlVec2 viewport_pos; // Screen position of viewport
-    FlVec2 viewport_size;
     FlScrollAreaConfig config;
 } ScrollAreaStackEntry;
 
-// A widget's position within its scroll area.
+// Scroll-area membership for a widget.
 
 typedef struct WidgetScrollInfo {
-    u32 scroll_area_id;    // Containing scroll area (0 if none)
-    FlVec2 pos_in_content; // Position relative to scroll content origin
-    FlVec2 size;
-    u64 frame; // UiShared.item_epoch when last registered
+    u32 scroll_area_id; // Containing scroll area (0 if none)
+    u64 frame;          // UiShared.item_epoch when last registered
 } WidgetScrollInfo;
 
 // Returns true if the widget is not in a scroll area, or if it is visible in the viewport.
@@ -103,7 +99,3 @@ FlSignal ui_scrollbar_impl(float* value, FlScrollbarConfig cfg);
 
 // Auto-scroll to focused widget if it's off-screen (called at end of frame)
 void ui_scroll_auto_to_focused(void);
-
-// Test-only: force scroll-state creation to report allocation failure, driving fl_scroll_area_begin down its
-// no-state fallback path. Existing states are unaffected.
-void ui_scroll_test_force_state_alloc_failure(bool enable);

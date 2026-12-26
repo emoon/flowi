@@ -54,8 +54,6 @@ static void register_in_scroll_area(const ItemInput* in) {
     ScrollAreaStackEntry* current_scroll = &self->scroll_area_stack[self->scroll_area_stack_depth - 1];
     WidgetScrollInfo info = {
         .scroll_area_id = current_scroll->scroll_area_id,
-        .pos_in_content = { 0, 0 }, // queried via Clay_GetElementData when needed
-        .size = { 0, 0 },
         .frame = self->shared->item_epoch,
     };
     hashmap_insert(&self->shared->widget_scroll_map, in->widget_id, info);
@@ -131,9 +129,6 @@ static void apply_double_click(const ItemInput* in, FlSignal* signal) {
     f64 now = in->ui->input_state.time;
     if (now - item->last_click_time < UI_MOUSE_DOUBLE_CLICK_TIME) {
         signal->double_clicked = true;
-        item->click_count++;
-    } else {
-        item->click_count = 1;
     }
     item->last_click_time = now;
 }

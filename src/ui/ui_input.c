@@ -274,8 +274,6 @@ static void advance_gamepads(FlInputState* state, double dt) {
 static void clear_window_events(WindowEventState* window_events) {
     window_events->focus_gained = false;
     window_events->focus_lost = false;
-    window_events->resized = false;
-    window_events->close_requested = false;
     window_events->dropped_file_count = 0;
 }
 
