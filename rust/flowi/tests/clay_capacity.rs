@@ -205,15 +205,13 @@ fn verify_text_measure_cache_evicts_stale_entries() {
         no_wrap: true,
         ..Default::default()
     };
-    let mut state = 0u32;
     let rows = 4u32;
     for tick in 0..40u32 {
-        state = tick;
-        app.tick(&mut state, |cur| {
+        app.tick(&mut (), |_| {
             col! { "tc_root", width: grow!(), height: grow!() {
                 for row in 0..rows {
                     let text = format!(
-                        "Display: 752x576 Beam ({cur},{row}) Hover ({row},{cur}) gen {cur}"
+                        "Display: 752x576 Beam ({tick},{row}) Hover ({row},{tick}) gen {tick}"
                     );
                     Text::styled(&text, text_cfg);
                 }
@@ -256,14 +254,12 @@ fn verify_text_measure_item_table_evicts_stale_entries() {
         no_wrap: true,
         ..Default::default()
     };
-    let mut state = 0u32;
     let rows = 3u32;
     for tick in 0..20u32 {
-        state = tick;
-        app.tick(&mut state, |cur| {
+        app.tick(&mut (), |_| {
             col! { "ti_root", width: grow!(), height: grow!() {
                 for row in 0..rows {
-                    let text = format!("k{cur}_{row}");
+                    let text = format!("k{tick}_{row}");
                     Text::styled(&text, text_cfg);
                 }
                 col! { "ti_sentinel", width: fixed!(48.0), height: fixed!(16.0), color: [220, 40, 200] {} }
