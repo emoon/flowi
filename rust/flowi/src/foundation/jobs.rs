@@ -56,11 +56,7 @@ where
         worker_index: info.worker_index,
     };
     if let Err(payload) = catch_unwind(AssertUnwindSafe(move || closure(worker))) {
-        log::error!(
-            "job panicked on worker {}: {}",
-            worker.worker_index,
-            sys::guard::payload_message(&*payload)
-        );
+        log_job_panic(worker, &*payload);
     }
 }
 
@@ -70,6 +66,19 @@ pub struct Jobs;
 /// The message every scheduling entry point asserts with.
 const FOUNDATION_DOWN: &str =
     "flowi: the job system is not up — start the foundation first (Application::new or flowi::init)";
+
+#[inline]
+fn assert_foundation_up() {
+    assert!(crate::foundation::is_up(), "{FOUNDATION_DOWN}");
+}
+
+fn log_job_panic(worker: WorkerInfo, payload: &(dyn std::any::Any + Send)) {
+    log::error!(
+        "job panicked on worker {}: {}",
+        worker.worker_index,
+        sys::guard::payload_message(payload)
+    );
+}
 
 const JOB_RUNNING: u8 = 0;
 const JOB_DONE: u8 = 1;
@@ -174,11 +183,7 @@ where
     let completed = match result {
         Ok(()) => true,
         Err(payload) => {
-            log::error!(
-                "job panicked on worker {}: {}",
-                worker.worker_index,
-                sys::guard::payload_message(&*payload)
-            );
+            log_job_panic(worker, &*payload);
             false
         }
     };
@@ -226,7 +231,7 @@ impl Jobs {
     where
         F: FnOnce(WorkerInfo) + Send + 'static,
     {
-        Self::add_with_priority(f, JobPriority::Normal)
+        Self::add_with_priority_after(f, JobPriority::Normal, JobHandle::INVALID)
     }
 
     /// Schedule f at an explicit [`JobPriority`]; returns its [`JobHandle`]. See
@@ -234,15 +239,12 @@ impl Jobs {
     ///
     /// # Panics
     /// Panics if the foundation is not up; see the module docs on lifecycle.
+    #[inline]
     pub fn add_with_priority<F>(f: F, priority: JobPriority) -> JobHandle
     where
         F: FnOnce(WorkerInfo) + Send + 'static,
     {
-        assert!(crate::foundation::is_up(), "{FOUNDATION_DOWN}");
-        let user_data = Box::into_raw(Box::new(f)) as *mut c_void;
-        // SAFETY: `trampoline::<F>` is the exact shim for this boxed F, and the assert above
-        // established the global job system is live. The trampoline reclaims the box.
-        unsafe { sys::fl_jobs_add_job_with_priority(Some(trampoline::<F>), user_data, priority) }
+        Self::add_with_priority_after(f, priority, JobHandle::INVALID)
     }
 
     /// Schedule f to run only after dependency completes (Normal priority);
@@ -256,16 +258,12 @@ impl Jobs {
     ///
     /// # Panics
     /// Panics if the foundation is not up; see the module docs on lifecycle.
+    #[inline]
     pub fn add_after<F>(f: F, dependency: JobHandle) -> JobHandle
     where
         F: FnOnce(WorkerInfo) + Send + 'static,
     {
-        assert!(crate::foundation::is_up(), "{FOUNDATION_DOWN}");
-        let user_data = Box::into_raw(Box::new(f)) as *mut c_void;
-        // SAFETY: as in add_with_priority.
-        unsafe {
-            sys::fl_jobs_add_job_with_dependency(Some(trampoline::<F>), user_data, dependency)
-        }
+        Self::add_with_priority_after(f, JobPriority::Normal, dependency)
     }
 
     /// Schedule f at priority, to run only after dependency completes; returns
@@ -282,9 +280,11 @@ impl Jobs {
     where
         F: FnOnce(WorkerInfo) + Send + 'static,
     {
-        assert!(crate::foundation::is_up(), "{FOUNDATION_DOWN}");
+        assert_foundation_up();
         let user_data = Box::into_raw(Box::new(f)) as *mut c_void;
-        // SAFETY: as in add_with_priority.
+        // SAFETY: `trampoline::<F>` is the exact shim for this boxed F, and
+        // `assert_foundation_up` established the global job system is live. The
+        // trampoline reclaims the box.
         unsafe {
             sys::fl_jobs_add_job_with_priority_and_dependency(
                 Some(trampoline::<F>),
@@ -393,7 +393,7 @@ impl Jobs {
     /// # Panics
     /// Panics if the foundation is not up; see the module docs on lifecycle.
     pub fn num_threads() -> i32 {
-        assert!(crate::foundation::is_up(), "{FOUNDATION_DOWN}");
+        assert_foundation_up();
         // SAFETY: no arguments; reads a global the assert above established is live.
         unsafe { sys::fl_jobs_num_threads() }
     }

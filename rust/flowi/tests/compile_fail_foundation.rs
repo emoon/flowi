@@ -10,4 +10,5 @@ fn arena_ownership_guarantees_are_enforced() {
     t.compile_fail("tests/ui/frame_scratch_escape.rs");
     t.compile_fail("tests/ui/base_arena_rewind.rs");
     t.compile_fail("tests/ui/shutdown_needs_unsafe.rs");
+    t.compile_fail("tests/ui/vfs_init_temporary_arena.rs");
 }

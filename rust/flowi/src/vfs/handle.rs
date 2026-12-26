@@ -11,10 +11,12 @@
 //! A [`Handle`] is !Send + !Sync by construction (its payload marker is a raw
 //! pointer): it belongs to the thread that launched its operation.
 
+use core::cell::Cell;
 use core::future::{Future, IntoFuture};
 use core::marker::PhantomData;
 use core::pin::Pin;
 use core::task::Context;
+use std::rc::Rc;
 
 use crate::sys::FlError;
 
@@ -44,6 +46,9 @@ pub struct Handle<T: Payload> {
     ticket: u32,
     /// Set once the result is drained; another poll then panics.
     done: bool,
+    /// Shared with the owning [`OwnedMount`](crate::OwnedMount), if this handle came
+    /// from one, and flipped to true when that mount is dropped.
+    mount_closed: Option<Rc<Cell<bool>>>,
     /// Carries the payload type and makes the handle !Send + !Sync.
     _marker: PhantomData<*const T>,
 }
@@ -52,12 +57,20 @@ impl<T: Payload> Handle<T> {
     /// Wrap a successfully-launched operation's ticket, which must be live and
     /// unclosed: the value the launch returned.
     #[inline]
-    pub(crate) fn from_ticket(ticket: u32) -> Handle<T> {
+    pub(crate) fn from_ticket(ticket: u32, mount_closed: Option<Rc<Cell<bool>>>) -> Handle<T> {
         Handle {
             ticket,
             done: false,
+            mount_closed,
             _marker: PhantomData,
         }
+    }
+
+    /// True if this handle was minted from an [`OwnedMount`](crate::OwnedMount) that has
+    /// since been dropped, unlisting its ticket from the VFS.
+    #[inline]
+    pub(crate) fn is_mount_closed(&self) -> bool {
+        self.mount_closed.as_deref().is_some_and(Cell::get)
     }
 
     /// Non-blocking check for completion.
@@ -78,7 +91,10 @@ impl<T: Payload> Handle<T> {
 
 impl<T: Payload> Drop for Handle<T> {
     fn drop(&mut self) {
-        // SAFETY: ticket is our ticket, closed exactly once.
+        if self.is_mount_closed() {
+            return;
+        }
+        // SAFETY: ticket is our live ticket (mount teardown has not unlisted it), closed once.
         unsafe { ffi::fl_vfs_close(self.ticket) }
     }
 }
@@ -89,6 +105,9 @@ impl<T: Payload> Drop for Handle<T> {
 ///
 /// Self-waking: on every [`Poll::Pending`] it wakes its own
 /// [`Waker`](core::task::Waker), so its task is re-polled on the next tick.
+/// If the owning [`OwnedMount`](crate::OwnedMount) is dropped while in flight,
+/// the next poll resolves to [`Err(FlError::GenericError)`](FlError::GenericError)
+/// instead of spinning forever.
 ///
 /// Dropping it drops the [`Handle`], cancelling the operation.
 pub struct HandleFuture<T: Payload> {
@@ -104,6 +123,10 @@ impl<T: Payload> Future for HandleFuture<T> {
             .handle
             .as_mut()
             .expect("HandleFuture polled after completion");
+        if handle.is_mount_closed() {
+            self.handle = None;
+            return Poll::Ready(Err(FlError::GenericError));
+        }
         match handle.poll() {
             Poll::Ready(result) => {
                 self.handle = None;

@@ -13,18 +13,31 @@
 //! drops its captured [`Handle`](crate::Handle)s and closes their operations
 //! without blocking.
 
-use core::cell::RefCell;
+use core::cell::{Cell, RefCell};
 use core::future::Future;
-use core::mem::ManuallyDrop;
 use core::pin::Pin;
 use core::sync::atomic::{AtomicBool, Ordering};
-use core::task::{Context, RawWaker, RawWakerVTable, Waker};
+use core::task::{Context, Waker};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::task::Wake;
 
 /// A type-erased root future the executor drives to (). The concrete output is
 /// captured out into the [`Task`]'s shared output cell.
 type LocalFuture = Pin<Box<dyn Future<Output = ()>>>;
+
+/// Atomic readiness flag shared between a task and its [`Waker`].
+struct ReadyFlag(AtomicBool);
+
+impl Wake for ReadyFlag {
+    fn wake(self: Arc<Self>) {
+        self.0.store(true, Ordering::Release);
+    }
+
+    fn wake_by_ref(self: &Arc<Self>) {
+        self.0.store(true, Ordering::Release);
+    }
+}
 
 /// One task's mutable core, shared between the executor's registry and the owning
 /// [`Task`] handle. Invariant: the task's [`Waker`](core::task::Waker) holds only the
@@ -37,74 +50,21 @@ struct TaskInner {
     /// Whether the task is scheduled to poll on the next [`tick`](LocalExecutor::tick).
     /// Set by the waker (from any thread), cleared by the executor when it polls.
     /// Seeded true so a fresh task polls once.
-    ready: Arc<AtomicBool>,
-}
-
-const VTABLE: RawWakerVTable = RawWakerVTable::new(clone_waker, wake, wake_by_ref, drop_waker);
-
-/// Leak an owned `Arc<AtomicBool>` into a RawWaker (one strong count held by the raw
-/// pointer, released by [`wake`] / [`drop_waker`]).
-fn raw_waker(ready: Arc<AtomicBool>) -> RawWaker {
-    RawWaker::new(Arc::into_raw(ready) as *const (), &VTABLE)
-}
-
-/// A Waker that sets ready, holding one strong reference to the flag for its life.
-fn waker_for(ready: &Arc<AtomicBool>) -> Waker {
-    // SAFETY: raw_waker pairs a leaked `Arc<AtomicBool>` with VTABLE, whose four
-    // functions all reconstitute exactly that Arc; `Arc<AtomicBool>` is Send + Sync.
-    unsafe { Waker::from_raw(raw_waker(Arc::clone(ready))) }
-}
-
-// The four VTABLE slots share one contract, stated here once and referred to by each `# Safety` section
-// below: ptr is always a pointer obtained from Arc::into_raw on an `Arc<AtomicBool>` in raw_waker, and
-// the strong count it stands for has not been released yet. Each function reconstitutes that Arc and
-// either forwards ownership, borrows it without dropping the strong count (ManuallyDrop), or drops it
-// exactly once. The atomic store makes a wake from any thread sound.
-
-/// # Safety
-/// ptr must satisfy the shared vtable contract above.
-unsafe fn clone_waker(ptr: *const ()) -> RawWaker {
-    // SAFETY: the shared contract: ptr came from Arc::into_raw on an `Arc<AtomicBool>`. ManuallyDrop
-    // borrows it without releasing that strong count; the clone funds the new waker's own.
-    let ready = ManuallyDrop::new(unsafe { Arc::from_raw(ptr as *const AtomicBool) });
-    raw_waker(Arc::clone(&ready))
-}
-
-/// # Safety
-/// ptr must satisfy the shared vtable contract above.
-unsafe fn wake(ptr: *const ()) {
-    // SAFETY: the shared contract: ptr came from Arc::into_raw on an `Arc<AtomicBool>`. This consumes
-    // the strong count the waker held, which wake is defined to do.
-    let ready = unsafe { Arc::from_raw(ptr as *const AtomicBool) };
-    ready.store(true, Ordering::Release);
-}
-
-/// # Safety
-/// ptr must satisfy the shared vtable contract above.
-unsafe fn wake_by_ref(ptr: *const ()) {
-    // SAFETY: the shared contract: ptr came from Arc::into_raw on an `Arc<AtomicBool>`. ManuallyDrop
-    // borrows it without releasing the strong count, which is what distinguishes this from wake.
-    let ready = ManuallyDrop::new(unsafe { Arc::from_raw(ptr as *const AtomicBool) });
-    ready.store(true, Ordering::Release);
-}
-
-/// # Safety
-/// ptr must satisfy the shared vtable contract above.
-unsafe fn drop_waker(ptr: *const ()) {
-    // SAFETY: the shared contract: ptr came from Arc::into_raw on an `Arc<AtomicBool>`, and this is the
-    // one place that strong count is released.
-    drop(unsafe { Arc::from_raw(ptr as *const AtomicBool) });
+    ready: Arc<ReadyFlag>,
+    /// Set to true by [`Task::drop`] and checked by [`LocalExecutor::tick`] before
+    /// re-inserting a `Pending` future.
+    cancelled: Cell<bool>,
 }
 
 /// A single-threaded, frame-ticked local executor. Spawn 'static owning-output
 /// futures with [`spawn`](Self::spawn); drive them one poll-per-woken-task per frame
-/// with [`tick`](Self::tick). !Send + !Sync (holds an [`Rc`]).
+/// with [`tick`](Self::tick). !Send + !Sync (holds [`Rc`] tasks inside a [`RefCell`]).
 ///
 /// Never [`tick`](Self::tick) the render path.
 pub struct LocalExecutor {
     /// Every live task. A finished or cancelled task (its future gone [`None`]) is
     /// swept out at the end of the [`tick`](Self::tick) that observes it.
-    tasks: Rc<RefCell<Vec<Rc<TaskInner>>>>,
+    tasks: RefCell<Vec<Rc<TaskInner>>>,
 }
 
 impl Default for LocalExecutor {
@@ -119,7 +79,7 @@ impl LocalExecutor {
     #[inline]
     pub fn new() -> Self {
         LocalExecutor {
-            tasks: Rc::new(RefCell::new(Vec::new())),
+            tasks: RefCell::new(Vec::new()),
         }
     }
 
@@ -142,7 +102,8 @@ impl LocalExecutor {
         });
         let task = Rc::new(TaskInner {
             future: RefCell::new(Some(wrapped)),
-            ready: Arc::new(AtomicBool::new(true)),
+            ready: Arc::new(ReadyFlag(AtomicBool::new(true))),
+            cancelled: Cell::new(false),
         });
         self.tasks.borrow_mut().push(Rc::clone(&task));
         Task { inner: task, out }
@@ -162,18 +123,16 @@ impl LocalExecutor {
         let mut polled = 0;
         for task in &snapshot {
             // Acquire pairs with the waker's Release store.
-            if !task.ready.swap(false, Ordering::Acquire) {
+            if !task.ready.0.swap(false, Ordering::Acquire) {
                 continue;
             }
             let Some(mut future) = task.future.borrow_mut().take() else {
                 continue; // finished or cancelled since being snapshotted
             };
             polled += 1;
-            let waker = waker_for(&task.ready);
+            let waker = Waker::from(Arc::clone(&task.ready));
             let mut cx = Context::from_waker(&waker);
-            if future.as_mut().poll(&mut cx).is_pending() {
-                // Restore for the next poll; a task cannot own its own handle, so nothing
-                // cancelled it during the poll.
+            if future.as_mut().poll(&mut cx).is_pending() && !task.cancelled.get() {
                 *task.future.borrow_mut() = Some(future);
             }
         }
@@ -214,6 +173,7 @@ impl<T> Task<T> {
 
 impl<T> Drop for Task<T> {
     fn drop(&mut self) {
+        self.inner.cancelled.set(true);
         // The executor sweeps the emptied task out on its next tick.
         self.inner.future.borrow_mut().take();
     }
@@ -678,7 +638,7 @@ mod tests {
 
     /// A wake delivered from another OS thread re-polls the task on the executor's own
     /// thread, which shows the executor's [`Waker`] honours its Send + Sync contract
-    /// (its backing store is an `Arc<AtomicBool>`, safe to wake cross-thread). The leaf
+    /// (its backing store is an `Arc<ReadyFlag>`, safe to wake cross-thread). The leaf
     /// never self-wakes, so the only thing that can re-poll it is the worker thread's
     /// wake().
     #[test]
@@ -751,5 +711,49 @@ mod tests {
             // Reached only because the worker thread woke us (the leaf never self-wakes).
             TaskPoll::Ready(())
         }
+    }
+
+    /// Dropping a [`Task`] handle from inside its own `poll` cancels the task cleanly:
+    /// returning `Pending` after self-drop does not re-insert the future, its captured
+    /// [`Handle`] is dropped on that tick, and subsequent ticks poll 0 tasks.
+    #[test]
+    fn self_dropping_task_during_poll_cancels_cleanly() {
+        reset_fake(vec![op(u32::MAX, b"")]);
+        let mount = null_mount();
+        let handle = mount.read("slow.txt").expect("launch");
+
+        let slot: std::rc::Rc<RefCell<Option<Task<()>>>> = std::rc::Rc::new(RefCell::new(None));
+        let polls = std::rc::Rc::new(std::cell::Cell::new(0u32));
+
+        struct SelfDropFuture {
+            slot: std::rc::Rc<RefCell<Option<Task<()>>>>,
+            polls: std::rc::Rc<std::cell::Cell<u32>>,
+            _handle: crate::Handle<crate::VfsData>,
+        }
+
+        impl Future for SelfDropFuture {
+            type Output = ();
+
+            fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> TaskPoll<()> {
+                self.polls.set(self.polls.get() + 1);
+                // Drop our own Task handle while our future is taken out of TaskInner.
+                let _ = self.slot.borrow_mut().take();
+                cx.waker().wake_by_ref();
+                TaskPoll::Pending
+            }
+        }
+
+        let exec = LocalExecutor::new();
+        let task = exec.spawn(SelfDropFuture {
+            slot: std::rc::Rc::clone(&slot),
+            polls: std::rc::Rc::clone(&polls),
+            _handle: handle,
+        });
+        *slot.borrow_mut() = Some(task);
+
+        assert_eq!(exec.tick(), 1);
+        assert!(op_closed(1), "future dropped on self-cancel tick");
+        assert_eq!(exec.tick(), 0, "cancelled task must not be re-polled");
+        assert_eq!(polls.get(), 1);
     }
 }

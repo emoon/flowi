@@ -72,7 +72,7 @@ fn register_driver_reports_a_refusal() {
 #[test]
 fn init_forwards_the_arena_and_reports_refusal() {
     install_fake(FakeState::default());
-    let arena = crate::Arena::new(1 << 16);
+    let arena = crate::init(1);
     assert!(Vfs::init(&arena));
     assert_eq!(
         with_fake(|f| f.init_arena),
@@ -525,7 +525,11 @@ fn a_mapped_read_outliving_its_mount_polls_pending_and_frees_its_slot_once() {
     assert!(matches!(read.poll(), Poll::Pending));
 
     drop(read);
-    assert_eq!(close_count(), 1);
+    assert_eq!(
+        close_count(),
+        0,
+        "mount teardown already unlisted the ticket; Handle::drop skips fl_vfs_close"
+    );
 }
 
 /// A launch the C side refuses never reaches the callback, so the reference
@@ -700,4 +704,70 @@ fn read_chunks_walks_the_file_in_order_and_closes_every_ticket() {
     let refused = view.read_chunks("blob.bin", 0, |_| {});
     assert!(refused.is_err());
     assert_eq!(close_count(), 5);
+}
+
+#[test]
+fn read_chunks_callback_panic_closes_open_ticket() {
+    let mount = mounted(FakeState {
+        prefix: b"0123456789".to_vec(),
+        ..Default::default()
+    });
+    // SAFETY: the mount outlives the view.
+    let view = unsafe { mount.worker_view() };
+
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _ = view.read_chunks("blob.bin", 4, |_chunk| {
+            panic!("caller chunk callback panicked");
+        });
+    }));
+    assert!(outcome.is_err(), "panic must propagate out of read_chunks");
+    // Both the first read ticket and the open file ticket must have been closed.
+    assert_eq!(close_count(), 2);
+}
+
+#[test]
+fn handle_future_resolves_to_err_when_owned_mount_is_dropped() {
+    let mount = mounted(FakeState {
+        polls_until_ready: i32::MAX,
+        ..Default::default()
+    });
+    let handle = mount.read("slow.txt").expect("launch");
+    let exec = LocalExecutor::new();
+    let task = exec.spawn(async move { handle.await });
+
+    assert_eq!(exec.tick(), 1);
+    assert!(!task.is_finished());
+
+    drop(mount);
+    assert_eq!(exec.tick(), 1);
+    assert!(task.is_finished());
+    assert_eq!(task.try_take(), Some(Err(FlError::GenericError)));
+    assert_eq!(
+        close_count(),
+        0,
+        "mount teardown already unlisted the ticket; Handle::drop skips fl_vfs_close"
+    );
+}
+
+#[test]
+fn leaked_mount_does_not_fail_existing_handle_future() {
+    let mount = mounted(FakeState {
+        polls_until_ready: 1,
+        data: b"ok".to_vec(),
+        ..Default::default()
+    });
+    let handle = mount.read("ok.txt").expect("launch");
+    let exec = LocalExecutor::new();
+    let task = exec.spawn(async move { handle.await });
+
+    assert_eq!(exec.tick(), 1);
+    assert!(!task.is_finished());
+
+    let _leaked = mount.leak();
+    assert_eq!(exec.tick(), 1);
+    assert!(task.is_finished());
+    match task.try_take() {
+        Some(Ok(data)) => assert_eq!(data.as_slice(), b"ok"),
+        other => panic!("expected ready-ok after leak, got {other:?}"),
+    }
 }

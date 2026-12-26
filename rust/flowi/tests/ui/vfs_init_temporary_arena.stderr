@@ -1,0 +1,15 @@
+error[E0308]: mismatched types
+ --> tests/ui/vfs_init_temporary_arena.rs:5:23
+  |
+5 |     let _ = Vfs::init(&arena);
+  |             --------- ^^^^^^ expected `&BaseArena`, found `&Arena`
+  |             |
+  |             arguments to this function are incorrect
+  |
+  = note: expected reference `&BaseArena`
+             found reference `&Arena`
+note: associated function defined here
+ --> src/vfs/mount.rs
+  |
+  |     pub fn init(arena: &crate::BaseArena) -> bool {
+  |            ^^^^

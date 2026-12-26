@@ -1,6 +1,10 @@
 //! The mount surface: the factory, the borrowed and owning mounts, the worker view,
 //! and the values a mount is opened with and reports.
 
+use core::cell::Cell;
+use core::mem::ManuallyDrop;
+use std::rc::Rc;
+
 use super::*;
 
 /// What a mount is opened with. [`Default`] is the driver's own cache location and no
@@ -126,6 +130,10 @@ pub struct MountInfo {
 /// !Send + !Sync; [`Mount::worker_view`] is the way to a job body.
 pub struct Mount {
     pub(crate) raw: *mut sys::FlVfsMount,
+    /// Shared closed flag for mounts created by [`Vfs::mount_with`]; set to true by
+    /// [`OwnedMount::drop`] and read by [`Handle`]/[`HandleFuture`]. `None` on C-owned,
+    /// leaked, and [`WorkerMount`] views.
+    closed: Option<Rc<Cell<bool>>>,
     _marker: PhantomData<*const ()>,
 }
 
@@ -141,12 +149,23 @@ impl Mount {
         Mount::from_raw_ptr(raw as *mut sys::FlVfsMount)
     }
 
-    /// Wrap an already-typed mount pointer. The validity promise belongs to whoever
-    /// hands the pointer in: [`Mount::from_raw`]'s caller or [`Vfs::mount_with`].
+    /// Wrap an already-typed mount pointer without an owning drop flag (used for
+    /// C-owned mounts, leaked mounts, and [`WorkerMount`] views).
     #[inline]
     fn from_raw_ptr(raw: *mut sys::FlVfsMount) -> Mount {
         Mount {
             raw,
+            closed: None,
+            _marker: PhantomData,
+        }
+    }
+
+    /// Wrap a mount pointer owned by an [`OwnedMount`], attaching its shared closed flag.
+    #[inline]
+    fn from_owned_ptr(raw: *mut sys::FlVfsMount, closed: Rc<Cell<bool>>) -> Mount {
+        Mount {
+            raw,
+            closed: Some(closed),
             _marker: PhantomData,
         }
     }
@@ -244,7 +263,7 @@ impl Mount {
     /// Wrap a launch's ticket, mapping the invalid sentinel to [`None`].
     #[inline]
     pub(crate) fn ticket_handle<T: Payload>(&self, ticket: FlVfsHandle) -> Option<Handle<T>> {
-        (ticket != FL_VFS_HANDLE_INVALID).then(|| Handle::from_ticket(ticket))
+        (ticket != FL_VFS_HANDLE_INVALID).then(|| Handle::from_ticket(ticket, self.closed.clone()))
     }
 
     /// A Send view of this mount, carrying the blocking form of the same
@@ -273,15 +292,20 @@ impl Mount {
 /// mount on drop.
 pub struct OwnedMount {
     mount: Mount,
+    closed: Rc<Cell<bool>>,
 }
 
 impl OwnedMount {
     /// Give up ownership: the mount stays open for the rest of the process, reachable
     /// through the returned &'static Mount.
     pub fn leak(self) -> &'static Mount {
-        let mount = Mount::from_raw_ptr(self.mount.raw);
-        core::mem::forget(self);
-        Box::leak(Box::new(mount))
+        let mut this = ManuallyDrop::new(self);
+        let raw = this.mount.raw;
+        drop(this.mount.closed.take());
+        // SAFETY: `this` is wrapped in `ManuallyDrop` (suppressing `OwnedMount::drop`)
+        // and `this.closed` is never accessed again after being dropped here.
+        unsafe { core::ptr::drop_in_place(&mut this.closed) };
+        Box::leak(Box::new(Mount::from_raw_ptr(raw)))
     }
 }
 
@@ -296,8 +320,31 @@ impl Deref for OwnedMount {
 
 impl Drop for OwnedMount {
     fn drop(&mut self) {
+        self.closed.set(true);
         // SAFETY: the mount came from Vfs::mount and is closed exactly once.
         unsafe { ffi::fl_vfs_mount_close(self.mount.raw) };
+    }
+}
+
+/// Owns a live `FlVfsHandle` for the scope of a blocking [`WorkerMount`] call and
+/// closes it on drop, including when a caller callback or drain unwinds.
+struct TicketGuard(FlVfsHandle);
+
+impl TicketGuard {
+    fn new(ticket: FlVfsHandle) -> Result<Self, FlError> {
+        if ticket == FL_VFS_HANDLE_INVALID {
+            Err(FlError::GenericError)
+        } else {
+            Ok(TicketGuard(ticket))
+        }
+    }
+}
+
+impl Drop for TicketGuard {
+    fn drop(&mut self) {
+        // SAFETY: `new` rejected FL_VFS_HANDLE_INVALID, and this guard owns the
+        // ticket exclusively so it is closed exactly once.
+        unsafe { ffi::fl_vfs_close(self.0) };
     }
 }
 
@@ -318,8 +365,10 @@ pub struct WorkerMount {
 
 // SAFETY: the C VFS is internally synchronized, so the operations are callable from any
 // thread, and each waits only on tickets it launched in the same call. The mount's
-// lifetime is the promise Mount::worker_view takes from its caller. Not Sync, so a
-// &Mount (which is !Sync) cannot be reached from another thread through this.
+// lifetime is the promise Mount::worker_view takes from its caller. Both Mount::worker_view
+// and WorkerMount::clone construct `self.mount` via `Mount::from_raw_ptr`, which sets
+// `self.mount.closed` to `None`, so no `!Send` `Rc<Cell<bool>>` ever crosses threads.
+// Not Sync, so a &Mount (which is !Sync) cannot be reached from another thread through this.
 unsafe impl Send for WorkerMount {}
 
 impl Clone for WorkerMount {
@@ -367,37 +416,11 @@ impl WorkerMount {
         if max_bytes == 0 {
             return Ok(Vec::new());
         }
-        let mount = &self.mount;
         let mut buffer = vec![0u8; max_bytes];
-        // SAFETY: a live mount; path is borrowed for the open only. buffer
-        // outlives the wait below, which is what fl_vfs_read's no-copy contract
-        // requires, and both tickets are closed on every path out.
-        unsafe {
-            let file = ffi::fl_vfs_mount_open(mount.raw, sys::RawStr::borrow(path), VFS_OPEN_READ);
-            if file == FL_VFS_HANDLE_INVALID {
-                return Err(FlError::GenericError);
-            }
-            let read =
-                ffi::fl_vfs_read(file, buffer.as_mut_ptr().cast::<c_void>(), max_bytes as i64);
-            if read == FL_VFS_HANDLE_INVALID {
-                ffi::fl_vfs_close(file);
-                return Err(FlError::GenericError);
-            }
-            ffi::fl_vfs_wait(read);
-            let data = ffi::fl_vfs_get_data(read);
-            let read_bytes = if data.success && data.size > 0 {
-                (data.size as usize).min(max_bytes)
-            } else if data.success {
-                0
-            } else {
-                ffi::fl_vfs_close(read);
-                ffi::fl_vfs_close(file);
-                return Err(FlError::GenericError);
-            };
-            ffi::fl_vfs_close(read);
-            ffi::fl_vfs_close(file);
-            buffer.truncate(read_bytes);
-        }
+        let file = self.open_read(path)?;
+        let read_bytes = Self::read_into(&file, &mut buffer)?;
+        drop(file);
+        buffer.truncate(read_bytes);
         Ok(buffer)
     }
 
@@ -413,47 +436,45 @@ impl WorkerMount {
         if chunk_size == 0 {
             return Err(FlError::GenericError);
         }
-        let mount = &self.mount;
         let mut buffer = vec![0u8; chunk_size];
-        // SAFETY: a live mount; path is borrowed for the open only. buffer
-        // outlives every wait below, which is what fl_vfs_read's no-copy contract
-        // requires, and every ticket is closed on every path out.
-        let file =
-            unsafe { ffi::fl_vfs_mount_open(mount.raw, sys::RawStr::borrow(path), VFS_OPEN_READ) };
-        if file == FL_VFS_HANDLE_INVALID {
-            return Err(FlError::GenericError);
-        }
-        let result = loop {
-            // SAFETY: file is the open handle above, and buffer holds chunk_size bytes.
-            let read = unsafe {
-                ffi::fl_vfs_read(
-                    file,
-                    buffer.as_mut_ptr().cast::<c_void>(),
-                    chunk_size as i64,
-                )
-            };
-            if read == FL_VFS_HANDLE_INVALID {
-                break Err(FlError::GenericError);
-            }
-            // SAFETY: read is a live ticket, waited on and closed exactly once.
-            let data = unsafe {
-                ffi::fl_vfs_wait(read);
-                let data = ffi::fl_vfs_get_data(read);
-                ffi::fl_vfs_close(read);
-                data
-            };
-            if !data.success {
-                break Err(FlError::GenericError);
-            }
-            let read_bytes = (data.size.max(0) as usize).min(chunk_size);
+        let file = self.open_read(path)?;
+        loop {
+            let read_bytes = Self::read_into(&file, &mut buffer)?;
             if read_bytes == 0 {
-                break Ok(());
+                return Ok(());
             }
             each(&buffer[..read_bytes]);
+        }
+    }
+
+    /// Open `path` for reading under a [`TicketGuard`].
+    fn open_read(&self, path: &str) -> Result<TicketGuard, FlError> {
+        // SAFETY: a live mount (the worker_view promise); path is borrowed for the open only.
+        TicketGuard::new(unsafe {
+            ffi::fl_vfs_mount_open(self.mount.raw, sys::RawStr::borrow(path), VFS_OPEN_READ)
+        })
+    }
+
+    /// Execute one blocking read from an open `file` into `buffer`, returning the
+    /// clamped byte count read.
+    fn read_into(file: &TicketGuard, buffer: &mut [u8]) -> Result<usize, FlError> {
+        // SAFETY: `file` is open and `buffer` outlives the wait below (fl_vfs_read's no-copy contract).
+        let read = TicketGuard::new(unsafe {
+            ffi::fl_vfs_read(
+                file.0,
+                buffer.as_mut_ptr().cast::<c_void>(),
+                buffer.len() as i64,
+            )
+        })?;
+        // SAFETY: `read` is a live ticket owned by `read`, closed on drop at scope exit.
+        let data = unsafe {
+            ffi::fl_vfs_wait(read.0);
+            ffi::fl_vfs_get_data(read.0)
         };
-        // SAFETY: file is closed exactly once, after its last read.
-        unsafe { ffi::fl_vfs_close(file) };
-        result
+        if !data.success {
+            return Err(FlError::GenericError);
+        }
+        Ok((data.size.max(0) as usize).min(buffer.len()))
     }
 
     /// List path, waiting for the entries. `depth` is ignored: the listing is always one level.
@@ -472,17 +493,11 @@ impl WorkerMount {
     /// # Safety
     /// ticket is a ticket this view just launched, not yet closed.
     unsafe fn drain_blocking<T: Payload>(&self, ticket: FlVfsHandle) -> Result<T, FlError> {
-        if ticket == FL_VFS_HANDLE_INVALID {
-            return Err(FlError::GenericError);
-        }
-        // SAFETY: by the caller's contract, ticket was just launched by this view and is not yet closed,
-        // so it is live for the wait and the drain, and this is the one place it is closed.
-        unsafe {
-            ffi::fl_vfs_wait(ticket);
-            let drained = T::drain(ticket);
-            ffi::fl_vfs_close(ticket);
-            drained
-        }
+        let guard = TicketGuard::new(ticket)?;
+        // SAFETY: by the caller's contract, `guard.0` was just launched by this view and stays
+        // live until `guard` drops at the end of this function.
+        unsafe { ffi::fl_vfs_wait(guard.0) };
+        T::drain(guard.0)
     }
 }
 
@@ -491,18 +506,16 @@ impl WorkerMount {
 pub enum Vfs {}
 
 impl Vfs {
-    /// Bring the VFS up against arena and register the built-in LocalFS driver,
-    /// reporting whether it came up.
+    /// Bring the VFS up against the process-lifetime `BaseArena` returned by
+    /// `crate::init` and register the built-in LocalFS driver, reporting whether
+    /// it came up.
     ///
     /// Only needed when nothing else brings the VFS up (for example a test binary
     /// without an application). A second call is refused (false).
-    ///
-    /// arena must outlive every mount opened against it, in practice the
-    /// process-wide arena `crate::init` returns.
     #[inline]
-    pub fn init(arena: &crate::Arena) -> bool {
-        // SAFETY: the arena outlives the call; its lifetime past the call is this
-        // function's documented contract.
+    pub fn init(arena: &crate::BaseArena) -> bool {
+        // SAFETY: `BaseArena` is the process-wide main arena from `crate::init`,
+        // which outlives the VFS until the unsafe `crate::shutdown`.
         unsafe { ffi::fl_vfs_init(arena.as_raw()) }
     }
 
@@ -571,8 +584,10 @@ impl Vfs {
         if result.mount.is_null() {
             return Err(MountError::MountFailed);
         }
+        let closed = Rc::new(Cell::new(false));
         Ok(OwnedMount {
-            mount: Mount::from_raw_ptr(result.mount),
+            mount: Mount::from_owned_ptr(result.mount, Rc::clone(&closed)),
+            closed,
         })
     }
 }
