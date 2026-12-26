@@ -176,15 +176,11 @@ static MenuRow emit_row(FlUiCtx* ctx, MenuRowSpec spec) {
     UiMenuState* m = &ctx->shared->menu;
 
     const FlThemeColors* theme = ui_get_theme_colors(ctx);
-    MenuRow row = register_row(ctx, &spec, UI_MENU_ITEM_HEIGHT,
-                               FlItemFlags_clickable | FlItemFlags_focusable | FlItemFlags_scroll_target);
+    MenuRow row = register_row(ctx, &spec, UI_MENU_ITEM_HEIGHT, FlItemFlags_clickable | FlItemFlags_scroll_target);
     if (spec.disabled) {
         row.signal.clicked = false;
         row.signal.activated = false;
         row.signal.right_clicked = false;
-    }
-    if (row.signal.hovered && m->hover_drives) {
-        m->levels[row.level].highlight_index = row.index;
     }
 
     row.highlighted = m->levels[row.level].highlight_index == row.index;
@@ -251,6 +247,8 @@ static void submenu_panel_begin(FlUiCtx* ctx, u32 parent_item_id, int parent_lev
     float x = submenu_place_x(parent, cw, ctx->layout_width, flip_left);
     float y = submenu_place_y(parent, ch, ctx->layout_height);
 
+    UiScopeFocusSnapshot snap = ui_scope_capture_focus(ctx);
+    ui_popup_register_panel(ctx, m->owner_scope_id, panel_clay_id);
     Clay__OpenElementWithId(panel_id);
     Clay_ElementDeclaration decl = {
         .layout
@@ -262,7 +260,7 @@ static void submenu_panel_begin(FlUiCtx* ctx, u32 parent_item_id, int parent_lev
                       .pointerCaptureMode = CLAY_POINTER_CAPTURE_MODE_CAPTURE },
     };
     Clay__ConfigureOpenElement(decl);
-    ui_scope_push(ctx, UiScope_Submenu);
+    ui_scope_push_focus(ctx, UiScope_Submenu, snap);
 
     fl_layout_start_auto();
     menu_configure_panel(ctx, child_level, min_width);
@@ -292,21 +290,21 @@ static bool key_descend(FlUiCtx* ctx, int level) {
     if (!menu_highlight_is_submenu(&m->levels[level], lf)) {
         return false;
     }
-    if (!ui_action_pressed(ctx, FlAction_Nav_Right) && !ui_action_pressed(ctx, FlAction_Confirm)) {
+    bool confirm = ui_action_pressed(ctx, FlAction_Confirm);
+    if (!ui_action_pressed(ctx, FlAction_Nav_Right) && !confirm) {
         return false;
     }
     menu_branch_switch(ctx, level, lf->item_id[m->levels[level].highlight_index], true);
     m->hover_drives = false;
+    if (confirm) {
+        ctx->menu_frame.confirm_consumed = true;
+    }
     return true;
 }
 
 // Keyboard navigation for the deepest open level.
 static void handle_keyboard(FlUiCtx* ctx) {
     UiMenuState* m = &ctx->shared->menu;
-
-    if (ctx->frame_counter <= m->open_frame) {
-        return;
-    }
 
     int lvl = deepest_level(m);
     bool nav_moved = menu_step_highlight(ctx, lvl, FlAction_Nav_Up, -1);
@@ -376,11 +374,15 @@ static void handle_dwell(FlUiCtx* ctx, float move_dx) {
 static void handle_input(FlUiCtx* ctx) {
     UiMenuState* m = &ctx->shared->menu;
 
+    float move_dx = menu_track_pointer_move(ctx, m).x;
+    if (ctx->frame_counter <= m->open_frame) {
+        return;
+    }
+
+    menu_sync_hover_highlight(ctx, 0);
     handle_keyboard(ctx);
 
-    float move_dx = menu_track_pointer_move(ctx, m).x;
-
-    if (ctx->frame_counter > m->open_frame && m->hover_drives) {
+    if (m->hover_drives) {
         handle_dwell(ctx, move_dx);
     }
 
@@ -400,6 +402,7 @@ bool ui_menu_begin_impl(FlLayoutId menu_id, FlMenuConfig cfg) {
     UiScopeFocusSnapshot snap = ui_scope_capture_focus(ctx);
     menu_arm_focus_scope(ctx, scope);
 
+    mf->confirm_consumed = false;
     handle_input(ctx);
 
     mf->build_level = 0;
@@ -424,8 +427,11 @@ bool ui_menu_begin_impl(FlLayoutId menu_id, FlMenuConfig cfg) {
 
 static bool leaf_confirmed(FlUiCtx* ctx, MenuRow row) {
     const UiMenuState* m = &ctx->shared->menu;
-    bool can_confirm = row.highlighted && row.level == m->depth - 1 && ctx->frame_counter > m->open_frame;
-    return can_confirm && ui_action_pressed(ctx, FlAction_Confirm);
+    if (ctx->menu_frame.confirm_consumed || ctx->frame_counter <= m->open_frame) {
+        return false;
+    }
+    bool target = row.highlighted && row.level == m->depth - 1;
+    return target && ui_action_pressed(ctx, FlAction_Confirm);
 }
 
 // Apply keyboard activation and the close policy to a leaf row. Returns its signal.

@@ -4,6 +4,7 @@
 #include "external/clay/clay.h"
 #include "input_actions.h"
 #include "menu/ui_menu_core.h"
+#include "ui_hit_test.h"
 #include "ui_private.h"
 
 static bool popup_overflows(float pos, float size, float screen) {
@@ -93,16 +94,16 @@ void ui_popup_begin(FlLayoutId anchor_id, FlPopupConfig config) {
     ctx->rendering_popup = true;
 
     // The first popup saves the focus it displaces.
-    if (ui_focus_scope_arm(ctx, popup_id, false)) {
+    if (ui_focus_scope_arm(ctx, popup_id, false, config.auto_close)) {
         ctx->popup_open_frame = ctx->frame_counter;
         ctx->popup_needs_initial_focus = true;
-        ctx->popup_auto_close = config.auto_close;
     }
 
     popup_mark_emitted(ctx, popup_id, matches_active_scope);
 
     FlLayoutId popup_layout_id = { .name = anchor_id.name, .id = popup_id };
     u32 popup_element_id_value = ui_layout_id_to_clay_id(popup_layout_id);
+    ui_popup_register_panel(ctx, popup_id, popup_element_id_value);
     Clay_ElementId popup_element_id = { .id = popup_element_id_value };
     Clay__OpenElementWithId(popup_element_id);
 
@@ -171,21 +172,84 @@ void ui_popup_close_scope(FlLayoutId anchor_id) {
     }
 }
 
-// Auto-close, called from ui_update_begin after ui_input_update captures mouse state.
+void ui_popup_register_panel(FlUiCtx* ctx, u32 scope_id, u32 element_id) {
+    if (scope_id == 0 || element_id == 0) {
+        return;
+    }
+    for_count(i, ctx->next_popup_panel_count) {
+        const UiPopupPanel* p = &ctx->next_popup_panels[i];
+        if (p->scope_id == scope_id && p->element_id == element_id) {
+            return;
+        }
+    }
+    if (ctx->next_popup_panel_count < UI_POPUP_MAX_PANELS) {
+        ctx->next_popup_panels[ctx->next_popup_panel_count++]
+            = (UiPopupPanel) { .scope_id = scope_id, .element_id = element_id };
+    }
+}
 
-static bool popup_click_inside(const FlUiCtx* ctx) {
+void ui_popup_promote_panels(FlUiCtx* ctx) {
+    u32 active_scope = ctx->popup_focus_scope_id;
+    u32 count = 0;
+    if (active_scope != 0) {
+        for_count(i, ctx->next_popup_panel_count) {
+            if (ctx->next_popup_panels[i].scope_id == active_scope) {
+                ctx->popup_panels[count++] = ctx->next_popup_panels[i];
+            }
+        }
+    }
+    ctx->popup_panel_count = count;
+}
+
+static bool box_contains_point(Clay_BoundingBox b, Vec2 point) {
+    bool in_x = point.x >= b.x && point.x <= b.x + b.width;
+    bool in_y = point.y >= b.y && point.y <= b.y + b.height;
+    return b.width > 0.0f && b.height > 0.0f && in_x && in_y;
+}
+
+static bool point_in_popup_panels(const FlUiCtx* ctx, u32 scope_id, Vec2 point) {
+    for_count(i, ctx->popup_panel_count) {
+        const UiPopupPanel* p = &ctx->popup_panels[i];
+        if (p->scope_id != scope_id) {
+            continue;
+        }
+        Clay_ElementData ed = Clay_GetElementData((Clay_ElementId) { .id = p->element_id });
+        if (ed.found && box_contains_point(ed.boundingBox, point)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool hot_item_in_scope(const FlUiCtx* ctx, u32 scope_id, Vec2 point) {
     if (ctx->hot_id == 0) {
         return false;
     }
     const ItemState* hot_item = hashmap_get(&ctx->shared->item_state, ctx->hot_id);
-    return hot_item != nullptr && hot_item->popup_scope_id == ctx->popup_focus_scope_id;
+    if (hot_item == nullptr || hot_item->popup_scope_id != scope_id) {
+        return false;
+    }
+    return ui_item_hit_contains(hot_item, point);
+}
+
+bool ui_popup_click_inside(const FlUiCtx* ctx, u32 scope_id) {
+    if (scope_id == 0) {
+        return false;
+    }
+    Vec2 mouse = { ctx->input_state.mouse.x, ctx->input_state.mouse.y };
+    if (point_in_popup_panels(ctx, scope_id, mouse)) {
+        return true;
+    }
+    return hot_item_in_scope(ctx, scope_id, mouse);
 }
 
 // Click outside, skipped on the frame the popup opened (the click that opened it shouldn't close it).
 static bool popup_outside_click(const FlUiCtx* ctx) {
-    return ctx->mouse_pressed_this_frame && ctx->frame_counter > ctx->popup_open_frame && !popup_click_inside(ctx);
+    return ctx->mouse_pressed_this_frame && ctx->frame_counter > ctx->popup_open_frame
+           && !ui_popup_click_inside(ctx, ctx->popup_focus_scope_id);
 }
 
+// Auto-close, called from ui_update_begin after ui_input_update captures mouse state.
 void ui_popup_check_auto_close(FlUiCtx* ctx) {
     if (ctx->popup_focus_scope_id == 0 || !ctx->popup_auto_close) {
         return;
@@ -204,15 +268,14 @@ void ui_popup_close_internal(FlUiCtx* ctx) {
     ctx->popup_open_frame = 0;
     ctx->rendering_popup = false;
     ctx->popup_closed_this_frame = true;
-
-    ctx->popup_stack_count = 0;
 }
 
-bool ui_focus_scope_arm(FlUiCtx* ctx, u32 scope_id, bool take_over) {
+bool ui_focus_scope_arm(FlUiCtx* ctx, u32 scope_id, bool take_over, bool auto_close) {
     bool arm = take_over ? ctx->popup_focus_scope_id != scope_id : ctx->popup_focus_scope_id == 0;
     if (arm) {
         ctx->saved_focused_id = ctx->focused_id;
         ctx->popup_focus_scope_id = scope_id;
+        ctx->popup_auto_close = auto_close;
     }
     return arm;
 }
@@ -221,5 +284,9 @@ void ui_focus_scope_release(FlUiCtx* ctx) {
     ctx->focused_id = ctx->saved_focused_id;
     ctx->popup_focus_scope_id = 0;
     ctx->current_popup_scope_id = 0;
+    ctx->popup_auto_close = false;
     ctx->popup_focus_scope_emitted = false;
+    ctx->popup_stack_count = 0;
+    ctx->popup_panel_count = 0;
+    ctx->next_popup_panel_count = 0;
 }

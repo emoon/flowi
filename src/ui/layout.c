@@ -105,12 +105,16 @@ UiScopeFocusSnapshot ui_scope_capture_focus(const FlUiCtx* ctx) {
         .popup_needs_initial_focus = ctx->popup_needs_initial_focus,
         .popup_auto_close = ctx->popup_auto_close,
         .popup_focus_scope_emitted = ctx->popup_focus_scope_emitted,
+        .next_popup_panel_count = ctx->next_popup_panel_count,
     };
 }
 
 void ui_scope_restore_focus(FlUiCtx* ctx, UiScopeFocusSnapshot snap) {
     ctx->current_popup_scope_id = snap.current_popup_scope_id;
     ctx->rendering_popup = snap.rendering_popup;
+    if (snap.next_popup_panel_count < ctx->next_popup_panel_count) {
+        ctx->next_popup_panel_count = snap.next_popup_panel_count;
+    }
 
     bool armed_focus = ctx->popup_focus_scope_id != 0 && ctx->popup_focus_scope_id != snap.popup_focus_scope_id;
     bool armed_modal = ctx->modal_scope_id != 0 && ctx->modal_scope_id != snap.modal_scope_id;
@@ -234,8 +238,11 @@ void fl_layout_end(void) {
     ui_layout_close_untracked();
 }
 
-static void ui_scope_unwind_submenu(FlUiCtx* ctx) {
+static void ui_scope_unwind_submenu(FlUiCtx* ctx, UiScopeFocusSnapshot snap) {
     Clay__CloseElement();
+    if (snap.next_popup_panel_count < ctx->next_popup_panel_count) {
+        ctx->next_popup_panel_count = snap.next_popup_panel_count;
+    }
     if (ctx->menu_frame.build_level > 0) {
         ctx->menu_frame.build_level--;
     }
@@ -256,7 +263,7 @@ static void ui_scope_unwind_overlay(FlUiCtx* ctx, UiScopeEntry entry) {
             ui_scope_restore_focus(ctx, entry.focus);
             break;
         case UiScope_Submenu:
-            ui_scope_unwind_submenu(ctx);
+            ui_scope_unwind_submenu(ctx, entry.focus);
             break;
         case UiScope_Menubar:
             ui_scope_restore_focus(ctx, entry.focus);

@@ -39,6 +39,8 @@
 
 // Max depth of the theme-color override stack (scoped subtree overrides; see FlUiCtx).
 #define UI_THEME_OVERRIDE_MAX 16
+// Max floating panels tracked for a single active popup/menu scope's click-inside hit test.
+#define UI_POPUP_MAX_PANELS 16
 
 // Overlay z bands. Every floating element flowi emits takes its z from here; equal z ties break on emission
 // order (Clay's root sort swaps only on strictly-less, so it is stable). These are internal: no public FL_Z_*
@@ -368,9 +370,10 @@ typedef struct UiMenuState {
 // Per-frame menu emission scratch (per-window): the builder's cursor and the per-level item records it rebuilds each
 // frame between begin/end. Only the open-chain identity (UiMenuState) is shared.
 typedef struct UiMenuFrame {
-    i32 build_level;      // level currently being emitted between begin/end (0 at the root, +1 inside each submenu)
-    bool close_requested; // an activated item asked to close the chain (per-item close policy)
-    i16 z_base;           // root panel z captured at begin; submenu panels stack at z_base + level so each is on top
+    i32 build_level;       // level currently being emitted between begin/end (0 at the root, +1 inside each submenu)
+    bool close_requested;  // an activated item asked to close the chain (per-item close policy)
+    bool confirm_consumed; // Confirm opened a branch this frame, so newly emitted leaves do not activate on it
+    i16 z_base;            // root panel z captured at begin; submenu panels stack at z_base + level so each is on top
     u32 menubar_scope; // scope id of the menu bar currently being built between ui_menubar_begin/end (0 = none); lets
                        // ui_menubar_menu resolve "is my bar the active chain" without re-threading the bar id
     // The menu bar's tops, recorded every frame whether or not the bar owns the chain; copied into levels[0] only
@@ -481,7 +484,13 @@ typedef struct UiScopeFocusSnapshot {
     bool popup_needs_initial_focus;
     bool popup_auto_close;
     bool popup_focus_scope_emitted;
+    u32 next_popup_panel_count;
 } UiScopeFocusSnapshot;
+
+typedef struct UiPopupPanel {
+    u32 scope_id;
+    u32 element_id;
+} UiPopupPanel;
 
 typedef struct UiScopeEntry {
     u32 seq;
@@ -676,6 +685,10 @@ typedef struct FlUiCtx {
     bool popup_focus_scope_emitted; // True if a popup or menu for popup_focus_scope_id was emitted this frame
     bool popup_closed_this_frame;   // True if popup was closed this frame (for dropdown sync)
     u32 popup_closed_scope_id;      // Scope ID of the popup/menu closed this frame (0 if none)
+    UiPopupPanel popup_panels[UI_POPUP_MAX_PANELS];
+    u32 popup_panel_count;
+    UiPopupPanel next_popup_panels[UI_POPUP_MAX_PANELS];
+    u32 next_popup_panel_count;
 
     // True between ui_update_begin and ui_update_end, the window in which render_frame_allocator holds this
     // frame's storage. fl_frame_str asserts on it, so a host that drives the UI layer directly (no fl_app window

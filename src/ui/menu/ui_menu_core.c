@@ -157,13 +157,28 @@ MenuHit menu_find_hot_item(const FlUiCtx* ctx) {
     return (MenuHit) { .level = -1, .index = -1 };
 }
 
-// Whether the widget under the pointer belongs to the menu's popup scope.
-static bool hot_in_scope(FlUiCtx* ctx, u32 scope) {
-    if (ctx->hot_id == 0) {
+static bool hot_item_is_menu_row(const FlUiCtx* ctx, u32 scope_id) {
+    const ItemState* hot = hashmap_get(&ctx->shared->item_state, ctx->hot_id);
+    if (hot == nullptr || hot->popup_scope_id != scope_id) {
         return false;
     }
-    ItemState* hot = hashmap_get(&ctx->shared->item_state, ctx->hot_id);
-    return hot != nullptr && hot->popup_scope_id == scope;
+    return (hot->flags & FlItemFlags_clickable) != 0;
+}
+
+// Sync the level highlight to the currently hovered interactive menu item when hover drives selection.
+void menu_sync_hover_highlight(FlUiCtx* ctx, int first_level) {
+    UiMenuState* m = &ctx->shared->menu;
+    if (!m->hover_drives || ctx->hot_id == 0) {
+        return;
+    }
+    if (!hot_item_is_menu_row(ctx, m->owner_scope_id)) {
+        return;
+    }
+    MenuHit hit = menu_find_hot_item(ctx);
+    if (hit.level >= first_level) {
+        m->levels[hit.level].highlight_index = hit.index;
+        m->levels[hit.level].init_highlight = false;
+    }
 }
 
 // Move the highlight to the next navigable row in `dir`, wrapping at the ends.
@@ -371,8 +386,8 @@ bool menu_dismissed(FlUiCtx* ctx, u32 scope, bool pointer_on_surface) {
     if (ctx->frame_counter <= m->open_frame) {
         return false;
     }
-    bool outside = !hot_in_scope(ctx, scope) && !pointer_on_surface;
-    if (ctx->mouse_pressed_this_frame && outside) {
+    bool click_may_dismiss = ctx->mouse_pressed_this_frame && !pointer_on_surface;
+    if (click_may_dismiss && !ui_popup_click_inside(ctx, scope)) {
         menu_close_internal(ctx);
         return true;
     }
@@ -400,8 +415,7 @@ void menu_arm_chain(FlUiCtx* ctx, u32 scope, int first_level) {
 
 // Take the focus scope for the menu and disable the popup layer's auto-close.
 void menu_arm_focus_scope(FlUiCtx* ctx, u32 scope) {
-    ui_focus_scope_arm(ctx, scope, true);
-    ctx->popup_auto_close = false;
+    ui_focus_scope_arm(ctx, scope, true, false);
     ctx->popup_focus_scope_emitted = true;
 }
 

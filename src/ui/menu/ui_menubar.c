@@ -9,6 +9,7 @@
 #include <core/string.h>
 #include "../ui.h"
 #include "../ui_color_utils.h"
+#include "../ui_hit_test.h"
 #include "../ui_popup.h"
 #include "../ui_private.h"
 #include "../ui_tokens.h"
@@ -42,10 +43,19 @@ static bool hot_is_actionable(BarHot hot) {
     return hot.index >= 0 && hot.navigable;
 }
 
-// The top under the pointer, from the bar's own record.
-static BarHot hot_top(const UiMenuFrame* mf, u32 hot_id) {
-    int i = menu_find_in_level(&mf->bar_tops, hot_id);
-    return (BarHot) { .index = i, .navigable = i >= 0 && mf->bar_tops.item_navigable[i] };
+// The top under the pointer, validated against the current pointer position so a same-frame jump off a top
+// does not count as pressing or resting on that top.
+static BarHot hot_top(const FlUiCtx* ctx, const UiMenuFrame* mf) {
+    int i = menu_find_in_level(&mf->bar_tops, ctx->hot_id);
+    if (i < 0) {
+        return (BarHot) { .index = -1 };
+    }
+    const ItemState* item = hashmap_get(&ctx->shared->item_state, ctx->hot_id);
+    Vec2 mouse = { ctx->input_state.mouse.x, ctx->input_state.mouse.y };
+    if (item == nullptr || !ui_item_hit_contains(item, mouse)) {
+        return (BarHot) { .index = -1 };
+    }
+    return (BarHot) { .index = i, .navigable = mf->bar_tops.item_navigable[i] };
 }
 
 // Open the top at the bar highlight, or collapse the dropdown if it is not a submenu.
@@ -56,10 +66,12 @@ static void reopen_under_highlight(FlUiCtx* ctx) {
     UiMenuLevel* bar = &m->levels[0];
     UiMenuLevelFrame* barf = &mf->levels[0];
     int hi = bar->highlight_index;
-    if (menu_highlight_is_submenu(bar, barf)) {
-        menu_branch_switch(ctx, 0, barf->item_id[hi], true);
-    } else {
+    if (!menu_highlight_is_submenu(bar, barf)) {
         menu_collapse_to(m, 1);
+        return;
+    }
+    if (bar->expanded_child_id != barf->item_id[hi]) {
+        menu_branch_switch(ctx, 0, barf->item_id[hi], true);
     }
 }
 
@@ -146,19 +158,24 @@ static void open_highlighted_top(FlUiCtx* ctx) {
 
     int hi = m->levels[0].highlight_index;
     bool hi_top = menu_highlight_is_submenu(&m->levels[0], &mf->levels[0]);
-    bool opens = ui_action_pressed(ctx, FlAction_Nav_Down) || ui_action_pressed(ctx, FlAction_Confirm);
+    bool confirm = ui_action_pressed(ctx, FlAction_Confirm);
+    bool opens = ui_action_pressed(ctx, FlAction_Nav_Down) || confirm;
     if (!hi_top || !opens) {
         return;
     }
 
     menu_branch_switch(ctx, 0, mf->levels[0].item_id[hi], true);
     m->hover_drives = false;
+    if (confirm) {
+        mf->confirm_consumed = true;
+    }
 }
 
 static void handle_input(FlUiCtx* ctx, BarHot hot) {
     UiMenuState* m = &ctx->shared->menu;
 
     handle_mouse(ctx, hot);
+    menu_sync_hover_highlight(ctx, 1);
 
     if (ui_action_pressed_or_repeated(ctx, FlAction_Nav_Left)) {
         step_top(ctx, -1);
@@ -197,10 +214,11 @@ void ui_menubar_begin_impl(FlLayoutId bar_id, FlMenuBarConfig cfg) {
         mf->levels[0] = mf->bar_tops;
     }
 
-    BarHot hot = hot_top(mf, ctx->hot_id);
+    BarHot hot = hot_top(ctx, mf);
 
     owned = arbitrate_open(ctx, scope, hot, owned);
 
+    mf->confirm_consumed = false;
     if (owned && ctx->frame_counter > m->open_frame) {
         handle_input(ctx, hot);
     }

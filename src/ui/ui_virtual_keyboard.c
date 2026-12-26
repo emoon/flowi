@@ -155,18 +155,12 @@ static void vk_handle_key_press(VirtualKeyboard* self, char key) {
     }
 }
 
-// Check navigation before increment/decrement since they share keys.
-static bool vk_handle_navigation(VirtualKeyboard* self, FlUiCtx* ctx) {
-    bool navigation_happened = false;
-
-    for (size_t i = 0; i < sizeof_array(s_cursor_moves); i++) {
+static void vk_handle_navigation(VirtualKeyboard* self, FlUiCtx* ctx) {
+    for_count(i, sizeof_array(s_cursor_moves)) {
         if (ui_action_pressed(ctx, s_cursor_moves[i].action)) {
             vk_move_cursor(self, s_cursor_moves[i].dx, s_cursor_moves[i].dy);
-            navigation_happened = true;
         }
     }
-
-    return navigation_happened;
 }
 
 static void vk_cycle_page(VirtualKeyboard* self, int32_t step) {
@@ -174,13 +168,13 @@ static void vk_cycle_page(VirtualKeyboard* self, int32_t step) {
     vk_reset_cursor(self);
 }
 
-// Decrement = LB/L1 (previous page), increment = RB/R1 (next page)
+// Nav_Prev = LB/L1 (previous page), Nav_Next = RB/R1 (next page).
 static void vk_handle_page_switch(VirtualKeyboard* self, FlUiCtx* ctx) {
-    if (ui_action_pressed(ctx, FlAction_Decrement)) {
+    if (ui_action_pressed(ctx, FlAction_Nav_Prev)) {
         vk_cycle_page(self, -1);
     }
 
-    if (ui_action_pressed(ctx, FlAction_Increment)) {
+    if (ui_action_pressed(ctx, FlAction_Nav_Next)) {
         vk_cycle_page(self, 1);
     }
 }
@@ -191,7 +185,7 @@ static bool gamepad_space_pressed(const FlUiCtx* ctx) {
 }
 
 static void vk_handle_input(VirtualKeyboard* self, FlUiCtx* ctx) {
-    bool navigation_happened = vk_handle_navigation(self, ctx);
+    vk_handle_navigation(self, ctx);
 
     // Select key with A button (confirm action)
     if (ui_action_pressed(ctx, FlAction_Confirm)) {
@@ -214,11 +208,7 @@ static void vk_handle_input(VirtualKeyboard* self, FlUiCtx* ctx) {
         return;
     }
 
-    // Page switching on the increment/decrement actions (shoulder buttons), skipped when navigation happened so
-    // the arrow keys do not change pages.
-    if (!navigation_happened) {
-        vk_handle_page_switch(self, ctx);
-    }
+    vk_handle_page_switch(self, ctx);
 }
 
 static const char* page_name(VirtualKeyboardPage page) {

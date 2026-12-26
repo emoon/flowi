@@ -520,6 +520,10 @@ static void allocate_focus_order(FlUiCtx* self) {
 void ui_update_begin(FlUiCtx* self) {
     perf_scope_function();
 
+    // Advance before auto-close so the frame immediately following a popup's opening frame sees frame_counter >
+    // popup_open_frame.
+    self->frame_counter++;
+
     // Must precede the auto-close check below.
     self->popup_closed_this_frame = false;
     self->popup_closed_scope_id = 0;
@@ -585,6 +589,7 @@ void ui_update_begin(FlUiCtx* self) {
     // The stack's memory went with the arena rewind above.
     self->popup_stack_count = 0;
     self->popup_focus_scope_emitted = false;
+    self->next_popup_panel_count = 0;
     self->wheel_scope_id = 0;
     self->scroll_area_stack_depth = 0;
     self->scroll_area_overflow = 0;
@@ -596,8 +601,6 @@ void ui_update_begin(FlUiCtx* self) {
     // Scoped theme overrides are frame-local; a caller that forgets to pop must not leak the override into the
     // next frame. Reset to the base theme at the top of every frame.
     self->theme_override_depth = 0;
-
-    self->frame_counter++;
 
     allocate_focus_order(self);
 }
@@ -836,7 +839,7 @@ static u32 modal_arm_scope(FlLayoutId scope_id) {
     // Marks the modal active, which also prevents popup cleanup in ui_update_end.
     g_ui_ctx->modal_scope_id = id;
 
-    if (ui_focus_scope_arm(g_ui_ctx, id, false)) {
+    if (ui_focus_scope_arm(g_ui_ctx, id, false, false)) {
         g_ui_ctx->popup_needs_initial_focus = true;
     }
     return id;
@@ -1175,6 +1178,8 @@ void ui_update_end(FlUiCtx* self, float dt) {
             ui_popup_close_internal(self);
         }
     }
+
+    ui_popup_promote_panels(self);
 
     update_virtual_keyboard(self);
 

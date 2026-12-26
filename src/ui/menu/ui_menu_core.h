@@ -20,6 +20,7 @@ FlVec2 menu_track_pointer_move(FlUiCtx* ctx, UiMenuState* m);
 void menu_collapse_to(UiMenuState* m, int new_depth);
 void menu_branch_switch(FlUiCtx* ctx, int level, u32 child_id, bool child_is_submenu);
 MenuHit menu_find_hot_item(const FlUiCtx* ctx);
+void menu_sync_hover_highlight(FlUiCtx* ctx, int first_level);
 void menu_move_highlight(UiMenuLevel* lvl, const UiMenuLevelFrame* lf, int dir);
 void menu_record_label(UiMenuLevelFrame* lf, int index, FlString label);
 bool menu_typeahead(FlUiCtx* ctx, int level);

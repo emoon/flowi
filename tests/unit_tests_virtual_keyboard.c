@@ -421,3 +421,88 @@ UTEST(virtual_keyboard, utf8_max_length_and_backspace_operate_on_codepoints) {
 
     fl_arena_destroy(arena);
 }
+
+static void vk_pad_frame(FlUiCtx* ctx, FlTextInputState* state) {
+    ui_input_update(ctx, 1.0f / 60.0f);
+    ui_update_begin(ctx);
+    ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }, .direction = LayoutDirection_TopToBottom) {
+        ui_button(FL_S("vk_sibling_btn"));
+        ui_text_input(FL_S("vk_pad_input"), state, (FlTextInputConfig) { 0 });
+    }
+    ui_update_end(ctx, 1.0f / 60.0f);
+}
+
+static void vk_tap_gamepad_button(FlUiCtx* ctx, FlTextInputState* state, FlGamepadButton btn) {
+    ctx->input_state.gamepads[0].buttons[btn] = true;
+    ctx->input_state.gamepads[0].buttons_pressed[btn] = true;
+    vk_pad_frame(ctx, state);
+    ctx->input_state.gamepads[0].buttons[btn] = false;
+    ctx->input_state.gamepads[0].buttons_released[btn] = true;
+    vk_pad_frame(ctx, state);
+}
+
+// LB/RB (Nav_Prev/Nav_Next) switch virtual keyboard pages without moving background focus away from the target
+// text input, and Tab navigation resumes once the virtual keyboard closes.
+UTEST(virtual_keyboard, shoulder_buttons_switch_pages_without_moving_background_focus) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+
+    ctx->layout_width = 1920.0f;
+    ctx->layout_height = 1080.0f;
+    ui_set_scale(1.0f, 1.0f);
+    ctx->physical_keyboard_available = false;
+    ctx->active_virtual_keyboard = nullptr;
+    ctx->vk_target_text_input = nullptr;
+    ctx->input_state.gamepads[0].connected = true;
+
+    FlTextInputState state = { 0 };
+    const u32 input_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("vk_pad_input"), .id = 0 });
+    const u32 sibling_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("vk_sibling_btn"), .id = 0 });
+
+    ctx->focused_id = input_id;
+    for_count(i, 8) {
+        if (ctx->active_virtual_keyboard != nullptr) {
+            break;
+        }
+        vk_pad_frame(ctx, &state);
+    }
+    ASSERT_TRUE_MSG(ctx->active_virtual_keyboard != nullptr, "focusing input spawns virtual keyboard");
+    ASSERT_TRUE_CHECKS(
+        TRUE_CHECK(ctx->active_virtual_keyboard->current_page == VK_PAGE_LOWERCASE, "VK starts on lowercase page"),
+        TRUE_CHECK(ctx->focused_id == input_id, "input holds focus"), );
+
+    // RB advances page LOWERCASE -> UPPERCASE -> NUMBERS without moving background focus.
+    vk_tap_gamepad_button(ctx, &state, FlGamepadButton_Right_Bumper);
+    ASSERT_TRUE_MSG(ctx->active_virtual_keyboard != nullptr, "VK stays active after first RB");
+    const VirtualKeyboardPage after_rb1 = ctx->active_virtual_keyboard->current_page;
+    const u32 focus_after_rb1 = ctx->focused_id;
+    vk_tap_gamepad_button(ctx, &state, FlGamepadButton_Right_Bumper);
+    ASSERT_TRUE_MSG(ctx->active_virtual_keyboard != nullptr, "VK stays active after second RB");
+    const VirtualKeyboardPage after_rb2 = ctx->active_virtual_keyboard->current_page;
+    const u32 focus_after_rb2 = ctx->focused_id;
+    ASSERT_TRUE_CHECKS(TRUE_CHECK(after_rb1 == VK_PAGE_UPPERCASE, "RB switches LOWERCASE -> UPPERCASE"),
+                       TRUE_CHECK(focus_after_rb1 == input_id, "RB does not move background focus"),
+                       TRUE_CHECK(after_rb2 == VK_PAGE_NUMBERS, "second RB switches UPPERCASE -> NUMBERS"),
+                       TRUE_CHECK(focus_after_rb2 == input_id, "second RB keeps focus on target input"), );
+
+    // LB reverses NUMBERS -> UPPERCASE -> LOWERCASE -> SYMBOLS (wraps) while keeping focus on target input.
+    vk_tap_gamepad_button(ctx, &state, FlGamepadButton_Left_Bumper);
+    ASSERT_TRUE_MSG(ctx->active_virtual_keyboard != nullptr, "VK stays active after first LB");
+    const VirtualKeyboardPage after_lb1 = ctx->active_virtual_keyboard->current_page;
+    vk_tap_gamepad_button(ctx, &state, FlGamepadButton_Left_Bumper);
+    vk_tap_gamepad_button(ctx, &state, FlGamepadButton_Left_Bumper);
+    ASSERT_TRUE_MSG(ctx->active_virtual_keyboard != nullptr, "VK stays active after LB wrap");
+    const VirtualKeyboardPage after_lb_wrap = ctx->active_virtual_keyboard->current_page;
+    ASSERT_TRUE_CHECKS(TRUE_CHECK(after_lb1 == VK_PAGE_UPPERCASE, "LB switches NUMBERS -> UPPERCASE"),
+                       TRUE_CHECK(after_lb_wrap == VK_PAGE_SYMBOLS, "LB wraps LOWERCASE -> SYMBOLS"),
+                       TRUE_CHECK(ctx->focused_id == input_id, "LB keeps focus on target input"), );
+
+    // Once the VK is detached, RB resumes moving focus to the sibling widget.
+    ui_virtual_keyboard_detach_target(ctx, &state);
+    vk_tap_gamepad_button(ctx, &state, FlGamepadButton_Right_Bumper);
+    ASSERT_EQ_MSG((unsigned)ctx->focused_id, (unsigned)sibling_id,
+                  "RB moves focus to sibling once virtual keyboard closes");
+
+    ctx->input_state.gamepads[0].connected = false;
+    ctx->physical_keyboard_available = true;
+}

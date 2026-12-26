@@ -1,6 +1,7 @@
 // UI menu bar tests
 
 #include "menu/common.h"
+#include "widgets/common.h"
 #include <math.h>
 
 // The menu bar reuses the menu core's builder, highlight and open path, and has its own open trigger: a click
@@ -425,6 +426,159 @@ UTEST(ui_menu, type_ahead_menubar) {
     mb_typeahead_reset(&st);
     mb_type_char(app, &st, FL_S("e"));
     ASSERT_EQ_MSG((int)m->levels[0].highlight_index, 1, "bar-strip type 'e': View -> Edit top (wrapped)");
+
+    fl_app_destroy(app);
+}
+
+typedef struct SingleTopBarState {
+    FlUiCtx* ctx;
+    bool new_clicked;
+    bool open_clicked;
+} SingleTopBarState;
+
+static void single_top_bar_frame(void* user_data) {
+    SingleTopBarState* st = (SingleTopBarState*)user_data;
+    st->ctx = g_ui_ctx;
+
+    ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }, .direction = LayoutDirection_TopToBottom) {
+        ui_menubar(k_menubar_id) {
+            ui_menubar_menu(FL_S("File")) {
+                if (ui_menu_item(FL_S("New")).clicked) {
+                    st->new_clicked = true;
+                }
+                if (ui_menu_item(FL_S("Open")).clicked) {
+                    st->open_clicked = true;
+                }
+            }
+            ui_menubar_menu(FL_S("Disabled"), .disabled = true) {
+                ui_menu_item(FL_S("Ghost"));
+            }
+        }
+        ui_button(FL_S("menubar_host_btn"));
+    }
+}
+
+static void stb_click(FlApp* app, SingleTopBarState* st, i32 x, i32 y) {
+    fl_app_inject_mouse_move(app, x, y);
+    fl_app_tick(app, st, single_top_bar_frame);
+    fl_app_tick(app, st, single_top_bar_frame);
+    fl_app_inject_mouse_button(app, FlMouseButton_Left, true);
+    fl_app_tick(app, st, single_top_bar_frame);
+    fl_app_inject_mouse_button(app, FlMouseButton_Left, false);
+    fl_app_tick(app, st, single_top_bar_frame);
+}
+
+// With a single enabled menubar top and prior host focus, hovering the second leaf and pressing Right + Enter in the
+// same frame preserves the open branch and activates only the second leaf (never resetting to or activating row 0).
+UTEST(ui_menu, menubar_single_enabled_top_right_enter_preserves_open_branch) {
+    ASSERT_TRUE_MSG(render_fixture_get() != nullptr, "render fixture creation failed");
+
+    FlAppSettings settings = { .window_title = FL_S("bar_single_top"), .width = 800, .height = 600, .headless = true };
+    FlApp* app = fl_app_create(&settings);
+    ASSERT_TRUE_MSG(app != nullptr, "fl_app_create(headless) failed");
+
+    SingleTopBarState st = { 0 };
+    fl_app_tick(app, &st, single_top_bar_frame);
+    ASSERT_TRUE_MSG(st.ctx != nullptr, "frame did not run / no UI context");
+
+    const u32 host_btn_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("menubar_host_btn"), .id = 0 });
+    fl_app_inject_key(app, FlKey_Tab, true);
+    fl_app_tick(app, &st, single_top_bar_frame);
+    fl_app_inject_key(app, FlKey_Tab, false);
+    fl_app_tick(app, &st, single_top_bar_frame);
+    ASSERT_EQ_MSG((unsigned)st.ctx->focused_id, (unsigned)host_btn_id, "host button holds focus before opening bar");
+
+    i32 fx = 0, fy = 0;
+    ASSERT_TRUE_MSG(menu_row_center(st.ctx, MENU_ROW(FL_S("File"), 0, 0), &fx, &fy), "File top laid out");
+    stb_click(app, &st, fx, fy);
+    ASSERT_TRUE_MSG(ui_menubar_is_open_impl(k_menubar_id), "clicking File opened its dropdown");
+
+    // Hover the second leaf (Open, level 1 index 1), then press Right + Enter in the same frame.
+    i32 ox = 0, oy = 0;
+    ASSERT_TRUE_MSG(menu_row_center(st.ctx, MENU_ROW(FL_S("Open"), 1, 1), &ox, &oy), "Open leaf laid out");
+    fl_app_inject_mouse_move(app, ox, oy);
+    fl_app_tick(app, &st, single_top_bar_frame);
+    fl_app_tick(app, &st, single_top_bar_frame);
+    fl_app_inject_key(app, FlKey_Right, true);
+    fl_app_inject_key(app, FlKey_Enter, true);
+    fl_app_tick(app, &st, single_top_bar_frame);
+    fl_app_inject_key(app, FlKey_Right, false);
+    fl_app_inject_key(app, FlKey_Enter, false);
+    fl_app_tick(app, &st, single_top_bar_frame);
+
+    ASSERT_TRUE_CHECKS(TRUE_CHECK(st.open_clicked, "Right + Enter activates hovered second leaf (Open)"),
+                       TRUE_CHECK(!st.new_clicked, "wrapping onto the already-open top must not activate first leaf"),
+                       TRUE_CHECK(!ui_menubar_is_open_impl(k_menubar_id), "activating Open closes the menubar"),
+                       TRUE_CHECK(st.ctx->focused_id == host_btn_id, "closing menubar restores prior host focus"));
+
+    fl_app_destroy(app);
+}
+
+// Clicking non-interactive padding inside a menubar dropdown panel keeps the bar open; clicking outside closes it.
+UTEST(ui_menu, menubar_dropdown_padding_click_keeps_open) {
+    ASSERT_TRUE_MSG(render_fixture_get() != nullptr, "render fixture creation failed");
+
+    FlAppSettings settings = { .window_title = FL_S("bar_pad"), .width = 800, .height = 600, .headless = true };
+    FlApp* app = fl_app_create(&settings);
+    ASSERT_TRUE_MSG(app != nullptr, "fl_app_create(headless) failed");
+
+    MenuBarState st = { 0 };
+    fl_app_tick(app, &st, menubar_frame);
+    ASSERT_TRUE_MSG(st.ctx != nullptr, "frame did not run / no UI context");
+
+    i32 fx = 0, fy = 0;
+    ASSERT_TRUE_MSG(menu_row_center(st.ctx, MENU_ROW(FL_S("File"), 0, 0), &fx, &fy), "File top laid out");
+    mb_click(app, &st, fx, fy);
+    ASSERT_TRUE_MSG(ui_menubar_is_open_impl(k_menubar_id), "File dropdown opened");
+
+    const u32 bar_scope = ui_layout_id_to_clay_id(k_menubar_id);
+    const u32 panel_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("File"), .id = bar_scope });
+    const Clay_ElementData panel = Clay_GetElementData((Clay_ElementId) { .id = panel_id });
+    ASSERT_TRUE_MSG(panel.found && panel.boundingBox.width > 0.0f, "menubar dropdown panel laid out");
+
+    mb_click(app, &st, (i32)(panel.boundingBox.x + 1.0f), (i32)(panel.boundingBox.y + 1.0f));
+    ASSERT_TRUE_MSG(ui_menubar_is_open_impl(k_menubar_id), "clicking menubar dropdown padding keeps it open");
+
+    mb_click(app, &st, 700, 500);
+    ASSERT_FALSE_MSG(ui_menubar_is_open_impl(k_menubar_id), "clicking outside menubar dropdown closes it");
+
+    fl_app_destroy(app);
+}
+
+// Moving from a sibling menubar top to outside the menu and pressing in the same tick closes the menubar instead of
+// switching to the stale hovered sibling top.
+UTEST(ui_menu, menubar_jump_off_sibling_top_and_press_outside_closes) {
+    ASSERT_TRUE_MSG(render_fixture_get() != nullptr, "render fixture creation failed");
+
+    FlAppSettings settings = { .window_title = FL_S("bar_jump"), .width = 800, .height = 600, .headless = true };
+    FlApp* app = fl_app_create(&settings);
+    ASSERT_TRUE_MSG(app != nullptr, "fl_app_create(headless) failed");
+
+    MenuBarState st = { 0 };
+    fl_app_tick(app, &st, menubar_frame);
+    ASSERT_TRUE_MSG(st.ctx != nullptr, "frame did not run / no UI context");
+
+    i32 fx = 0, fy = 0, ex = 0, ey = 0;
+    ASSERT_TRUE_MSG(menu_row_center(st.ctx, MENU_ROW(FL_S("File"), 0, 0), &fx, &fy), "File top laid out");
+    ASSERT_TRUE_MSG(menu_row_center(st.ctx, MENU_ROW(FL_S("Edit"), 0, 1), &ex, &ey), "Edit top laid out");
+
+    // Open File, hover Edit (so hot_id == Edit), then step Left back to File via keyboard while pointer rests on Edit.
+    mb_click(app, &st, fx, fy);
+    mb_hover(app, &st, ex, ey);
+    mb_key_tap(app, &st, FlKey_Left);
+    const u32 file_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("File"), .id = 0 });
+    const u32 edit_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("Edit"), .id = 1 });
+    ASSERT_TRUE_CHECKS(TRUE_CHECK(st.ctx->shared->menu.levels[0].expanded_child_id == file_id, "File is open"),
+                       TRUE_CHECK(st.ctx->hot_id == edit_id, "stale hot_id sits on sibling Edit top"));
+
+    // Jump outside and press in the same tick: must close instead of switching to Edit.
+    fl_app_inject_mouse_move(app, 700, 500);
+    fl_app_inject_mouse_button(app, FlMouseButton_Left, true);
+    fl_app_tick(app, &st, menubar_frame);
+    fl_app_inject_mouse_button(app, FlMouseButton_Left, false);
+    fl_app_tick(app, &st, menubar_frame);
+    ASSERT_FALSE_MSG(ui_menubar_is_open_impl(k_menubar_id),
+                     "same-frame jump off sibling top and press outside closes the menubar");
 
     fl_app_destroy(app);
 }

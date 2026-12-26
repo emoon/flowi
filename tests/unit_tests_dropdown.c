@@ -1235,3 +1235,181 @@ UTEST(dropdown, mixed_zero_and_indexed_dropdowns_isolate_scroll) {
 
     fl_app_destroy(app);
 }
+
+typedef struct AutoClosePopupState {
+    FlUiCtx* ctx;
+    bool open;
+    bool unwind_menu_takeover;
+} AutoClosePopupState;
+
+static const FlLayoutId k_autoclose_popup_id
+    = { .name = { .data = "ac_rect_pop", .length = 11, .is_static = 1 }, .id = 0 };
+static const FlLayoutId k_unwind_takeover_menu_id
+    = { .name = { .data = "ac_unwind_menu", .length = 14, .is_static = 1 }, .id = 0 };
+
+static void autoclose_popup_frame(void* user_data) {
+    AutoClosePopupState* st = (AutoClosePopupState*)user_data;
+    st->ctx = g_ui_ctx;
+
+    ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {
+        if (st->open && ui_popup_was_closed()) {
+            st->open = false;
+        }
+        if (st->open) {
+            ui_popup(k_autoclose_popup_id, .anchor = FlPopupAnchor_Point, .point = { 60.0f, 60.0f }, .auto_close = true,
+                     .capture_input = true) {
+                ui_layout_area(.sizing = { sizing_fixed(200.0f), sizing_fit() },
+                               .direction = LayoutDirection_TopToBottom, .padding = padding_all(20), .child_gap = 10) {
+                    ui_text(FL_S("Static info"));
+                    ui_button(FL_S("AcPopBtn"));
+                }
+            }
+        }
+        if (st->unwind_menu_takeover) {
+            st->unwind_menu_takeover = false;
+            FlLayoutCheckpoint cp = fl_layout_checkpoint();
+            ui_menu_open_impl(k_unwind_takeover_menu_id, (FlVec2) { 260.0f, 260.0f });
+            if (ui_menu_begin_impl(k_unwind_takeover_menu_id, (FlMenuConfig) { 0 })) {
+                ui_menu_item(FL_S("UnwoundItem"));
+                fl_layout_unwind_to(cp);
+            }
+            st->ctx->shared->menu.active = false;
+            st->ctx->shared->menu.depth = 0;
+        }
+    }
+}
+
+static void dd_press_at(FlApp* app, void* st, void (*frame)(void*), i32 x, i32 y) {
+    fl_app_inject_mouse_move(app, x, y);
+    fl_app_inject_mouse_button(app, FlMouseButton_Left, true);
+    fl_app_tick(app, st, frame);
+    fl_app_inject_mouse_button(app, FlMouseButton_Left, false);
+    fl_app_tick(app, st, frame);
+}
+
+static void ac_click_at(FlApp* app, AutoClosePopupState* st, i32 x, i32 y) {
+    fl_app_inject_mouse_move(app, x, y);
+    fl_app_tick(app, st, autoclose_popup_frame);
+    fl_app_tick(app, st, autoclose_popup_frame);
+    dd_press_at(app, st, autoclose_popup_frame, x, y);
+}
+
+// Clicking non-interactive text or padding inside an auto_close popup keeps it open; clicking outside closes it
+// (including a same-frame jump from an interactive child to outside).
+UTEST(dropdown, auto_close_popup_keeps_open_on_padding_and_static_content) {
+    ASSERT_TRUE_MSG(render_fixture_get() != nullptr, "render fixture creation failed");
+    FlAppSettings settings = { .window_title = FL_S("ac_popup"), .width = 400, .height = 400, .headless = true };
+    FlApp* app = fl_app_create(&settings);
+    ASSERT_TRUE_MSG(app != nullptr, "fl_app_create(headless) failed");
+
+    AutoClosePopupState st = { .open = true };
+    for_count(i, 3) {
+        fl_app_tick(app, &st, autoclose_popup_frame);
+    }
+    const u32 scope = ui_layout_id_to_clay_id(k_autoclose_popup_id);
+    const u32 panel_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = k_autoclose_popup_id.name, .id = scope });
+    const Clay_ElementData panel = Clay_GetElementData((Clay_ElementId) { .id = panel_id });
+    ASSERT_TRUE_CHECKS(TRUE_CHECK(st.open && st.ctx->popup_focus_scope_id == scope, "auto_close popup is open"),
+                       TRUE_CHECK(panel.found && panel.boundingBox.width > 0.0f, "popup panel rect was laid out"));
+
+    // Click inside the 20px top-left padding (non-interactive) and over the static text label.
+    ac_click_at(app, &st, (i32)(panel.boundingBox.x + 5.0f), (i32)(panel.boundingBox.y + 5.0f));
+    const bool open_after_pad = st.open && st.ctx->popup_focus_scope_id == scope;
+    ac_click_at(app, &st, (i32)(panel.boundingBox.x + 28.0f), (i32)(panel.boundingBox.y + 24.0f));
+    ASSERT_TRUE_CHECKS(TRUE_CHECK(open_after_pad, "clicking popup padding keeps popup open"),
+                       TRUE_CHECK(st.open && st.ctx->popup_focus_scope_id == scope,
+                                  "clicking non-interactive text inside popup keeps popup open"));
+
+    // Hover the interactive button, then jump outside and press in the same frame: popup closes despite stale hot_id.
+    const u32 btn_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("AcPopBtn"), .id = 0 });
+    ItemState* btn = hashmap_get(&st.ctx->shared->item_state, btn_id);
+    ASSERT_TRUE_MSG(btn != nullptr && btn->state.size.x > 0.0f, "popup button laid out");
+    fl_app_inject_mouse_move(app, (i32)(btn->state.pos.x + btn->state.size.x * 0.5f),
+                             (i32)(btn->state.pos.y + btn->state.size.y * 0.5f));
+    fl_app_tick(app, &st, autoclose_popup_frame);
+    fl_app_tick(app, &st, autoclose_popup_frame);
+    dd_press_at(app, &st, autoclose_popup_frame, 5, 5);
+    ASSERT_TRUE_CHECKS(TRUE_CHECK(!st.open, "same-frame jump+click outside closes auto_close popup"),
+                       TRUE_CHECK(st.ctx->popup_focus_scope_id == 0u, "popup focus scope released on outside click"));
+
+    fl_app_destroy(app);
+}
+
+// Using an auto_close dropdown and then opening a custom fl_modal_begin scope must not leak popup_auto_close = true
+// into the modal; outside clicks and ESC leave the custom modal's focus scope intact.
+UTEST(dropdown, custom_modal_after_dropdown_does_not_inherit_auto_close) {
+    ASSERT_TRUE_MSG(render_fixture_get() != nullptr, "render fixture creation failed");
+    FlAppSettings settings = { .window_title = FL_S("dd_modal_leak"), .width = 400, .height = 400, .headless = true };
+    FlApp* app = fl_app_create(&settings);
+    ASSERT_TRUE_MSG(app != nullptr, "fl_app_create(headless) failed");
+
+    FlString opts[2] = { FL_S("Alpha"), FL_S("Beta") };
+    DropdownModalHandoffState st = { .dropdown_open = true, .options = opts, .option_count = 2 };
+    for_count(i, 3) {
+        fl_app_tick(app, &st, dropdown_modal_handoff_frame);
+    }
+    ASSERT_TRUE_MSG(st.dropdown_open && st.ctx->popup_auto_close, "open dropdown sets popup_auto_close");
+
+    // Dismiss dropdown with an outside click; popup_auto_close resets on release.
+    dd_press_at(app, &st, dropdown_modal_handoff_frame, 380, 380);
+    ASSERT_TRUE_CHECKS(TRUE_CHECK(!st.dropdown_open, "outside click closed dropdown"),
+                       TRUE_CHECK(!st.ctx->popup_auto_close, "closing dropdown resets popup_auto_close"));
+
+    // Open a custom modal and verify popup_auto_close stays false across outside click and ESC.
+    const u32 modal_scope = ui_layout_id_to_clay_id(k_foreign_modal_scope);
+    st.modal_open = true;
+    for_count(i, 3) {
+        fl_app_tick(app, &st, dropdown_modal_handoff_frame);
+    }
+    ASSERT_TRUE_CHECKS(TRUE_CHECK(st.ctx->popup_focus_scope_id == modal_scope, "custom modal armed its focus scope"),
+                       TRUE_CHECK(!st.ctx->popup_auto_close, "custom modal must not inherit popup_auto_close"));
+
+    dd_press_at(app, &st, dropdown_modal_handoff_frame, 380, 380);
+    const u32 scope_after_click = st.ctx->popup_focus_scope_id;
+    fl_app_inject_key(app, FlKey_Escape, true);
+    fl_app_tick(app, &st, dropdown_modal_handoff_frame);
+    fl_app_inject_key(app, FlKey_Escape, false);
+    fl_app_tick(app, &st, dropdown_modal_handoff_frame);
+    ASSERT_TRUE_CHECKS(
+        TRUE_CHECK(scope_after_click == modal_scope, "outside click must not auto-close custom modal"),
+        TRUE_CHECK(st.ctx->popup_focus_scope_id == modal_scope, "ESC must not auto-close custom modal scope"));
+
+    fl_modal_close();
+    fl_app_destroy(app);
+}
+
+// An outside press on the very first frame after an auto_close popup opens dismisses it immediately, and an unwound
+// menu scope takeover later in a frame preserves the popup's pending panel rects for next-frame padding clicks.
+UTEST(dropdown, auto_close_immediate_next_frame_and_unwound_takeover) {
+    ASSERT_TRUE_MSG(render_fixture_get() != nullptr, "render fixture creation failed");
+    FlAppSettings settings = { .window_title = FL_S("ac_edge"), .width = 400, .height = 400, .headless = true };
+    FlApp* app = fl_app_create(&settings);
+    ASSERT_TRUE_MSG(app != nullptr, "fl_app_create(headless) failed");
+
+    // 1. Single opening tick followed immediately by an outside press on the very next tick.
+    AutoClosePopupState st = { .open = true };
+    fl_app_tick(app, &st, autoclose_popup_frame);
+    const u32 scope = ui_layout_id_to_clay_id(k_autoclose_popup_id);
+    ASSERT_TRUE_MSG(st.open && st.ctx->popup_focus_scope_id == scope, "popup opened on tick 1");
+
+    dd_press_at(app, &st, autoclose_popup_frame, 5, 5);
+    ASSERT_TRUE_CHECKS(TRUE_CHECK(!st.open, "outside press on the frame right after opening closes auto_close popup"),
+                       TRUE_CHECK(st.ctx->popup_focus_scope_id == 0u, "popup focus scope released immediately"));
+
+    // 2. Reopen, emit popup + temporary menu takeover that unwinds to checkpoint, then click popup padding next tick.
+    st.open = true;
+    fl_app_tick(app, &st, autoclose_popup_frame);
+    st.unwind_menu_takeover = true;
+    fl_app_tick(app, &st, autoclose_popup_frame);
+    const u32 panel_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = k_autoclose_popup_id.name, .id = scope });
+    const Clay_ElementData panel = Clay_GetElementData((Clay_ElementId) { .id = panel_id });
+    ASSERT_TRUE_CHECKS(TRUE_CHECK(st.open && st.ctx->popup_focus_scope_id == scope,
+                                  "unwound menu takeover restores outer popup focus scope"),
+                       TRUE_CHECK(panel.found && panel.boundingBox.width > 0.0f, "outer popup panel laid out"));
+
+    dd_press_at(app, &st, autoclose_popup_frame, (i32)(panel.boundingBox.x + 5.0f), (i32)(panel.boundingBox.y + 5.0f));
+    ASSERT_TRUE_MSG(st.open && st.ctx->popup_focus_scope_id == scope,
+                    "clicking popup padding after an unwound menu takeover keeps the popup open");
+
+    fl_app_destroy(app);
+}

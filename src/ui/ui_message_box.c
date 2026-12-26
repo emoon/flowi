@@ -126,9 +126,6 @@ FlDialogResult ui_message_box_impl(FlString title, FlString message, bool* open,
     // Input to widgets outside the dialog is blocked from here on.
     fl_modal_begin_frame(UI_MESSAGE_BOX_SCOPE_ID);
 
-    // The dialog owns its own dismissal (ESC / buttons); disable popup auto-close for this scope.
-    ctx->popup_auto_close = false;
-
     const bool opening_frame = message_box_claim_opening_frame(ctx);
     const MessageBoxSignals signals = message_box_backdrop(title, message, &cfg, theme);
 

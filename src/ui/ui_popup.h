@@ -25,10 +25,20 @@ void ui_popup_check_auto_close(FlUiCtx* ctx);
 // Close the active popup (restores focus, clears scope)
 void ui_popup_close_internal(FlUiCtx* ctx);
 
-// Claim the popup focus scope for scope_id, saving the focus it displaces. Without take_over the scope is claimed
-// only when none is armed; with take_over it replaces any other armed scope. Returns true when the focus was saved
-// (the scope was newly claimed).
-bool ui_focus_scope_arm(FlUiCtx* ctx, u32 scope_id, bool take_over);
+// Register a floating panel's Clay element id for `scope_id`'s next-frame click-inside hit test.
+void ui_popup_register_panel(FlUiCtx* ctx, u32 scope_id, u32 element_id);
+
+// Promote this frame's registered popup panels for the active focus scope so next frame's click checks test them.
+void ui_popup_promote_panels(FlUiCtx* ctx);
+
+// True when the current pointer position lies inside `scope_id` (either over one of its previous-frame panels or over
+// an interactive item belonging to `scope_id`).
+bool ui_popup_click_inside(const FlUiCtx* ctx, u32 scope_id);
+
+// Claim the popup focus scope for scope_id, saving the focus it displaces and recording its auto-close policy.
+// Without take_over the scope is claimed only when none is armed; with take_over it replaces any other armed scope.
+// Returns true when the focus was saved (the scope was newly claimed).
+bool ui_focus_scope_arm(FlUiCtx* ctx, u32 scope_id, bool take_over, bool auto_close);
 
 // Hand focus back to the saved widget and drop the armed scope and the current popup scope. Callers add their own
 // resets (saved_focused_id, popup_open_frame, ...).

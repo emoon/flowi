@@ -322,18 +322,23 @@ static bool nav_frame_has_direction(const FlNavFrame* nav) {
     return nav->nav_up || nav->nav_down || nav->nav_left || nav->nav_right;
 }
 
-void ui_navigation_update(FlUiCtx* self) {
+static void ui_navigate_inputs(FlUiCtx* self) {
     if (self->nav_next_pressed || self->nav_prev_pressed) {
         ui_navigate_tab_pressed(self);
     }
 
-    // Spatial navigation (arrow keys / D-pad), skipped while a virtual keyboard owns all navigation input.
-    bool virtual_keyboard_active = (self->active_virtual_keyboard != nullptr);
-    if (!virtual_keyboard_active && nav_frame_has_direction(&self->nav_frame)) {
+    if (nav_frame_has_direction(&self->nav_frame)) {
         ItemState* focused_item = hashmap_get(&self->shared->item_state, self->focused_id);
         if (focused_item != nullptr) {
             ui_navigate_spatial(self, focused_item, nav_frame_direction(&self->nav_frame));
         }
+    }
+}
+
+void ui_navigation_update(FlUiCtx* self) {
+    // Tab order and spatial navigation are skipped while a virtual keyboard owns navigation input.
+    if (self->active_virtual_keyboard == nullptr) {
+        ui_navigate_inputs(self);
     }
 
     ui_restore_focus_if_needed(self);
