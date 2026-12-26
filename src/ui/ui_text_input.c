@@ -20,18 +20,6 @@
 #include "ui_widget_internal.h"
 #include <math.h>
 
-// Everything this file measures or positions ends up in screen coordinates, reached by two different
-// multipliers: type (glyph sizes, text widths) carries text_scale, chrome (padding, heights, hairlines)
-// carries ui_scale. The two are independent and are applied separately, never folded into one factor.
-// ui_text_edit_measure covers the type half; this is the chrome half, applied to the authored lengths below.
-static inline float ui_scale_of(const FlUiCtx* ctx) {
-    return ctx->ui_scale > 0.0f ? ctx->ui_scale : 1.0f;
-}
-
-static inline float ui_scale_x_of(const FlUiCtx* ctx) {
-    return ui_scale_of(ctx) * ctx->pixel_aspect;
-}
-
 // Authored lengths of the field's chrome.
 static const float s_widget_height = (float)FlWidgetHeight_SM;
 static const float s_border_width = (float)FlBorderWidth_Medium;
@@ -179,7 +167,7 @@ static void scroll_to_cursor(const TextField* f, FlString display, float cursor_
 
     // The scroll offset and cursor_x are in screen coordinates, so the authored viewport width and margin are
     // scaled into the same space.
-    const float scale_x = ui_scale_x_of(f->ctx);
+    const float scale_x = ui_scale_x(f->ctx);
     const float visible_px = visible_width * scale_x;
     const float margin_px = 10.0f * scale_x;
     const float cursor_screen_x = cursor_x - state->scroll_offset_x;
@@ -276,15 +264,14 @@ static FieldBox bordered_box(const FlTextInputConfig* cfg) {
 // No chrome: the field takes the size of the box it is in, as measured on the previous frame.
 static FieldBox borderless_box(const FlUiCtx* ctx, u32 clay_id) {
     const FlElementState last = ui_get_element_state_by_id(clay_id);
-    const float scale = ui_scale_of(ctx);
-    const float scale_x = ui_scale_x_of(ctx);
+    const FlVec2 logical = ui_to_logical(ctx, last.size.x, last.size.y);
     return (FieldBox) {
         .outer_width = sizing_grow(),
         .outer_height = sizing_grow(),
         .inner_width = sizing_grow(),
         .inner_height = sizing_grow(),
-        .content_height = last.size.y / scale,
-        .visible_width = last.size.x / scale_x,
+        .content_height = logical.y,
+        .visible_width = logical.x,
         .text_align = LayoutAlignmentY_Center,
     };
 }
@@ -307,8 +294,8 @@ static void render_cursor(const TextField* f, const FieldBox* box, u32 clay_id, 
 
     // Everything below is screen coordinates. The cursor offset and the font metrics are measured at the scaled
     // size; the chrome lengths and the hairline constants are authored lengths and are scaled here.
-    const float scale = ui_scale_of(ctx);
-    const float scale_x = ui_scale_x_of(ctx);
+    const float scale = ui_scale_y(ctx);
+    const float scale_x = ui_scale_x(ctx);
     const float text_height = ui_text_edit_measure(ctx, S("M")).y;
     const float text_top = (box->content_height * scale - text_height) / 2.0f;
     const bool compact = f->cfg->height > 0.0f && isfinite(f->cfg->height);

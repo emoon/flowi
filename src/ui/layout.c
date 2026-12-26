@@ -24,14 +24,6 @@ static void ui_paint_scope_pop(void) {
     painter_scope_pop(g_ui_ctx->painter);
 }
 
-static float ui_ctx_scale_y(void) {
-    return g_ui_ctx->ui_scale;
-}
-
-static float ui_ctx_scale_x(void) {
-    return ui_scale_x(g_ui_ctx);
-}
-
 static void ui_apply_sizing(Clay_Sizing* out, FlLayoutSizing sizing, float scale_x, float scale_y) {
     if (sizing.width.type == FlLayoutSizingType_Percent) {
         out->width.size.percent = sizing.width.size.percent;
@@ -196,8 +188,8 @@ void fl_floating_start(FlLayoutId id) {
 void fl_floating_configure(FlFloatingConfig config) {
     Clay_ElementDeclaration decl = { 0 };
 
-    float scale_x = ui_ctx_scale_x();
-    float scale_y = ui_ctx_scale_y();
+    float scale_x = ui_scale_x(g_ui_ctx);
+    float scale_y = ui_scale_y(g_ui_ctx);
     ui_apply_sizing(&decl.layout.sizing, config.sizing, scale_x, scale_y);
 
     switch (config.attach_to) {
@@ -398,9 +390,10 @@ static void ui_apply_clip(Clay_ClipElementConfig* out, const FlLayoutClip* clip,
 }
 
 void fl_layout_configure(FlLayoutConfig config) {
-    float scale_x = ui_ctx_scale_x();
-    float scale_y = ui_ctx_scale_y();
+    float scale_x = ui_scale_x(g_ui_ctx);
+    float scale_y = ui_scale_y(g_ui_ctx);
     float gap_scale = (config.direction == LayoutDirection_LeftToRight) ? scale_x : scale_y;
+    float radius_scale = scale_x < scale_y ? scale_x : scale_y;
 
     Clay_ElementDeclaration temp = { 0 };
 
@@ -413,10 +406,10 @@ void fl_layout_configure(FlLayoutConfig config) {
 
     temp.layout.childGap = ui_scale_and_snap_u16(config.child_gap, gap_scale);
 
-    temp.cornerRadius.topLeft = config.radius.tl * scale_y;
-    temp.cornerRadius.topRight = config.radius.tr * scale_y;
-    temp.cornerRadius.bottomLeft = config.radius.bl * scale_y;
-    temp.cornerRadius.bottomRight = config.radius.br * scale_y;
+    temp.cornerRadius.topLeft = config.radius.tl * radius_scale;
+    temp.cornerRadius.topRight = config.radius.tr * radius_scale;
+    temp.cornerRadius.bottomLeft = config.radius.bl * radius_scale;
+    temp.cornerRadius.bottomRight = config.radius.br * radius_scale;
 
     temp.layout.childAlignment = *(Clay_ChildAlignment*)&config.child_alignment;
     temp.layout.layoutDirection = (Clay_LayoutDirection)config.direction;

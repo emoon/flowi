@@ -35,9 +35,6 @@ typedef struct FlDockLayout {
     u32 count;
 } FlDockLayout;
 
-// The UI scale (physical px per logical px), never zero.
-f32 dock_ui_scale(void);
-
 // The width band a dock tab lays out in, in reference pixels: the min keeps a blank tab hittable, the max caps
 // a long title, which elides into it. They bound the tabs of a shared header. A lone tab stretches to the bar
 // with no cap. Other ui_tab_strip callers are unbounded.
@@ -71,6 +68,9 @@ u32 dock_layout_node_element_id(FlDockNodeId node);
 // The Clay element id of a leaf's content area: the region under its tab header, which is what a declared
 // panel's body attaches to. The node id covers the whole tile.
 u32 dock_layout_content_element_id(FlDockNodeId node);
+
+// The Clay element id of the i-th visible tab in leaf's header.
+u32 dock_layout_tab_element_id(FlDockNodeId leaf_id, u32 tab_index);
 
 // Walk tree and emit nested Clay containers mirroring its topology: a split becomes a directional container
 // (LeftToRight for an X split, TopToBottom for Y) whose first child takes sizing_percent(ratio), a draggable

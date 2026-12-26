@@ -103,7 +103,7 @@ typedef struct UiTabStrip {
 // bar, whose tabs stay click-only.
 int ui_tab_strip(const UiTabStrip* strip);
 
-FlLayoutId ui_tab_strip_tab_id(const UiTabStrip* strip, int i);
+FlLayoutId ui_tab_strip_tab_id(FlString name, u32 instance_id, int i);
 
 void ui_tab_strip_navigate(const UiTabStrip* strip);
 

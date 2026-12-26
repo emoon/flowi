@@ -374,3 +374,125 @@ UTEST(dock_workspace, release_outside_workspace_rejoins_the_surviving_leaf) {
                     "an aimless drop returns the panel to the leaf it was pulled from");
     DOCK_ASSERT_GESTURE_ENDED(tree);
 }
+
+static void dock_wide_tabs_frame(void* user_data) {
+    FlDockWorkspace* ws = dock_fixture_emit((DockFixture*)user_data,
+                                            dock_split(FlDockAxis_X, 0.7f, dock_leaf(300, 301), dock_leaf(302)));
+    dock_panel(300, FL_S("First Wide Panel Title")) {}
+    dock_panel(301, FL_S("Second Wide Panel Title")) {}
+    dock_panel(302, FL_S("Dragged")) {}
+    dock_workspace_end(ws);
+}
+
+UTEST(dock_workspace, tab_drop_index_matches_measured_wide_tabs) {
+    DOCK_APP(app, "dockwide", 800, 400);
+    DockFixture st = { 0 };
+    DOCK_RUN_FRAMES(app, st, st, dock_wide_tabs_frame, 2);
+    FlDockTree* tree = st.ws->tree;
+    FlDockNodeId target_leaf = tree->root->split.child[0]->id;
+    FlDockNodeId source_leaf = tree->root->split.child[1]->id;
+
+    Clay_ElementData tab0 = dock_element(dock_layout_tab_element_id(target_leaf, 0u));
+    Clay_ElementData tab1 = dock_element(dock_layout_tab_element_id(target_leaf, 1u));
+    ASSERT_TRUE_MSG(tab0.found && tab1.found, "both wide target tabs laid out");
+    ASSERT_TRUE_MSG(tab0.boundingBox.width > DOCK_TAB_MIN_WIDTH * 1.5f, "tab 0 is wider than DOCK_TAB_MIN_WIDTH");
+
+    // Pick a drop X inside the right half of tab 0 (still well past 1 * DOCK_TAB_MIN_WIDTH), which must land
+    // between tab 0 and tab 1 (index 1), not index 2+ from dividing by DOCK_TAB_MIN_WIDTH.
+    f32 drop_x = tab0.boundingBox.x + tab0.boundingBox.width * 0.75f;
+    f32 drop_y = tab0.boundingBox.y + tab0.boundingBox.height * 0.5f;
+
+    ASSERT_TRUE_MSG(dock_press_tab(DOCK_RIG(app, &st, dock_wide_tabs_frame), &st, source_leaf, 0u),
+                    "source tab laid out");
+    dock_move_and_tick(DOCK_RIG(app, &st, dock_wide_tabs_frame), (i32)drop_x, (i32)drop_y, 4);
+    ASSERT_TRUE_MSG(dock_tree_panel_is_floating(tree, 302), "source panel is in flight");
+    dock_release(DOCK_RIG(app, &st, dock_wide_tabs_frame));
+
+    const FlDockNode* leaf = dock_tree_find_leaf_with_panel(tree, 302);
+    ASSERT_TRUE_MSG(leaf != nullptr, "dropped panel docked into target leaf");
+    const DockLeafWant want = { .count = 3, .panels = { 300, 302, 301 } };
+    dock_expect_tab_order(utest_result, leaf, &want);
+    ASSERT_EQ_MSG((int)tree->floating_count, 0, "no panels left floating");
+    dock_expect_universe(utest_result, tree, 3);
+}
+
+UTEST(dock_workspace, drag_overlay_and_threshold_respect_pixel_aspect) {
+    DOCK_APP(app, "dockaspect", 600, 400);
+    DockFixture st = { 0 };
+    DOCK_RUN_FRAMES(app, st, st, dock_tab_header_frame, 1);
+    ui_set_scale_ex(2.0f, 2.0f, 0.5f); // scale_x = 1.0, scale_y = 2.0
+    DOCK_RUN_FRAMES(app, st, st, dock_tab_header_frame, 2);
+    FlDockTree* tree = st.ws->tree;
+
+    DockPoint tab = { 0, 0 };
+    ASSERT_TRUE_MSG(dock_tab_centre(&st, tree->root->id, 1u, &tab), "second dock tab laid out");
+    dock_press_at(DOCK_RIG(app, &st, dock_tab_header_frame), tab.x, tab.y);
+
+    // At scale_x = 1.0, 4 physical px right is 4 logical px (under FL_DOCK_DRAG_THRESHOLD = 5).
+    dock_move_and_tick(DOCK_RIG(app, &st, dock_tab_header_frame), tab.x + 4, tab.y, 2);
+    ASSERT_FALSE_MSG(fl_dock_is_dragging(), "4 logical px horizontal move stays under dock threshold");
+
+    // 7 physical px right is 7 logical px (past FL_DOCK_DRAG_THRESHOLD = 5, even though ui_scale = 2.0).
+    dock_move_and_tick(DOCK_RIG(app, &st, dock_tab_header_frame), tab.x + 7, tab.y, 2);
+    ASSERT_TRUE_MSG(fl_dock_is_dragging(), "7 logical px horizontal move arms dock drag at pixel_aspect=0.5");
+
+    // Pull outside the workspace so the overlay floats untargeted off the cursor.
+    dock_move_and_tick(DOCK_RIG(app, &st, dock_tab_header_frame), 700, 500, 3);
+    Clay_ElementData overlay = dock_layout_element(dock_overlay_fill_id(101));
+    ASSERT_TRUE_MSG(overlay.found, "untargeted drag overlay laid out");
+    // Expected physical origin: (mouse.x / scale_x - 24) * scale_x = 700 - 24 = 676;
+    // (mouse.y / scale_y - 12) * scale_y = 500 - 24 = 476.
+    ASSERT_NEAR_MSG((double)overlay.boundingBox.x, 676.0, 2.0, "overlay X tracks cursor at pixel_aspect=0.5");
+    ASSERT_NEAR_MSG((double)overlay.boundingBox.y, 476.0, 2.0, "overlay Y tracks cursor at ui_scale=2.0");
+
+    dock_release(DOCK_RIG(app, &st, dock_tab_header_frame));
+    ui_set_scale_ex(1.0f, 1.0f, 1.0f);
+    DOCK_ASSERT_GESTURE_ENDED(tree);
+}
+
+static void dock_hidden_and_wide_tabs_frame(void* user_data) {
+    DockFixture* fx = (DockFixture*)user_data;
+    FlDockWorkspace* ws
+        = dock_fixture_emit(fx, dock_split(FlDockAxis_X, 0.7f, dock_leaf(299, 300, 301), dock_leaf(302)));
+    if (ws != nullptr) {
+        dock_workspace_set_panel_visible(ws, 299, false);
+    }
+    dock_panel(299, FL_S("Hidden Panel")) {}
+    dock_panel(300, FL_S("First Wide Panel Title")) {}
+    dock_panel(301, FL_S("Second Wide Panel Title")) {}
+    dock_panel(302, FL_S("Dragged")) {}
+    dock_workspace_end(ws);
+}
+
+UTEST(dock_workspace, tab_drop_maps_past_hidden_panel_and_resolves_on_release_frame) {
+    DOCK_APP(app, "dockhidden", 800, 400);
+    DockFixture st = { 0 };
+    DOCK_RUN_FRAMES(app, st, st, dock_hidden_and_wide_tabs_frame, 3);
+    FlDockTree* tree = st.ws->tree;
+    FlDockNodeId target_leaf = tree->root->split.child[0]->id;
+    FlDockNodeId source_leaf = tree->root->split.child[1]->id;
+
+    Clay_ElementData tab0 = dock_element(dock_layout_tab_element_id(target_leaf, 0u));
+    ASSERT_TRUE_MSG(tab0.found, "first visible tab laid out");
+
+    // Hover the left half of visible tab 0 (300) while dragging, then cross its midpoint and release in one frame.
+    f32 left_x = tab0.boundingBox.x + tab0.boundingBox.width * 0.25f;
+    f32 right_x = tab0.boundingBox.x + tab0.boundingBox.width * 0.75f;
+    f32 tab_y = tab0.boundingBox.y + tab0.boundingBox.height * 0.5f;
+
+    ASSERT_TRUE_MSG(dock_press_tab(DOCK_RIG(app, &st, dock_hidden_and_wide_tabs_frame), &st, source_leaf, 0u),
+                    "source tab laid out");
+    dock_move_and_tick(DOCK_RIG(app, &st, dock_hidden_and_wide_tabs_frame), (i32)left_x, (i32)tab_y, 4);
+    ASSERT_TRUE_MSG(dock_tree_panel_is_floating(tree, 302), "source panel is in flight");
+
+    // Move across midpoint and release on the very same tick.
+    fl_app_inject_mouse_move(app, (i32)right_x, (i32)tab_y);
+    dock_release(DOCK_RIG(app, &st, dock_hidden_and_wide_tabs_frame));
+
+    const FlDockNode* leaf = dock_tree_find_leaf_with_panel(tree, 302);
+    ASSERT_TRUE_MSG(leaf != nullptr, "dropped panel docked into target leaf");
+    const DockLeafWant want = { .count = 4, .panels = { 299, 300, 302, 301 } };
+    dock_expect_tab_order(utest_result, leaf, &want);
+    ASSERT_EQ_MSG((int)tree->floating_count, 0, "no panels left floating");
+    dock_expect_universe(utest_result, tree, 4);
+}

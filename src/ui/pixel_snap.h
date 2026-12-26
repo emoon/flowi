@@ -1,5 +1,6 @@
 #pragma once
 
+#include <math.h>
 #include <stdint.h>
 
 // Helpers for snapping scaled logical values to whole physical pixels. They carry no scaling policy;
@@ -25,5 +26,5 @@ static inline uint16_t ui_scale_and_snap_u16(float value, float scale) {
 }
 
 static inline float ui_scale_or_one(float scale) {
-    return scale > 0.0f ? scale : 1.0f;
+    return (isfinite(scale) && scale > 0.0f) ? scale : 1.0f;
 }

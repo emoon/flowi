@@ -997,14 +997,9 @@ FlListClipper fl_list_clipper_create(int32_t total_items, float item_height, flo
 
 // A spacer's extent is authored logical px, exactly like every FlLayoutSizing the layout seam scales in
 // ui_apply_sizing (ui/layout.c), so it goes through the same scale-and-snap.
-static float ui_spacer_extent(float logical) {
-    const FlUiCtx* ctx = g_ui_ctx;
-    return ui_scale_and_snap(logical, ctx ? ctx->ui_scale : 1.0f);
-}
-
 // clang-format off
 void ui_spacer(float height_logical) {
-    const float height = ui_spacer_extent(height_logical);
+    const float height = ui_scale_and_snap(height_logical, ui_scale_y(g_ui_ctx));
     Clay__OpenElement();
     Clay_ElementDeclaration config = { .layout = { .sizing = {
             .width = { .type = CLAY__SIZING_TYPE_GROW },
@@ -1021,8 +1016,7 @@ void ui_spacer(float height_logical) {
 
 // clang-format off
 void ui_spacer_h(float width_logical) {
-    const FlUiCtx* ctx = g_ui_ctx;
-    const float width = ui_scale_and_snap(width_logical, ctx ? ui_scale_x(ctx) : 1.0f);
+    const float width = ui_scale_and_snap(width_logical, ui_scale_x(g_ui_ctx));
     Clay__OpenElement();
     Clay_ElementDeclaration config = { .layout = { .sizing = {
             .width = { .size = { .minMax = { width, width } },
@@ -1216,14 +1210,15 @@ void ui_text_styled_impl(FlString string, FlTextConfig config) {
 
     // Authored size (config override, else the font's load size) times text_scale: the authored-to-physical
     // crossing for the Clay path; the measure callback and clay_to_render_ir read these fields back.
-    const float text_scale = self->text_scale > 0.0f ? self->text_scale : 1.0f;
+    const float text_scale = self->text_scale;
     u16 authored_size = config.font_size ? config.font_size : font_cache_get_size(self->shared->font_cache, font_id);
     u16 font_size = ui_scale_font_px(authored_size, text_scale);
 
     Clay_TextElementConfig clay_config
         = { .fontId = font_id,
             .fontSize = font_size,
-            .letterSpacing = ui_scale_and_snap_u16((float)config.letter_spacing, text_scale),
+            .letterSpacing = ui_scale_and_snap_u16(
+                ui_scale_letter_spacing((float)config.letter_spacing, text_scale, self->pixel_aspect), 1.0f),
             .lineHeight = ui_scale_and_snap_u16((float)config.line_height, text_scale),
             .wrapMode = config.no_wrap ? CLAY_TEXT_WRAP_NONE : CLAY_TEXT_WRAP_WORDS,
             .textColor = { config.color.r, config.color.g, config.color.b, config.color.a },
@@ -1247,24 +1242,30 @@ FlVec2 ui_get_screen_size(void) {
 
 void ui_set_scale_ex(float ui_scale, float text_scale, float pixel_aspect) {
     FlUiCtx* ctx = g_ui_ctx;
-    const float pa = pixel_aspect > 0.0f ? pixel_aspect : 1.0f;
+    const float ui_s = ui_scale_or_one(ui_scale);
+    const float text_s = ui_scale_or_one(text_scale);
+    float pa = ui_scale_or_one(pixel_aspect);
+    const float scale_x = ui_s * pa;
+    if (!isfinite(scale_x) || !(scale_x > 0.0f)) {
+        pa = 1.0f;
+    }
 
-    ctx->ui_scale = ui_scale;
-    ctx->text_scale = text_scale;
+    ctx->ui_scale = ui_s;
+    ctx->text_scale = text_s;
     ctx->pixel_aspect = pa;
 
-    painter_set_scale(ctx->painter, ui_scale, text_scale, pa);
+    painter_set_scale(ctx->painter, ui_s, text_s, pa);
     if (ctx->shared->font_cache != nullptr) {
         font_cache_set_pixel_aspect(ctx->shared->font_cache, pa);
     }
-    image_set_ui_scale(ui_scale);
+    image_set_ui_scale(ui_s);
 
     // Glyph/SVG pixel sizes key on the UI scale, so backends regenerate atlases here.
     if (ctx->shared->renderer.scale_changed) {
-        ctx->shared->renderer.scale_changed(ctx->shared->renderer.user_data, ui_scale);
+        ctx->shared->renderer.scale_changed(ctx->shared->renderer.user_data, ui_s);
     }
 
-    log_info("UI scale set to ui_scale=%.3f, text_scale=%.3f, pixel_aspect=%.3f", ui_scale, text_scale, pa);
+    log_info("UI scale set to ui_scale=%.3f, text_scale=%.3f, pixel_aspect=%.3f", ui_s, text_s, pa);
 }
 
 void ui_set_scale(float ui_scale, float text_scale) {

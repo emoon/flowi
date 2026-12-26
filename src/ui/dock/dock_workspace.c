@@ -370,11 +370,10 @@ static void emit_drag_overlay(FlDockWorkspace* ws) {
     }
     FlUiCtx* self = g_ui_ctx;
     const FlThemeColors* theme = ui_get_theme_colors(self);
-    f32 scale = dock_ui_scale();
     // Clay boxes and the raw pointer are physical px; floating offsets are logical.
-    FlDockRect free_rect
-        = { self->input_state.mouse.x / scale - DOCK_DRAG_OVERLAY_GRAB_X,
-            self->input_state.mouse.y / scale - DOCK_DRAG_OVERLAY_GRAB_Y, DOCK_DRAG_OVERLAY_W, DOCK_DRAG_OVERLAY_H };
+    FlVec2 mouse = ui_to_logical(self, self->input_state.mouse.x, self->input_state.mouse.y);
+    FlDockRect free_rect = { mouse.x - DOCK_DRAG_OVERLAY_GRAB_X, mouse.y - DOCK_DRAG_OVERLAY_GRAB_Y,
+                             DOCK_DRAG_OVERLAY_W, DOCK_DRAG_OVERLAY_H };
     FlColor fill = ui_color_with_alpha(ui_color_lerp(theme->surface.elevated, theme->surface.selected, 0.35f),
                                        DOCK_DRAG_OVERLAY_TINT_ALPHA);
 
@@ -412,16 +411,6 @@ static void emit_drag_overlay(FlDockWorkspace* ws) {
 // below that one would never be the binding one.
 _Static_assert(FL_DOCK_DRAG_THRESHOLD >= UI_MOUSE_DRAG_THRESHOLD,
                "FL_DOCK_DRAG_THRESHOLD must be at least UI_MOUSE_DRAG_THRESHOLD");
-
-// Whether the cursor has travelled past the arm threshold since the press, compared in logical px (the input
-// field is physical). It uses the press's max travel, so a jitter back toward the press point cannot disarm a
-// drag in flight.
-static bool drag_past_arm_threshold(void) {
-    FlUiCtx* self = g_ui_ctx;
-    f32 scale = dock_ui_scale();
-    f32 travelled_sqr = self->input_state.mouse.drag_max_distance_sqr[FlMouseButton_Left] / (scale * scale);
-    return travelled_sqr > FL_DOCK_DRAG_THRESHOLD * FL_DOCK_DRAG_THRESHOLD;
-}
 
 static bool point_in_box(Clay_BoundingBox box, f32 x, f32 y) {
     return x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + box.height;
@@ -469,7 +458,7 @@ static void activate_panel_under_press(FlDockWorkspace* ws) {
 // and only while the button is still down.
 static void begin_pending_undock(FlDockWorkspace* ws, FlDockPanelId grab, bool held) {
     bool armed = grab != 0 && held && !ws->grab_blocked && !dock_drag_active(&ws->drag);
-    if (armed && drag_past_arm_threshold()) {
+    if (armed && ui_drag_past_threshold(g_ui_ctx, FL_DOCK_DRAG_THRESHOLD)) {
         FlDockFamilyGate gate = { dock_workspace_panel_family(ws, grab), ws->family_filter };
         dock_drag_begin_undock(&ws->drag, ws->tree, grab, gate);
     }
@@ -484,6 +473,9 @@ static void end_drag_gesture(FlDockWorkspace* ws, bool held) {
     if (ui_key_pressed(FlKey_Escape)) {
         cancel_drag(ws);
     } else if (!held) {
+        if (ws->drag.settle_frames == 0) {
+            dock_drag_update_target(&ws->drag, ws->tree);
+        }
         dock_gesture_finish(ws, /*cancel=*/false);
     }
 }
@@ -525,11 +517,8 @@ FlVec2 dock_workspace_panel_size(const FlDockWorkspace* ws, FlDockPanelId id) {
     if (!data.found) {
         return (FlVec2) { 0.0f, 0.0f };
     }
-    f32 scale_y = dock_ui_scale();
-    f32 aspect = g_ui_ctx->pixel_aspect > 0.0f ? g_ui_ctx->pixel_aspect : 1.0f;
-    f32 scale_x = scale_y * aspect;
     // Clay boxes are physical px; every public geometry read-back is logical (authoring) px.
-    FlVec2 size = { data.boundingBox.width / scale_x, data.boundingBox.height / scale_y };
+    FlVec2 size = ui_to_logical(g_ui_ctx, data.boundingBox.width, data.boundingBox.height);
     // An emitting panel whose tile is starved past the content floor also reports {0,0}.
     if (size.x < FL_DOCK_MIN_CONTENT_WIDTH || size.y < FL_DOCK_MIN_CONTENT_HEIGHT) {
         return (FlVec2) { 0.0f, 0.0f };

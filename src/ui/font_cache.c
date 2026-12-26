@@ -1,4 +1,5 @@
 #include "font_cache.h"
+#include "pixel_snap.h"
 #include "font_shaper.h"
 #include "shaped_run_cache.h"
 #include "shaped_run_hit.h"
@@ -649,8 +650,7 @@ float font_cache_resolve_size_px(FlFontCache* self, FlFontId font_id, float font
     if (face == nullptr || scale <= 0.0f) {
         return 0.0f;
     }
-    const float size = resolve_size_px(face, font_size) * scale;
-    return size > 0.0f ? size : 0.0f;
+    return ui_scale_font_px_f(resolve_size_px(face, font_size), scale);
 }
 
 bool font_cache_metrics_ready(FlFontCache* self, FlFontId font_id) {

@@ -34,7 +34,7 @@ static Clay_FloatingElementConfig popup_point_floating(const FlUiCtx* ctx, const
     float w = prev.found ? prev.boundingBox.width : 0.0f;
     float h = prev.found ? prev.boundingBox.height : 0.0f;
     float scale_x = ui_scale_x(ctx);
-    float scale_y = ctx->ui_scale;
+    float scale_y = ui_scale_y(ctx);
 
     float px = popup_clamp_axis((config->point.x + config->offset.x) * scale_x, w, ctx->layout_width);
     float py = (config->point.y + config->offset.y) * scale_y;
@@ -61,7 +61,7 @@ static Clay_FloatingElementConfig popup_anchored_floating(const FlUiCtx* ctx, co
         .attachTo = CLAY_ATTACH_TO_ELEMENT_WITH_ID,
         .parentId = anchor_widget_id,
         .attachPoints = { .element = CLAY_ATTACH_POINT_LEFT_TOP, .parent = CLAY_ATTACH_POINT_LEFT_BOTTOM },
-        .offset = { .x = config->offset.x * ui_scale_x(ctx), .y = config->offset.y * ctx->ui_scale },
+        .offset = { .x = config->offset.x * ui_scale_x(ctx), .y = config->offset.y * ui_scale_y(ctx) },
         .zIndex = config->z_index,
         .pointerCaptureMode = capture,
     };

@@ -195,7 +195,7 @@ static void slider_model_nudge(SliderModel* m, double step_multiplier) {
 }
 
 static SliderGeometry slider_geometry(const FlUiCtx* ctx, FlSliderConfig cfg, const ItemState* item) {
-    double scale_x = (double)ui_scale_or_one(ui_scale_x(ctx));
+    double scale_x = (double)ui_scale_x(ctx);
     SliderGeometry g = {
         .thumb_size = cfg.thumb_size > 0.0f ? cfg.thumb_size : UI_SLIDER_THUMB_WIDTH,
         .track_height = cfg.track_height > 0.0f ? cfg.track_height : UI_SLIDER_TRACK_HEIGHT,

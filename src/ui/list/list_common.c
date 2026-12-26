@@ -79,8 +79,7 @@ f64 list_clamped_content_y(const FlListContext* self, const ListViewport* vp, f6
 }
 
 bool list_pointer_past_drag_threshold(const FlListContext* self) {
-    const MouseState* mouse = &self->ui_ctx->input_state.mouse;
-    return mouse->drag_max_distance_sqr[FlMouseButton_Left] > UI_MOUSE_DRAG_THRESHOLD * UI_MOUSE_DRAG_THRESHOLD;
+    return ui_drag_past_threshold(self->ui_ctx, UI_MOUSE_DRAG_THRESHOLD);
 }
 
 // Signed distance the cursor is past the viewport, 0 when it is inside.
@@ -103,22 +102,23 @@ void list_edge_autoscroll(FlListContext* self, const ListViewport* vp) {
 
     f32 dir = overshoot > 0.0f ? 1.0f : -1.0f;
     f32 mag = fminf(fabsf(overshoot), LIST_AUTOSCROLL_MAX_OVERSHOOT);
-    f32 speed = (LIST_AUTOSCROLL_BASE_SPEED + mag * LIST_AUTOSCROLL_GAIN) * ui_scale_or_one(ui->ui_scale);
+    f32 speed = (LIST_AUTOSCROLL_BASE_SPEED + mag * LIST_AUTOSCROLL_GAIN) * ui_scale_y(ui);
     f32 step = dir * speed * ui->delta_time;
     list_uniform_nudge_scroll(ui->list_uniform_ctx, self->current_id.name, step);
 }
 
-// A floating element is authored in logical pixels, so position and size are divided by ui_scale here.
+// A floating element is authored in logical pixels, so position and size are converted per axis here.
 void list_draw_overlay(FlListContext* self, const ListOverlay* rect) {
-    f32 scale = ui_scale_or_one(self->ui_ctx->ui_scale);
+    FlVec2 pos = ui_to_logical(self->ui_ctx, rect->x, rect->y);
+    FlVec2 size = ui_to_logical(self->ui_ctx, rect->w, rect->h);
 
     fl_floating_start((FlLayoutId) { .name = self->current_id.name, .id = rect->float_seed });
     fl_floating_configure((FlFloatingConfig) {
         .attach_to = FlFloatingAttachTo_Root,
         .pointer_capture = FlFloatingPointerCapture_Passthrough,
         .z_index = rect->z_index,
-        .offset = { rect->x / scale, rect->y / scale },
-        .sizing = { sizing_fixed(rect->w / scale), sizing_fixed(rect->h / scale) },
+        .offset = { pos.x, pos.y },
+        .sizing = { sizing_fixed(size.x), sizing_fixed(size.y) },
     });
     fl_layout_start((FlLayoutId) { .name = self->current_id.name, .id = rect->fill_seed });
     fl_layout_configure((FlLayoutConfig) {

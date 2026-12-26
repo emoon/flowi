@@ -13,8 +13,8 @@
 // by which corner-diagonal quadrant it falls in. A band along the workspace border docks outer. None means the
 // cursor is outside the workspace.
 //
-// Coordinate space: logical px throughout. The hit-test buffer divides the physical Clay boxes by ui_get_scale(),
-// so every constant below is logical px.
+// Coordinate space: logical px throughout. The hit-test buffer converts the physical Clay boxes per axis via
+// ui_to_logical, so every constant below is logical px.
 
 #include "dock_layout.h"
 #include "dock_tree.h"
@@ -95,6 +95,12 @@ FlDockDropZone hit_test_drop_zones(const FlDockDropNode* nodes, u32 count, FlVec
 
 #define FL_DOCK_DRAG_MAX_NODES 256
 
+typedef struct FlDockEmittedTab {
+    FlDockNodeId leaf;
+    FlDockPanelId panel;
+    u32 strip_index;
+} FlDockEmittedTab;
+
 typedef struct FlDockDrag {
     bool active;
     FlDockPanelId panel;
@@ -130,6 +136,10 @@ typedef struct FlDockDrag {
     bool gap_is_new;           // the gap is a leaf the request created, not an existing leaf gaining a tab
     bool has_gap_rect;
     bool has_pre_gap;
+    // Tabs emitted by the previous dock_drag_emit layout, binding each Clay strip_index to its panel id.
+    FlArena* emitted_arena;
+    FlDockEmittedTab* emitted_tabs;
+    u32 emitted_tab_count;
 } FlDockDrag;
 
 // Begin the "drag a tab out of its leaf" gesture: first undock panel into the internal-floating set, then arm the
@@ -162,6 +172,10 @@ bool dock_drag_active(const FlDockDrag* drag);
 // Drop an in-flight drag without applying anything and without touching a tree. This is the teardown path, where
 // the committed tree is about to go away too. Frees the retained preview.
 void dock_drag_discard(FlDockDrag* drag);
+
+// Refresh the hit-test buffer from the previous frame's layout and resolve the current pointer position
+// (including measured tab midpoints for tab-strip drops).
+FlDockDropZone dock_drag_update_target(FlDockDrag* drag, const FlDockTree* committed);
 
 // Per-frame drive while a drag is active: refresh the hit-test buffer from the layout the previous frame computed,
 // resolve the cursor against it, bring the retained preview onto the resolved target, and emit it. committed is

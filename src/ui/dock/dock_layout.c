@@ -26,11 +26,23 @@ u32 dock_layout_content_element_id(FlDockNodeId node) {
     return ui_layout_id_to_clay_id(content_layout_id(node));
 }
 
-// The factor between Clay's physical px and the logical px every dock constant and geometry read-back is
-// denominated in. Never zero.
-f32 dock_ui_scale(void) {
-    f32 scale = ui_get_scale();
-    return scale > 0.0f ? scale : 1.0f;
+#define DOCK_TAB_STRIP_NAME FL_S("fl_dock_tab")
+
+static u32 dock_tab_instance_id(FlDockNodeId leaf_id) {
+    return (u32)leaf_id << 8;
+}
+
+u32 dock_layout_tab_element_id(FlDockNodeId leaf_id, u32 tab_index) {
+    return ui_layout_id_to_clay_id(
+        ui_tab_strip_tab_id(DOCK_TAB_STRIP_NAME, dock_tab_instance_id(leaf_id), (int)tab_index));
+}
+
+static f32 axis_scale(FlDockAxis axis) {
+    const FlUiCtx* ctx = g_ui_ctx;
+    if (ctx == nullptr) {
+        return 1.0f;
+    }
+    return (axis == FlDockAxis_X) ? ui_scale_x(ctx) : ui_scale_y(ctx);
 }
 
 static f32 min_tile_extent(FlDockAxis axis) {
@@ -38,7 +50,7 @@ static f32 min_tile_extent(FlDockAxis axis) {
 }
 
 static f32 clamp_within_floor(f32 ratio, FlDockAxis axis, f32 extent_px, bool* starved) {
-    f32 scale = dock_ui_scale();
+    f32 scale = axis_scale(axis);
     f32 min_child = min_tile_extent(axis) * scale;
     f32 divider = FL_DOCK_DIVIDER_THICKNESS * scale;
 
@@ -134,13 +146,13 @@ static int emit_tab_header(const LeafTabs* tabs, FlDockNodeId leaf_id, const FlT
     };
     // Namespace the per-tab ids by leaf node id (shifted to give each leaf its own block), so dock tabs never
     // collide with a ui_tab_bar elsewhere or with another leaf.
-    u32 instance_id = (u32)leaf_id << 8;
+    u32 instance_id = dock_tab_instance_id(leaf_id);
     int new_selected = tabs->selected;
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_fixed(DOCK_TAB_HEIGHT) },
                    .color = theme->surface.elevated,
                    .border = fl_border_lrtb(theme->border.default_color, 0, 0, 0, FlBorderWidth_Thin)) {
         const UiTabStrip strip = {
-            .name = FL_S("fl_dock_tab"),
+            .name = DOCK_TAB_STRIP_NAME,
             .instance_id = instance_id,
             .labels = tabs->labels,
             .count = tabs->count,

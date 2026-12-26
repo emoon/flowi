@@ -285,19 +285,17 @@ typedef struct TextScale {
 } TextScale;
 
 static TextScale active_text_scale(const FlUiCtx* self) {
-    const float ui_y = self->ui_scale > 0.0f ? self->ui_scale : 1.0f;
-    const float text = self->text_scale > 0.0f ? self->text_scale : 1.0f;
     return (TextScale) {
-        .ui_y = ui_y,
-        .ui_x = ui_y * self->pixel_aspect,
-        .text = text,
+        .ui_y = ui_scale_y(self),
+        .ui_x = ui_scale_x(self),
+        .text = self->text_scale,
     };
 }
 
 static FlTextStyle to_physical_text_style(const FlUiCtx* self, FlTextStyle style, TextScale s) {
     style.font_id = resolve_font_id(self, style.font_id);
     style.font_size = font_cache_resolve_size_px(self->shared->font_cache, style.font_id, style.font_size, s.text);
-    style.letter_spacing *= s.text * self->pixel_aspect;
+    style.letter_spacing = ui_scale_letter_spacing(style.letter_spacing, s.text, self->pixel_aspect);
     return style;
 }
 

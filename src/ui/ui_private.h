@@ -17,6 +17,7 @@
 #include <ui/list/list_api.h>
 #include <ui/list/list_uniform.h>
 #include <ui/ui_types.h>
+#include "pixel_snap.h"
 #include "type_ahead.h"
 #include "ui.h"
 
@@ -572,7 +573,7 @@ typedef struct FlUiCtx {
 
     // UI scale: absolute factors handed via ui_set_scale / ui_set_scale_ex. Authored logical pixels are
     // multiplied by ui_scale * pixel_aspect (horizontal chrome), ui_scale (vertical chrome), and text_scale (type).
-    // pixel_aspect is validated > 0.0f at creation and in ui_set_scale_ex.
+    // All three are validated finite and > 0.0f at creation and in ui_set_scale_ex.
     float ui_scale;
     float text_scale;
     float pixel_aspect;
@@ -773,25 +774,24 @@ void ui_make_current(FlUiCtx* ctx);
 // The single active UI context, defined in ui.c. g_ui_ctx is the thin accessor over it.
 extern FlUiCtx* g_ui_ctx;
 
-// Horizontal chrome scale (ui_scale * pixel_aspect); pixel_aspect > 0 is enforced at creation and ui_set_scale_ex.
+// Vertical chrome scale (ui_scale); validated finite and > 0 at creation and in ui_set_scale_ex.
+static inline float ui_scale_y(const FlUiCtx* ctx) {
+    return ctx->ui_scale;
+}
+
+// Horizontal chrome scale (ui_scale * pixel_aspect); both factors validated finite and > 0 at creation and
+// in ui_set_scale_ex.
 static inline float ui_scale_x(const FlUiCtx* ctx) {
     return ctx->ui_scale * ctx->pixel_aspect;
 }
 
 static inline FlVec2 ui_to_logical(const FlUiCtx* ctx, float dx, float dy) {
-    const float scale_y = ctx->ui_scale;
-    const float scale_x = ui_scale_x(ctx);
-    const float inv_x = scale_x != 0.0f ? 1.0f / scale_x : 0.0f;
-    const float inv_y = scale_y != 0.0f ? 1.0f / scale_y : 0.0f;
-    return (FlVec2) { .x = dx * inv_x, .y = dy * inv_y };
+    return (FlVec2) { .x = dx / ui_scale_x(ctx), .y = dy / ui_scale_y(ctx) };
 }
 
-// Physical font size in px with an 8px legibility floor when downscaling (text_scale < 1.0).
-static inline u16 ui_scale_font_px(u16 authored_size, float text_scale) {
-    const float min_px = text_scale < 1.0f ? ((float)authored_size < 8.0f ? (float)authored_size : 8.0f) : 1.0f;
-    const float scaled = (float)authored_size * text_scale + 0.5f;
-    const float clamped = scaled > min_px ? scaled : min_px;
-    return clamped >= (float)UINT16_MAX ? UINT16_MAX : (u16)clamped;
+// Whether the left mouse button has travelled past logical_px from its press point in logical pixels.
+static inline bool ui_drag_past_threshold(const FlUiCtx* ctx, float logical_px) {
+    return ctx->input_state.mouse.drag_max_distance_sqr[FlMouseButton_Left] > logical_px * logical_px;
 }
 
 // The item's persisted state for id, created on first use and re-scoped into the current popup. Never nullptr.

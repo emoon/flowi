@@ -17,6 +17,7 @@
 #include "font_cache.h"
 #include "image/image.h"
 #include "image/image_registry.h"
+#include "pixel_snap.h"
 #include "render_ir.h"
 #include "render_ir_build.h"
 #include "text_spans.h"
@@ -58,9 +59,17 @@ static inline float scale_x(const Painter* p, float v) {
     return v * p->ui_scale_x;
 }
 
+static inline float scale_radius(const Painter* p, float r) {
+    return r * min(p->ui_scale_x, p->ui_scale);
+}
+
 Painter* painter_create(FlArena* persistent_arena) {
     Painter* p = arena_alloc_zero(persistent_arena, Painter);
     p->arena = arena_new(.reserved_size = PAINTER_ARENA_INITIAL_SIZE);
+    p->ui_scale = 1.0f;
+    p->ui_scale_x = 1.0f;
+    p->text_scale = 1.0f;
+    p->pixel_aspect = 1.0f;
     return p;
 }
 
@@ -70,10 +79,15 @@ void painter_destroy(Painter* p) {
 }
 
 void painter_set_scale(Painter* p, float ui_scale, float text_scale, float pixel_aspect) {
-    p->ui_scale = ui_scale;
-    p->pixel_aspect = pixel_aspect > 0.0f ? pixel_aspect : 1.0f;
-    p->ui_scale_x = ui_scale * p->pixel_aspect;
-    p->text_scale = text_scale > 0.0f ? text_scale : 1.0f;
+    p->ui_scale = ui_scale_or_one(ui_scale);
+    p->pixel_aspect = ui_scale_or_one(pixel_aspect);
+    float scale_x = p->ui_scale * p->pixel_aspect;
+    if (!isfinite(scale_x) || !(scale_x > 0.0f)) {
+        p->pixel_aspect = 1.0f;
+        scale_x = p->ui_scale;
+    }
+    p->ui_scale_x = scale_x;
+    p->text_scale = ui_scale_or_one(text_scale);
 }
 
 void painter_begin_frame(Painter* p, PainterFrame frame) {
@@ -203,9 +217,9 @@ void painter_text(Painter* p, float x, float y, FlString text, FlFontId font, Fl
         return;
     }
 
-    // A font handle carries its authored size, so the type scale is multiplied in here to reach the size the
-    // glyphs must rasterize at.
-    u16 font_size = (u16)max((float)font_cache_get_size(p->font_cache, font) * p->text_scale + 0.5f, 1.0f);
+    // A font handle carries its authored size, so the type scale is multiplied in here with the same
+    // 8px downscale floor and safe u16 saturation used by laid-out text.
+    u16 font_size = ui_scale_font_px(font_cache_get_size(p->font_cache, font), p->text_scale);
 
     GlyphList glyph_list = font_cache_get_glyph_list(p->font_cache, font, font_size);
     if (glyph_list.count == 0) {
@@ -260,14 +274,14 @@ static bool painter_prepare_line(const Painter* p, float x, float y, FlString te
     }
 
     // Top-left anchored like painter_text: the baseline sits one ascent below y, at the styled size. Letter spacing
-    // is authored px; it scales with text_scale.
+    // is authored px; it scales with text_scale * pixel_aspect.
     FlFontMetrics vm = font_cache_get_font_vmetrics(p->font_cache, style.font_id, size_px);
     *out = (StyledLine) {
         .shaped = font_cache_shape_line(p->font_cache, style.font_id, size_q4, (TabbedLine) { text, style.tab_width }),
         .style = { .font = style.font_id, .size_q4 = size_q4, .scale = 1.0f },
         .at = { .cursor_x = scale_x(p, x),
                 .baseline_y = scale(p, y) + vm.ascent,
-                .letter_spacing = style.letter_spacing * p->text_scale * p->pixel_aspect },
+                .letter_spacing = ui_scale_letter_spacing(style.letter_spacing, p->text_scale, p->pixel_aspect) },
         .line_height = vm.line_height,
     };
     return true;
@@ -294,9 +308,10 @@ static void painter_emit_fill_rect(Painter* p, FlRect rect, const FlRectConfig* 
     // Radii are lengths, so they scale like the geometry; the backend clamps each to half the smaller
     // dimension (pill shapes).
     FlCornerRadius radius = config->radius;
-    FlCornerRadius scaled = {
-        .tl = scale(p, radius.tl), .tr = scale(p, radius.tr), .bl = scale(p, radius.bl), .br = scale(p, radius.br)
-    };
+    FlCornerRadius scaled = { .tl = scale_radius(p, radius.tl),
+                              .tr = scale_radius(p, radius.tr),
+                              .bl = scale_radius(p, radius.bl),
+                              .br = scale_radius(p, radius.br) };
     FlRect scaled_rect
         = { .x = scale_x(p, rect.x), .y = scale(p, rect.y), .w = scale_x(p, rect.w), .h = scale(p, rect.h) };
     ir_fill_rect(p->arena, scaled_rect, scaled, config->corner, effect);
@@ -365,9 +380,6 @@ static void painter_emit_span_text(Painter* p, const StyledLine* line, const Tex
 }
 
 void painter_text_spans(Painter* p, float x, float y, SpannedText text, FlTextStyle style) {
-    if (p->ui_scale <= 0.0f) {
-        return;
-    }
     StyledLine line;
     if (!painter_prepare_line(p, x, y, text.text, style, &line)) {
         return;
@@ -413,7 +425,7 @@ void painter_rect_stroke(Painter* p, FlRect rect, float radius, FlStroke stroke)
     if (span == nullptr) {
         return;
     }
-    const float r = scale(p, radius);
+    const float r = scale_radius(p, radius);
     const float wx = scale_x(p, width);
     const float wy = scale(p, width);
     const FlCmdBorder band = {

@@ -958,3 +958,42 @@ UTEST(clay_capacity, small_and_asymmetric_limits_measure_text_and_churn_clips) {
     ASSERT_TRUE_MSG(element_is_laid_out(ID("churn_s2")), "churn sentinel must lay out");
     fl_host_destroy(h_churn);
 }
+
+UTEST(ui_calls, scale_invariants_and_drag_threshold_respect_pixel_aspect) {
+    FlAppSettings settings
+        = { .window_title = FL_S("scale_invariants"), .width = 256, .height = 128, .headless = true };
+    FlApp* app = fl_app_create(&settings);
+    ASSERT_TRUE_MSG(app != nullptr, "headless app creation failed");
+    FlUiCtx* ctx = g_ui_ctx;
+
+    ui_set_scale_ex(0.0f, -2.0f, NAN);
+    ASSERT_NEAR_MSG(ui_scale_y(ctx), 1.0f, 1e-6f, "non-positive ui_scale sanitizes to 1");
+    ASSERT_NEAR_MSG(ctx->text_scale, 1.0f, 1e-6f, "negative text_scale sanitizes to 1");
+    ASSERT_NEAR_MSG(ui_scale_x(ctx), 1.0f, 1e-6f, "NaN pixel_aspect sanitizes to 1");
+
+    // scale_x = 1.0, scale_y = 2.0: a 5px physical vertical drag is 2.5 logical px (under 4),
+    // while a 5px physical horizontal drag is 5 logical px (past 4).
+    ui_set_scale_ex(2.0f, 2.0f, 0.5f);
+    FlInputState* in = &ctx->input_state;
+    in->mouse.position_valid = true;
+    in->mouse.x = 50.0f;
+    in->mouse.y = 50.0f;
+    in->mouse.buttons[FlMouseButton_Left] = true;
+    in->mouse.buttons_pressed[FlMouseButton_Left] = true;
+    ui_input_update(ctx, 1.0 / 60.0);
+
+    in->mouse.y = 55.0f;
+    ui_input_update(ctx, 1.0 / 60.0);
+    ASSERT_FALSE_MSG(ui_drag_past_threshold(ctx, UI_MOUSE_DRAG_THRESHOLD),
+                     "5 physical px vertically at ui_scale=2 is 2.5 logical px (under threshold)");
+
+    in->mouse.x = 55.0f;
+    in->mouse.y = 50.0f;
+    ui_input_update(ctx, 1.0 / 60.0);
+    ASSERT_TRUE_MSG(ui_drag_past_threshold(ctx, UI_MOUSE_DRAG_THRESHOLD),
+                    "5 physical px horizontally at scale_x=1 is 5 logical px (past threshold)");
+
+    in->mouse.buttons[FlMouseButton_Left] = false;
+    ui_input_update(ctx, 1.0 / 60.0);
+    fl_app_destroy(app);
+}

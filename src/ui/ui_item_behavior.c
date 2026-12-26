@@ -139,8 +139,7 @@ static void apply_right_click(const ItemInput* in, FlSignal* signal) {
 // drag. The distance is the per-button max travelled, tracked by the input layer since the press frame.
 // Items without the flag drag immediately.
 static bool drag_past_threshold(const ItemInput* in) {
-    float max_distance_sqr = in->ui->input_state.mouse.drag_max_distance_sqr[FlMouseButton_Left];
-    return !(in->flags & FlItem_DragThreshold) || max_distance_sqr > UI_MOUSE_DRAG_THRESHOLD * UI_MOUSE_DRAG_THRESHOLD;
+    return !(in->flags & FlItem_DragThreshold) || ui_drag_past_threshold(in->ui, UI_MOUSE_DRAG_THRESHOLD);
 }
 
 static bool drag_in_progress(const ItemInput* in, bool is_active) {

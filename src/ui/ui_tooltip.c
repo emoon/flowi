@@ -71,9 +71,8 @@ static TooltipAxisPos tooltip_resolve_axis(TooltipAxis axis) {
 
 static FlTextStyle tooltip_physical_text_style(const FlUiCtx* ctx) {
     FlFontId font_id = ctx->active_font;
-    float text_scale = ctx->text_scale > 0.0f ? ctx->text_scale : 1.0f;
     u16 authored = font_cache_get_size(ctx->shared->font_cache, font_id);
-    u16 phys_size = font_cache_quantize_size(ui_scale_font_px(authored, text_scale));
+    u16 phys_size = font_cache_quantize_size(ui_scale_font_px(authored, ctx->text_scale));
     return (FlTextStyle) { .font_id = font_id, .font_size = (float)phys_size };
 }
 
@@ -89,8 +88,8 @@ static void tooltip_accumulate_line(const FlUiCtx* ctx, FlString line, FlTextSty
 
 static FlVec2 tooltip_measure_card(const FlUiCtx* ctx, FlString text) {
     FlTextStyle style = tooltip_physical_text_style(ctx);
-    float scale_y = ctx->ui_scale > 0.0f ? ctx->ui_scale : 1.0f;
-    float scale_x = scale_y * ctx->pixel_aspect;
+    float scale_y = ui_scale_y(ctx);
+    float scale_x = ui_scale_x(ctx);
     float max_w = 0.0f;
     float line_h = 0.0f;
     u64 line_count = 1;

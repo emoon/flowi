@@ -411,3 +411,52 @@ UTEST(list_columns_ui, the_columns_fit_beside_the_scrollbar_at_scale_two) {
     ASSERT_TRUE_MSG(row.size.x < 600.0f, "the scrollbar takes room from the rows");
     ASSERT_NEAR((double)row.size.x / 2.0, (double)sum, 0.01);
 }
+
+UTEST(list_columns_ui, header_budget_cell_hit_and_resize_respect_pixel_aspect) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    const FlLayoutId list = ID("lc_aspect");
+    const f32 ui_s = 2.0f;
+    const f32 pa = 0.5f;
+    const f32 scale_x = ui_s * pa;
+    ctx->layout_width = 640.0f;
+    ctx->layout_height = 512.0f;
+    ui_set_scale_ex(ui_s, ui_s, pa);
+    Clay_SetLayoutDimensions((Clay_Dimensions) { .width = 640.0f, .height = 512.0f });
+
+    ctx->input_state.mouse.x = -100.0f;
+    ctx->input_state.mouse.y = -100.0f;
+    LcFrame f = { 0 };
+    for_count(i, 4) {
+        f = lc_frame(ctx, list, LC_ROWS, (LcOpts) { 0 });
+    }
+    const FlElementState row = lc_state(list.name, 1);
+    ASSERT_TRUE_MSG(row.found && f.result.column_width_count == 3u, "row laid out and widths reported");
+    const f32 sum = f.result.column_widths[0] + f.result.column_widths[1] + f.result.column_widths[2];
+    ASSERT_NEAR_MSG((double)row.size.x / (double)scale_x, (double)sum, 0.5,
+                    "column width budget divides physical content width by ui_scale_x");
+
+    // Hover the middle of column 2 (logical x = 140) in physical px = row.pos.x + 140 * scale_x.
+    ctx->input_state.mouse.x = row.pos.x + 140.0f * scale_x;
+    ctx->input_state.mouse.y = row.pos.y + row.size.y * 0.5f;
+    f = lc_frame(ctx, list, LC_ROWS, (LcOpts) { 0 });
+    ASSERT_EQ_MSG(22u, f.row0.cell, "cell hit-testing divides horizontal offset by ui_scale_x");
+
+    // Resize column 0 by +20 physical px (= +20 logical px at scale_x = 1.0, NOT +10 from ui_scale = 2.0).
+    const FlLayoutId handle = lc_id(list.name, -4);
+    lc_hover(ctx, list, handle);
+    lc_stamp_hot(ctx, handle);
+    ctx->input_state.mouse.buttons[FlMouseButton_Left] = true;
+    ctx->mouse_pressed_this_frame = true;
+    lc_frame(ctx, list, LC_ROWS, (LcOpts) { 0 });
+    ctx->mouse_pressed_this_frame = false;
+    ctx->input_state.mouse.x += 20.0f;
+    f = lc_frame(ctx, list, LC_ROWS, (LcOpts) { 0 });
+    ctx->input_state.mouse.buttons[FlMouseButton_Left] = false;
+    lc_frame(ctx, list, LC_ROWS, (LcOpts) { 0 });
+    ui_set_scale_ex(1.0f, 1.0f, 1.0f);
+
+    ASSERT_EQ_MSG(11u, f.result.resized_column, "column 0 reported resize");
+    ASSERT_NEAR_MSG(120.0, (double)f.result.resized_width, 0.5,
+                    "column resize delta divides physical drag by ui_scale_x");
+}

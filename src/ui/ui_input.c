@@ -91,14 +91,15 @@ static void register_mouse_click(FlInputState* state, u32 button) {
     mouse->drag_max_distance_sqr[button] = 0.0f;
 }
 
-static void track_mouse_drag(MouseState* mouse, u32 button) {
-    float drag_dist_sqr = mouse_distance_sqr(mouse->x, mouse->y, mouse->click_pos_x[button], mouse->click_pos_y[button]);
+static void track_mouse_drag(const FlUiCtx* ctx, MouseState* mouse, u32 button) {
+    FlVec2 delta = ui_to_logical(ctx, mouse->x - mouse->click_pos_x[button], mouse->y - mouse->click_pos_y[button]);
+    float drag_dist_sqr = delta.x * delta.x + delta.y * delta.y;
     if (drag_dist_sqr > mouse->drag_max_distance_sqr[button]) {
         mouse->drag_max_distance_sqr[button] = drag_dist_sqr;
     }
 }
 
-static void ui_input_update_mouse(FlInputState* state, double dt) {
+static void ui_input_update_mouse(const FlUiCtx* ctx, FlInputState* state, double dt) {
     MouseState* mouse = &state->mouse;
 
     update_mouse_position(mouse);
@@ -110,7 +111,7 @@ static void ui_input_update_mouse(FlInputState* state, double dt) {
         }
 
         if (mouse->buttons[i] && mouse->position_valid) {
-            track_mouse_drag(mouse, i);
+            track_mouse_drag(ctx, mouse, i);
         }
     }
 
@@ -303,7 +304,7 @@ void ui_input_update(FlUiCtx* ctx, double dt) {
 
     advance_keyboard(kb, dt);
     clear_mouse_accumulators(&state->mouse);
-    ui_input_update_mouse(state, dt);
+    ui_input_update_mouse(ctx, state, dt);
     advance_mouse_buttons(&state->mouse, dt);
     advance_gamepads(state, dt);
     clear_window_events(&state->window_events);

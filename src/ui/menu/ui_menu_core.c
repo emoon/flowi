@@ -272,7 +272,7 @@ typedef struct MenuScrollGeom {
 
 static MenuScrollGeom scroll_geom(const FlUiCtx* ctx, const UiMenuLevelFrame* lf) {
     MenuScrollGeom g = { .content = lf->natural_height, .viewport = lf->natural_height, .max_offset = 0.0f };
-    f32 scale = ctx->ui_scale > 0.0f ? ctx->ui_scale : 1.0f;
+    f32 scale = ui_scale_y(ctx);
     f32 interior_cap = ctx->layout_height / scale - 2.0f * UI_MENU_VIEWPORT_MARGIN - UI_MENU_PANEL_VPAD;
     if (interior_cap > 0.0f && g.content > interior_cap) {
         g.capped = true;

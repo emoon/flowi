@@ -92,9 +92,37 @@ u16 font_cache_whole_px_to_q4(u16 font_size);
 // (quantize exactly once; do not re-bucket the result).
 u16 font_cache_q4_to_whole_px(u16 size_q4);
 
+// Physical font size in fractional px with an 8px legibility floor when downscaling (text_scale < 1.0)
+// and safe u16 saturation.
+static inline float ui_scale_font_px_f(float authored_size, float text_scale) {
+    if (!(authored_size > 0.0f)) {
+        return 0.0f;
+    }
+    const float min_px = text_scale < 1.0f ? (authored_size < 8.0f ? authored_size : 8.0f) : 1.0f;
+    const float scaled = authored_size * text_scale;
+    const float clamped = scaled > min_px ? scaled : min_px;
+    return clamped >= (float)UINT16_MAX ? (float)UINT16_MAX : clamped;
+}
+
+// Whole-pixel physical font size with the same 8px downscale floor and safe u16 saturation.
+static inline u16 ui_scale_font_px(u16 authored_size, float text_scale) {
+    if (authored_size == 0) {
+        return 0;
+    }
+    const float scaled = ui_scale_font_px_f((float)authored_size, text_scale) + 0.5f;
+    return scaled >= (float)UINT16_MAX ? UINT16_MAX : (u16)scaled;
+}
+
+// Physical letter spacing in px: scales with text_scale and pixel_aspect so horizontal glyph gaps match
+// anisotropic glyph advances.
+static inline float ui_scale_letter_spacing(float letter_spacing, float text_scale, float pixel_aspect) {
+    return letter_spacing * text_scale * pixel_aspect;
+}
+
 // Resolve a styled font size to physical pixels: font_size <= 0 falls back to the font's load size (the
-// same rule font_cache_measure_text and font_cache_get_font_metrics apply), then multiplies by scale. Load
-// sizes are authored (never pre-scaled). 0 when the font is unknown or the resolved size is unusable.
+// same rule font_cache_measure_text and font_cache_get_font_metrics apply), then applies ui_scale_font_px_f
+// (scale multiplication, 8px downscale floor / 1px minimum, and UINT16_MAX cap). Load sizes are authored
+// (never pre-scaled). 0 when the font is unknown or the resolved size is unusable.
 float font_cache_resolve_size_px(FlFontCache* self, FlFontId font_id, float font_size, float scale);
 
 // Whether the font's metrics are ready. This is the same gate every measurement entry point applies, exposed so a

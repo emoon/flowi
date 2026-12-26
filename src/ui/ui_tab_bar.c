@@ -18,8 +18,8 @@ static bool index_in_range(int index, int count) {
     return index >= 0 && index < count;
 }
 
-FlLayoutId ui_tab_strip_tab_id(const UiTabStrip* strip, int i) {
-    return (FlLayoutId) { .name = strip->name, .id = ui_item_id_seed(strip->instance_id, (u32)i) };
+FlLayoutId ui_tab_strip_tab_id(FlString name, u32 instance_id, int i) {
+    return (FlLayoutId) { .name = name, .id = ui_item_id_seed(instance_id, (u32)i) };
 }
 
 // A caller that wants the pull-out gesture (the dock leaf header) opts the tabs into draggable +
@@ -38,7 +38,7 @@ static void observe_tab(const UiTabStrip* strip, FlItemFlags tab_flags, int i, i
         .focusable = strip->cfg.widget.focusable,
         .tab_index = strip->cfg.widget.tab_index + i,
     };
-    FlSignal signal = ui_item_behavior(ui_tab_strip_tab_id(strip, i), tab_flags, tab_cfg);
+    FlSignal signal = ui_item_behavior(ui_tab_strip_tab_id(strip->name, strip->instance_id, i), tab_flags, tab_cfg);
     if (tab_selects(signal)) {
         *result = i;
     }
@@ -128,7 +128,7 @@ static FlWidgetColors tab_colors(const UiTabStrip* strip, ItemState* item, bool 
 
 static void emit_tab(const UiTabStrip* strip, const TabGeometry* geometry, int i, bool is_selected) {
     // Same per-instance id as the behavior pass; selection is already resolved, so this pass only draws.
-    FlLayoutId tab_id = ui_tab_strip_tab_id(strip, i);
+    FlLayoutId tab_id = ui_tab_strip_tab_id(strip->name, strip->instance_id, i);
     FlWidgetColors colors = tab_colors(strip, get_item_state(tab_id), is_selected);
     FlColor tab_bg = ui_hit_testable(colors.bg, 2);
 

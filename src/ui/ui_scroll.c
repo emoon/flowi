@@ -87,8 +87,7 @@ static bool get_element_bounds(u32 element_id, FlVec2* out_pos, FlVec2* out_size
 }
 
 static f32 scroll_axis_scale(const FlUiCtx* ctx, bool is_vertical) {
-    f32 scale_y = ui_scale_or_one(ctx->ui_scale);
-    return is_vertical ? scale_y : scale_y * ctx->pixel_aspect;
+    return is_vertical ? ui_scale_y(ctx) : ui_scale_x(ctx);
 }
 
 static void handle_mouse_wheel(ScrollAreaState* state, FlVec2 max_scroll, f32 scroll_speed, bool smooth_scroll) {

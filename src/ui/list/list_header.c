@@ -58,13 +58,13 @@ u32 list_row_cell_under_mouse(const FlListContext* self, FlLayoutId row_id) {
         return 0;
     }
     const FlUiCtx* ui = self->ui_ctx;
-    return list_column_at(self, (ui->input_state.mouse.x - row.pos.x) / ui_scale_or_one(ui->ui_scale));
+    return list_column_at(self, ui_to_logical(ui, ui->input_state.mouse.x - row.pos.x, 0.0f).x);
 }
 
 // The dragged column's width: where it was when the press landed plus the drag distance, never below the column's
 // minimum or the resize floor.
 static f32 resized_width_of(const FlListContext* self, const ListState* st, u32 index, f32 drag_x) {
-    f32 width = st->resize_start_width + drag_x / ui_scale_or_one(self->ui_ctx->ui_scale);
+    f32 width = st->resize_start_width + ui_to_logical(self->ui_ctx, drag_x, 0.0f).x;
     f32 floor = self->columns[index].min_width > LIST_HEADER_RESIZE_FLOOR ? self->columns[index].min_width
                                                                           : LIST_HEADER_RESIZE_FLOOR;
     return width > floor ? width : floor;
@@ -198,8 +198,10 @@ void list_header_begin(FlListContext* self, ListState* st, const FlListConfig* c
     validate_column_ids(self->columns, self->column_count);
 
     self->column_widths = arena_alloc_array(self->ui_ctx->render_frame_allocator, f32, self->column_count);
-    f32 scale = ui_scale_or_one(self->ui_ctx->ui_scale);
-    f32 available = list_uniform_content_width(self->ui_ctx->list_uniform_ctx, self->current_id.name) / scale;
+    f32 available
+        = ui_to_logical(self->ui_ctx, list_uniform_content_width(self->ui_ctx->list_uniform_ctx, self->current_id.name),
+                        0.0f)
+              .x;
     self->result_width_count = available > 0.0f ? self->column_count : 0;
     list_resolve_column_widths(self->columns, self->column_count, available, self->column_widths);
 

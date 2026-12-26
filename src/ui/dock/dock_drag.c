@@ -1,5 +1,6 @@
 #include "dock_drag.h"
 
+#include <core/arena.h>
 #include "dock_layout.h"
 #include "../ui.h"
 #include "../ui_private.h"
@@ -212,24 +213,20 @@ bool dock_drag_active(const FlDockDrag* drag) {
     return drag != nullptr && drag->active;
 }
 
-// Reciprocal of the UI scale, so physical px reach logical px by multiply.
-static f32 drag_inv_scale(void) {
-    return 1.0f / dock_ui_scale();
-}
-
 // Clay_GetElementData returns the previous frame's box during this frame, in physical px; the buffer stores logical
 // px so the resolution constants mean logical px.
-static FlDockRect node_rect(FlDockNodeId node, f32 inv_scale) {
+static FlDockRect node_rect(const FlUiCtx* ctx, FlDockNodeId node) {
     Clay_ElementData data = Clay_GetElementData((Clay_ElementId) { .id = dock_layout_node_element_id(node) });
-    return (FlDockRect) { data.boundingBox.x * inv_scale, data.boundingBox.y * inv_scale,
-                          data.boundingBox.width * inv_scale, data.boundingBox.height * inv_scale };
+    FlVec2 pos = ui_to_logical(ctx, data.boundingBox.x, data.boundingBox.y);
+    FlVec2 size = ui_to_logical(ctx, data.boundingBox.width, data.boundingBox.height);
+    return (FlDockRect) { pos.x, pos.y, size.x, size.y };
 }
 
-static void fill_base_rec(FlDockDrag* drag, const FlDockNode* node, bool is_root, f32 inv_scale) {
+static void fill_base_rec(FlDockDrag* drag, const FlUiCtx* ctx, const FlDockNode* node, bool is_root) {
     if (node == nullptr || drag->base_count >= FL_DOCK_DRAG_MAX_NODES) {
         return;
     }
-    FlDockRect rect = node_rect(node->id, inv_scale);
+    FlDockRect rect = node_rect(ctx, node->id);
 
     if (node->id == drag->gap_leaf) {
         drag->gap_rect = rect;
@@ -249,8 +246,8 @@ static void fill_base_rec(FlDockDrag* drag, const FlDockNode* node, bool is_root
         .is_root = is_root,
     };
     if (node->kind == FlDockNodeKind_Split) {
-        fill_base_rec(drag, node->split.child[0], false, inv_scale);
-        fill_base_rec(drag, node->split.child[1], false, inv_scale);
+        fill_base_rec(drag, ctx, node->split.child[0], false);
+        fill_base_rec(drag, ctx, node->split.child[1], false);
     }
 }
 
@@ -262,11 +259,11 @@ static bool layout_readable(const FlDockTree* live) {
 }
 
 // Without a live Clay layout context (a headless test) the buffer is left empty.
-static void refresh_base(FlDockDrag* drag, const FlDockTree* live) {
+static void refresh_base(FlDockDrag* drag, const FlUiCtx* ctx, const FlDockTree* live) {
     drag->base_count = 0;
     drag->has_gap_rect = false;
     if (layout_readable(live)) {
-        fill_base_rec(drag, live->root, true, drag_inv_scale());
+        fill_base_rec(drag, ctx, live->root, true);
     }
 }
 
@@ -308,6 +305,9 @@ void dock_drag_begin_undock(FlDockDrag* drag, FlDockTree* committed, FlDockPanel
 // leaves exactly the shape the drag started from.
 static void drag_reset(FlDockDrag* drag) {
     dock_tree_destroy(drag->preview);
+    if (drag->emitted_arena != nullptr) {
+        fl_arena_destroy(drag->emitted_arena);
+    }
     *drag = (FlDockDrag) { 0 };
 }
 
@@ -438,6 +438,132 @@ static void retarget_preview(FlDockDrag* drag, FlDockTree* committed, FlDockDrop
     open_gap(drag, zone);
 }
 
+static const FlDockNode* target_tab_leaf(const FlDockDrag* drag, const FlDockTree* live) {
+    if (drag->zone != FlDockDropZone_Center || drag->request.to_index == FL_DOCK_TAB_INDEX_END) {
+        return nullptr;
+    }
+    if (Clay_GetCurrentContext() == nullptr || live == nullptr) {
+        return nullptr;
+    }
+    const FlDockNode* leaf = dock_tree_find_node(live, drag->request.target_node);
+    return (leaf != nullptr && leaf->kind == FlDockNodeKind_Leaf) ? leaf : nullptr;
+}
+
+static u32 leaf_panel_index(const FlDockNode* leaf, FlDockPanelId panel) {
+    for_count(i, leaf->leaf.count) {
+        if (leaf->leaf.panels[i] == panel) {
+            return i;
+        }
+    }
+    return leaf->leaf.count;
+}
+
+static u32 count_emitted_leaf_tabs(const FlDockNode* leaf, const DockPanels* panels, FlDockPanelId untabbed) {
+    u32 count = 0;
+    for_count(i, leaf->leaf.count) {
+        FlDockPanelId panel = leaf->leaf.panels[i];
+        if (panel != untabbed && dock_panels_visible(panels, panel)) {
+            count++;
+        }
+    }
+    return count;
+}
+
+static u32 count_emitted_tabs_rec(const FlDockNode* node, const DockPanels* panels, FlDockPanelId untabbed) {
+    if (node == nullptr) {
+        return 0;
+    }
+    if (node->kind == FlDockNodeKind_Split) {
+        return count_emitted_tabs_rec(node->split.child[0], panels, untabbed)
+               + count_emitted_tabs_rec(node->split.child[1], panels, untabbed);
+    }
+    return count_emitted_leaf_tabs(node, panels, untabbed);
+}
+
+static void record_emitted_leaf_tabs(FlDockDrag* drag, const FlDockNode* leaf, const DockPanels* panels,
+                                     FlDockPanelId untabbed) {
+    u32 vis_idx = 0;
+    for_count(i, leaf->leaf.count) {
+        FlDockPanelId panel = leaf->leaf.panels[i];
+        if (panel == untabbed || !dock_panels_visible(panels, panel)) {
+            continue;
+        }
+        drag->emitted_tabs[drag->emitted_tab_count++]
+            = (FlDockEmittedTab) { .leaf = leaf->id, .panel = panel, .strip_index = vis_idx++ };
+    }
+}
+
+static void record_emitted_tabs_rec(FlDockDrag* drag, const FlDockNode* node, const DockPanels* panels,
+                                    FlDockPanelId untabbed) {
+    if (node == nullptr) {
+        return;
+    }
+    if (node->kind == FlDockNodeKind_Split) {
+        record_emitted_tabs_rec(drag, node->split.child[0], panels, untabbed);
+        record_emitted_tabs_rec(drag, node->split.child[1], panels, untabbed);
+        return;
+    }
+    record_emitted_leaf_tabs(drag, node, panels, untabbed);
+}
+
+static bool measured_tab_slot_in_leaf(const FlDockDrag* drag, const FlDockNode* leaf, f32 cursor_phys_x,
+                                      u32* out_index) {
+    bool any = false;
+    for_count(i, drag->emitted_tab_count) {
+        const FlDockEmittedTab* tab = &drag->emitted_tabs[i];
+        if (tab->leaf != leaf->id) {
+            continue;
+        }
+        Clay_ElementData data
+            = Clay_GetElementData((Clay_ElementId) { .id = dock_layout_tab_element_id(leaf->id, tab->strip_index) });
+        if (!data.found) {
+            continue;
+        }
+        any = true;
+        if (tab->panel != drag->panel && cursor_phys_x < data.boundingBox.x + data.boundingBox.width * 0.5f) {
+            *out_index = leaf_panel_index(leaf, tab->panel);
+            return true;
+        }
+    }
+    if (any) {
+        *out_index = leaf->leaf.count;
+    }
+    return any;
+}
+
+FlDockDropZone dock_drag_update_target(FlDockDrag* drag, const FlDockTree* committed) {
+    FlUiCtx* self = g_ui_ctx;
+    const FlDockTree* live = drag->preview != nullptr ? drag->preview : committed;
+    refresh_base(drag, self, live);
+
+    // The absolute pointer, in the same logical-pixel space as the buffer rects.
+    FlVec2 cursor = ui_to_logical(self, self->input_state.mouse.x, self->input_state.mouse.y);
+    FlDockDropZone zone = dock_drag_resolve(drag, cursor);
+    const FlDockNode* leaf = target_tab_leaf(drag, live);
+    if (leaf != nullptr) {
+        measured_tab_slot_in_leaf(drag, leaf, self->input_state.mouse.x, &drag->request.to_index);
+    }
+    return zone;
+}
+
+static void emit_and_record_tabs(FlDockDrag* drag, FlDockTree* shown, const DockPanels* panels,
+                                 FlDockPanelId untabbed) {
+    dock_layout_emit(shown, panels, untabbed, nullptr);
+    u32 total = count_emitted_tabs_rec(shown->root, panels, untabbed);
+    drag->emitted_tab_count = 0;
+    drag->emitted_tabs = nullptr;
+    if (total == 0) {
+        return;
+    }
+    if (drag->emitted_arena == nullptr) {
+        drag->emitted_arena = arena_new();
+    } else {
+        fl_arena_rewind(drag->emitted_arena);
+    }
+    drag->emitted_tabs = arena_alloc_array(drag->emitted_arena, FlDockEmittedTab, total);
+    record_emitted_tabs_rec(drag, shown->root, panels, untabbed);
+}
+
 void dock_drag_emit(FlDockDrag* drag, FlDockTree* committed, const DockPanels* panels) {
     if (!dock_drag_active(drag) || committed == nullptr) {
         return;
@@ -447,25 +573,16 @@ void dock_drag_emit(FlDockDrag* drag, FlDockTree* committed, const DockPanels* p
         drag->settle_frames--;
         drag->zone = FlDockDropZone_None;
         drag->request = (FlDockRequest) { 0 };
-        dock_layout_emit(committed, panels, 0, nullptr);
+        emit_and_record_tabs(drag, committed, panels, 0);
         return;
     }
 
-    // The layout the previous frame computed is the provisional one, gap included. The hit-test resolves against it.
-    FlDockTree* live = drag->preview != nullptr ? drag->preview : committed;
-    refresh_base(drag, live);
-
-    FlUiCtx* self = g_ui_ctx;
-    f32 inv_scale = drag_inv_scale();
-    // The absolute pointer, in the same logical-pixel space as the buffer rects.
-    FlVec2 cursor = { self->input_state.mouse.x * inv_scale, self->input_state.mouse.y * inv_scale };
-
-    FlDockDropZone zone = dock_drag_resolve(drag, cursor);
+    FlDockDropZone zone = dock_drag_update_target(drag, committed);
     retarget_preview(drag, committed, zone);
 
     // No grab is taken from a drag walk, because one is already in flight. A slot the drag opened stays empty: the
     // overlay attached to that leaf is the one thing drawing the dragged panel, so its tab is left out there. A
     // tab-into gap keeps the tab, which is its preview.
     FlDockTree* shown = drag->preview != nullptr ? drag->preview : committed;
-    dock_layout_emit(shown, panels, drag->gap_is_new ? drag->panel : 0, nullptr);
+    emit_and_record_tabs(drag, shown, panels, drag->gap_is_new ? drag->panel : 0);
 }

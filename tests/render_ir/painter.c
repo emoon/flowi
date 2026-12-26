@@ -582,3 +582,154 @@ UTEST(render_ir, painter_dynamic_image_src_rect_clamp_and_drop) {
 
     fl_arena_destroy(arena);
 }
+
+typedef struct AspectRectExpect {
+    FlRect rect;
+    f32 radius;
+    f32 wx;
+    f32 wy;
+} AspectRectExpect;
+
+static void expect_aspect_rounded_and_stroke(int* utest_result, const FlCmdHeader* first, AspectRectExpect want) {
+    ASSERT_TRUE_MSG(first != nullptr && first->kind == FlCmd_FillRect, "rounded rect recorded");
+    const FlCmdFillRect* fr = (const FlCmdFillRect*)(first + 1);
+    ASSERT_TRUE_MSG(rect_is(fr->rect, want.rect), "fill rect scales x/w by ui_scale_x and y/h by ui_scale");
+    ASSERT_TRUE_MSG(radius_is(fr->radius, (FlCornerRadius) { want.radius, want.radius, want.radius, want.radius }),
+                    "fill corner radius scales by min(ui_scale_x, ui_scale)");
+
+    const FlCmdHeader* second = ir_next(first);
+    ASSERT_TRUE_MSG(second != nullptr && second->kind == FlCmd_Border, "stroke rect recorded");
+    const FlCmdBorder* br = (const FlCmdBorder*)(second + 1);
+    ASSERT_NEAR_MSG((double)br->w_l, (double)want.wx, 1e-4, "border horizontal stroke scales by ui_scale_x");
+    ASSERT_NEAR_MSG((double)br->w_t, (double)want.wy, 1e-4, "border vertical stroke scales by ui_scale");
+    ASSERT_TRUE_MSG(radius_is(br->radius, (FlCornerRadius) { want.radius, want.radius, want.radius, want.radius }),
+                    "stroke corner radius scales by min(ui_scale_x, ui_scale)");
+}
+
+UTEST(render_ir, painter_corner_radius_respects_pixel_aspect) {
+    FlArena* arena = arena_new();
+    Painter* p = painter_create(arena);
+    const FlColor white = ui_color(255, 255, 255, 255);
+    const FlStroke stroke = { .width = 2.0f, .color = white };
+
+    painter_begin_frame(
+        p, (PainterFrame) { .ui_scale = 2.0f, .text_scale = 2.0f, .pixel_aspect = 0.5f, .state_arena = arena });
+    void* narrow_slot = nullptr;
+    painter_scope_push(p, &narrow_slot);
+    painter_rect_rounded(p, rect_xywh(10.0f, 10.0f, 20.0f, 20.0f), 8.0f, white);
+    painter_rect_stroke(p, rect_xywh(10.0f, 10.0f, 20.0f, 20.0f), 8.0f, stroke);
+    painter_scope_pop(p);
+    expect_aspect_rounded_and_stroke(
+        utest_result, span_first_record(narrow_slot),
+        (AspectRectExpect) { .rect = rect_xywh(10.0f, 20.0f, 20.0f, 40.0f), .radius = 8.0f, .wx = 2.0f, .wy = 4.0f });
+
+    painter_begin_frame(
+        p, (PainterFrame) { .ui_scale = 1.0f, .text_scale = 1.0f, .pixel_aspect = 2.0f, .state_arena = arena });
+    void* wide_slot = nullptr;
+    painter_scope_push(p, &wide_slot);
+    painter_rect_rounded(p, rect_xywh(10.0f, 10.0f, 20.0f, 20.0f), 8.0f, white);
+    painter_rect_stroke(p, rect_xywh(10.0f, 10.0f, 20.0f, 20.0f), 8.0f, stroke);
+    painter_scope_pop(p);
+    expect_aspect_rounded_and_stroke(
+        utest_result, span_first_record(wide_slot),
+        (AspectRectExpect) { .rect = rect_xywh(20.0f, 10.0f, 40.0f, 20.0f), .radius = 8.0f, .wx = 4.0f, .wy = 2.0f });
+
+    fl_arena_destroy(arena);
+}
+
+static const FlCmdTextRun* record_painter_text_run(Painter* p, FlFontId font, FlTextStyle styled, bool use_styled) {
+    void* slot = nullptr;
+    ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
+        painter_scope_push(p, &slot);
+        if (use_styled) {
+            painter_text_styled(p, 4.0f, 4.0f, FL_S("Hi"), styled, ui_color(255, 255, 255, 255));
+        } else {
+            painter_text(p, 4.0f, 4.0f, FL_S("Hi"), font, ui_color(255, 255, 255, 255));
+        }
+        painter_scope_pop(p);
+    }
+    const FlCmdHeader* h = span_first_record(slot);
+    return (h != nullptr && h->kind == FlCmd_TextRun) ? (const FlCmdTextRun*)(h + 1) : nullptr;
+}
+
+static void check_text_downscale_floor(int* utest_result, FlUiCtx* ctx, FlFontId font) {
+    ui_set_scale_ex(0.25f, 0.25f, 2.0f);
+    ui_update_begin(ctx);
+    const FlTextStyle style_plain = { .font_id = font, .font_size = 16.0f };
+    const FlTextStyle style_spaced = { .font_id = font, .font_size = 16.0f, .letter_spacing = 2.0f };
+    const FlCmdTextRun* plain_run = record_painter_text_run(ctx->painter, font, style_plain, false);
+    const FlCmdTextRun* styled_run = record_painter_text_run(ctx->painter, font, style_spaced, true);
+    ASSERT_TRUE_MSG(plain_run != nullptr && styled_run != nullptr, "both painter runs emitted");
+    const int floor_q4 = (int)font_cache_whole_px_to_q4(8);
+    ASSERT_TRUE_MSG((int)plain_run->size == floor_q4 && (int)styled_run->size == floor_q4,
+                    "painter_text and painter_text_styled enforce the 8px downscale floor");
+
+    const FlTextMetrics m_plain = fl_text_measure(FL_S("Hi"), style_plain);
+    const FlTextMetrics m_spaced = fl_text_measure(FL_S("Hi"), style_spaced);
+    const FlFontMetrics fm = fl_font_metrics(font, 16.0f);
+    ASSERT_NEAR_MSG((double)m_plain.height, (double)fm.line_height, 0.01, "fl_text_measure matches fl_font_metrics");
+    // Logical spacing delta = (letter_spacing * text_scale * pixel_aspect) / (ui_scale * pixel_aspect) = 2.0.
+    ASSERT_NEAR_MSG((double)(m_spaced.width - m_plain.width), 2.0, 0.05,
+                    "fl_text_measure scales letter_spacing with text_scale * pixel_aspect");
+    ui_update_end(ctx, 1.0f / 60.0f);
+}
+
+static void check_text_fractional_spacing(int* utest_result, FlUiCtx* ctx, FlFontId font) {
+    ui_set_scale_ex(1.0f, 0.75f, 2.0f);
+    ui_update_begin(ctx);
+    const FlTextStyle frac_plain = { .font_id = font, .font_size = 16.0f };
+    const FlTextStyle frac_spaced = { .font_id = font, .font_size = 16.0f, .letter_spacing = 1.0f };
+    const FlCmdTextRun* r0 = record_painter_text_run(ctx->painter, font, frac_plain, true);
+    const FlCmdTextRun* r1 = record_painter_text_run(ctx->painter, font, frac_spaced, true);
+    const FlGlyph* g0 = (const FlGlyph*)(r0 + 1);
+    const FlGlyph* g1 = (const FlGlyph*)(r1 + 1);
+    const f32 painted_gap_px = (g1[1].x - g1[0].x) - (g0[1].x - g0[0].x);
+    const f32 measured_gap_px
+        = (fl_text_measure(FL_S("Hi"), frac_spaced).width - fl_text_measure(FL_S("Hi"), frac_plain).width)
+          * ui_scale_x(ctx);
+    ASSERT_NEAR_MSG((double)painted_gap_px, 1.5, 0.01, "painter_text_styled applies fractional spacing * pa");
+    ASSERT_NEAR_MSG((double)measured_gap_px, 1.5, 0.01, "fl_text_measure matches painter_text_styled gap");
+    ui_layout_area_id(ID("lt_plain"), .sizing = { sizing_fit(), sizing_fit() }) {
+        ui_text_styled(FL_S("Hi"), .font_id = font, .font_size = 16, .letter_spacing = 0);
+    }
+    ui_layout_area_id(ID("lt_spaced"), .sizing = { sizing_fit(), sizing_fit() }) {
+        ui_text_styled(FL_S("Hi"), .font_id = font, .font_size = 16, .letter_spacing = 1);
+    }
+    ui_update_end(ctx, 1.0f / 60.0f);
+    FlRect lt0 = { 0 };
+    FlRect lt1 = { 0 };
+    ASSERT_TRUE_MSG(ui_get_element_layout_rect(ui_layout_id_to_clay_id(ID("lt_plain")), &lt0)
+                        && ui_get_element_layout_rect(ui_layout_id_to_clay_id(ID("lt_spaced")), &lt1),
+                    "laid-out text containers measured");
+    ASSERT_NEAR_MSG((double)(lt1.w - lt0.w), 2.0, 0.1,
+                    "laid-out text scales letterSpacing by text_scale * pixel_aspect (u16-snapped in Clay)");
+}
+
+UTEST(render_ir, painter_text_uses_downscale_floor_and_u16_saturation) {
+    ASSERT_EQ_MSG((int)ui_scale_font_px(16, 0.25f), 8, "downscaling keeps the 8px legibility floor");
+    ASSERT_EQ_MSG((int)ui_scale_font_px(6, 0.25f), 6, "authored sizes under 8px are not upscaled");
+    ASSERT_EQ_MSG((int)ui_scale_font_px(20000, 10.0f), (int)UINT16_MAX, "huge scaled sizes saturate to UINT16_MAX");
+
+    FlAppSettings settings
+        = { .window_title = FL_S("painter_text_floor"), .width = 256, .height = 128, .headless = true };
+    FlApp* app = fl_app_create(&settings);
+    ASSERT_TRUE_MSG(app != nullptr, "headless app creation failed");
+    FlUiCtx* ctx = g_ui_ctx;
+    FlFontId font = fl_font_load_default(16);
+    ASSERT_TRUE_MSG(font != FONT_ID_INVALID, "default font loaded");
+
+    check_text_downscale_floor(utest_result, ctx, font);
+
+    // Huge text_scale saturates safely in painter_text output without UB.
+    ui_set_scale_ex(1.0f, 10000.0f, 1.0f);
+    ui_update_begin(ctx);
+    const FlTextStyle style_plain = { .font_id = font, .font_size = 16.0f };
+    const FlCmdTextRun* sat_run = record_painter_text_run(ctx->painter, font, style_plain, false);
+    ASSERT_TRUE_MSG(sat_run != nullptr, "saturated painter_text emitted");
+    ASSERT_EQ_MSG((int)sat_run->size, (int)font_cache_whole_px_to_q4(UINT16_MAX),
+                  "painter_text saturates huge font sizes safely");
+    ui_update_end(ctx, 1.0f / 60.0f);
+
+    check_text_fractional_spacing(utest_result, ctx, font);
+    fl_app_destroy(app);
+}
