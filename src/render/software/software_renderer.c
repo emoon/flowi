@@ -416,10 +416,15 @@ static void render(void* user_data, FlSurface* surface_handle, const FlRenderFra
 
     self->background = background_from_frame(&frame->background);
 
+    SwGlyphCache* glyph_cache = ensure_glyph_cache(self);
+    if (glyph_cache != nullptr) {
+        sw_glyph_cache_begin_frame(glyph_cache);
+    }
+
     UiRenderCommandsArray render_commands = sr_ir_to_render_commands(&(SrIrRequest) {
         .commands_arena = self->frame_arena,
         .state_arena = self->frame_arena_2,
-        .glyph_cache = ensure_glyph_cache(self),
+        .glyph_cache = glyph_cache,
         .ir_commands = frame->commands,
         .ir_bytes = frame->bytes,
         .global_alpha = frame->global_alpha,

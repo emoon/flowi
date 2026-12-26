@@ -6,6 +6,7 @@
 #include <ft2build.h>
 #include FT_FREETYPE_H
 #include <stdatomic.h>
+#include <string.h>
 
 #define MAX_SW_FACES 128
 #define MAX_ATLASES_PER_FACE 16
@@ -18,9 +19,17 @@ typedef struct SwAtlas {
     u32 glyph_count;
     u16 size;
     int line_height; // Line height in 26.6 format at this size
+    u64 last_used_frame;
+    u64 last_used_tick;
     _Atomic FontStatus status;
     FlJobHandle job_handle; // Handle for pending rasterization job (0 if none)
 } SwAtlas;
+
+// Intrusive list node allocated inside a retired atlas arena, freed on the next sw_glyph_cache_begin_frame.
+typedef struct RetiredArena {
+    FlArena* arena;
+    struct RetiredArena* next;
+} RetiredArena;
 
 // SwFace: the SW-side realization state for one shared font id. Sources its inputs (FreeType bytes or
 // default-font scale) from the shared font layer's raster source.
@@ -38,7 +47,7 @@ typedef struct SwFace {
     // Default source
     u16 default_scale;
 
-    _Atomic int atlas_count;
+    int atlas_count;
     SwAtlas atlases[MAX_ATLASES_PER_FACE];
 } SwFace;
 
@@ -49,6 +58,10 @@ struct SwGlyphCache {
     // Render-thread only: backs the on-demand faces and face creation in sw_face_get. Atlas jobs
     // create their own FT_Library (see atlas_rasterize_job); one FT_Library is not safe for concurrent use.
     FT_Library library;
+
+    u64 frame_number;
+    u64 use_clock;
+    RetiredArena* retired_arenas;
 
     SwFace faces[MAX_SW_FACES];
     int face_count;
@@ -69,8 +82,25 @@ SwGlyphCache* sw_glyph_cache_new(struct FlArena* arena, struct FlFontCache* shar
     self->arena = arena_new();
     self->shared = shared;
     self->render_mode = render_mode;
+    self->frame_number = 1;
     FT_Init_FreeType(&self->library);
     return self;
+}
+
+static void reclaim_retired_arenas(SwGlyphCache* self) {
+    RetiredArena* node = self->retired_arenas;
+    self->retired_arenas = nullptr;
+    while (node != nullptr) {
+        FlArena* arena = node->arena;
+        node = node->next;
+        fl_arena_destroy(arena);
+    }
+}
+
+void sw_glyph_cache_begin_frame(SwGlyphCache* self) {
+    FL_VALIDATE(self != nullptr);
+    self->frame_number++;
+    reclaim_retired_arenas(self);
 }
 
 // Create a FreeType face from in-memory font bytes, logging with ctx as context on failure. Returns nullptr
@@ -87,22 +117,20 @@ static FT_Face make_ft_face(FT_Library library, const u8* data, i64 size, const 
     return face;
 }
 
-// Wait for all pending atlas creation jobs to complete before destroying their arenas.
-static void sw_face_wait_atlas_jobs(SwFace* face, int atlas_count) {
-    for_count(j, atlas_count) {
-        FlJobHandle handle = face->atlases[j].job_handle;
-        if (handle != 0 && handle != JOB_HANDLE_IMMEDIATE_COMPLETE) {
-            fl_jobs_wait(handle);
-        }
+static void wait_atlas_job(SwAtlas* atlas) {
+    if (atlas->job_handle != 0 && atlas->job_handle != JOB_HANDLE_IMMEDIATE_COMPLETE) {
+        fl_jobs_wait(atlas->job_handle);
     }
+    atlas->job_handle = 0;
 }
 
 static void sw_face_destroy(SwFace* face) {
-    int atlas_count = atomic_load_explicit(&face->atlas_count, memory_order_acquire);
-    sw_face_wait_atlas_jobs(face, atlas_count);
+    for_count(j, face->atlas_count) {
+        wait_atlas_job(&face->atlases[j]);
+    }
 
-    for_count(j, atlas_count) {
-        if (face->atlases[j].arena) {
+    for_count(j, face->atlas_count) {
+        if (face->atlases[j].arena != nullptr) {
             fl_arena_destroy(face->atlases[j].arena);
         }
     }
@@ -121,6 +149,7 @@ void sw_glyph_cache_destroy(SwGlyphCache* self) {
     for_count(i, self->face_count) {
         sw_face_destroy(&self->faces[i]);
     }
+    reclaim_retired_arenas(self);
 
     if (self->library) {
         FT_Done_FreeType(self->library);
@@ -133,8 +162,13 @@ void sw_glyph_cache_destroy(SwGlyphCache* self) {
     self->face_count = 0;
 }
 
-static FT_Int32 glyph_load_flags(FontRenderMode render_mode) {
-    return FT_LOAD_RENDER | ((render_mode == FontRenderMode_LCD) ? FT_LOAD_TARGET_LCD : FT_LOAD_TARGET_NORMAL);
+static FT_Int32 glyph_load_flags(FT_Face ft_face, FontRenderMode render_mode) {
+    FT_Int32 flags
+        = FT_LOAD_RENDER | ((render_mode == FontRenderMode_LCD) ? FT_LOAD_TARGET_LCD : FT_LOAD_TARGET_NORMAL);
+    if (FT_IS_SCALABLE(ft_face)) {
+        flags |= FT_LOAD_NO_BITMAP;
+    }
+    return flags;
 }
 
 static void glyph_set_metrics(Glyph* glyph, const FT_GlyphSlot slot) {
@@ -144,113 +178,145 @@ static void glyph_set_metrics(Glyph* glyph, const FT_GlyphSlot slot) {
     glyph->height_metrics = slot->metrics.height;
 }
 
-// Bounds-checked copy of an LCD bitmap (3 sub-pixels per pixel) into the glyph's R/G/B planes.
-static void copy_lcd_bitmap_checked(Glyph* glyph, const FT_Bitmap* bitmap) {
-    const int width = bitmap->width;
-    const int height = bitmap->rows;
-    const size_t buffer_size = (size_t)bitmap->rows * (size_t)abs(bitmap->pitch);
-
-    for_count(y, height) {
-        for_count(x, width) {
-            int src_idx = y * bitmap->pitch + x * 3;
-            int dst_idx = y * width + x;
-            const bool in_range = src_idx + 2 < (int)buffer_size && bitmap->buffer;
-            glyph->bitmap_data_r[dst_idx] = in_range ? bitmap->buffer[src_idx + 0] : 0;
-            glyph->bitmap_data_g[dst_idx] = in_range ? bitmap->buffer[src_idx + 1] : 0;
-            glyph->bitmap_data_b[dst_idx] = in_range ? bitmap->buffer[src_idx + 2] : 0;
-        }
+static const u8* ft_bitmap_row(const FT_Bitmap* bitmap, int y) {
+    if (bitmap->pitch >= 0) {
+        return bitmap->buffer + (size_t)y * (size_t)bitmap->pitch;
     }
+    return bitmap->buffer + (size_t)(bitmap->rows - 1 - (unsigned int)y) * (size_t)(-bitmap->pitch);
 }
 
-static void copy_gray_bitmap_checked(Glyph* glyph, const FT_Bitmap* bitmap) {
-    const int width = bitmap->width;
-    const int height = bitmap->rows;
-    const size_t buffer_size = (size_t)bitmap->rows * (size_t)abs(bitmap->pitch);
-
-    for_count(y, height) {
-        for_count(x, width) {
-            int src_idx = y * bitmap->pitch + x;
-            int dst_idx = y * width + x;
-            glyph->bitmap_data_r[dst_idx]
-                = (src_idx < (int)buffer_size && bitmap->buffer) ? bitmap->buffer[src_idx] : 0;
-        }
-    }
-}
-
-// Loads the glyph for char_code into ft_face's glyph slot. Returns nullptr when the font lacks the character or
-// the load fails.
-static FT_GlyphSlot load_char_slot(FT_Face ft_face, int char_code, FontRenderMode render_mode, FT_UInt* glyph_index) {
-    *glyph_index = FT_Get_Char_Index(ft_face, char_code);
-    if (*glyph_index == 0) {
-        return nullptr; // Character not available in font
+static bool glyph_alloc_planes(Glyph* glyph, FlArena* arena, int pixel_width, int height, bool lcd) {
+    if (pixel_width <= 0 || height <= 0 || pixel_width > INT16_MAX || height > INT16_MAX) {
+        return false;
     }
 
-    if (FT_Load_Glyph(ft_face, *glyph_index, glyph_load_flags(render_mode)) != 0) {
-        return nullptr;
-    }
-
-    if (ft_face->glyph == nullptr) {
-        log_error("FT_Load_Glyph succeeded but slot is null for char %d", char_code);
-    }
-    return ft_face->glyph;
-}
-
-static void alloc_glyph_planes(Glyph* glyph, FlArena* arena, int total_pixels, bool lcd) {
+    const size_t total_pixels = (size_t)pixel_width * (size_t)height;
+    glyph->width = (i16)pixel_width;
+    glyph->pixel_width = (i16)pixel_width;
+    glyph->height = (i16)height;
     glyph->bitmap_data_r = arena_alloc_array(arena, u8, total_pixels);
-    glyph->bitmap_data_g = lcd ? arena_alloc_array(arena, u8, total_pixels) : nullptr;
-    glyph->bitmap_data_b = lcd ? arena_alloc_array(arena, u8, total_pixels) : nullptr;
+    if (lcd) {
+        glyph->bitmap_data_g = arena_alloc_array(arena, u8, total_pixels);
+        glyph->bitmap_data_b = arena_alloc_array(arena, u8, total_pixels);
+    }
+    return true;
 }
 
-// Fill one ASCII glyph of an atlas. Glyphs the font lacks or fails to load stay zeroed.
-static void rasterize_ascii_glyph(FT_Face ft_face, SwAtlas* atlas, Glyph* glyph, int char_code,
-                                  FontRenderMode render_mode) {
-    FT_UInt glyph_index;
-    FT_GlyphSlot slot = load_char_slot(ft_face, char_code, render_mode, &glyph_index);
-    if (slot == nullptr) {
+static void copy_lcd_bitmap(Glyph* glyph, const FT_Bitmap* bitmap, FlArena* arena) {
+    const int pixel_width = (int)(bitmap->width / 3);
+    const int height = (int)bitmap->rows;
+    if (!glyph_alloc_planes(glyph, arena, pixel_width, height, true)) {
         return;
     }
 
-    const FT_Bitmap* bitmap = &slot->bitmap;
-    atlas->glyphs[glyph_index] = glyph;
+    for_count(y, height) {
+        const u8* src_row = ft_bitmap_row(bitmap, y);
+        const size_t dst_row = (size_t)y * (size_t)pixel_width;
+        for_count(x, pixel_width) {
+            glyph->bitmap_data_r[dst_row + (size_t)x] = src_row[x * 3 + 0];
+            glyph->bitmap_data_g[dst_row + (size_t)x] = src_row[x * 3 + 1];
+            glyph->bitmap_data_b[dst_row + (size_t)x] = src_row[x * 3 + 2];
+        }
+    }
+}
+
+static void copy_gray_bitmap(Glyph* glyph, const FT_Bitmap* bitmap, FlArena* arena) {
+    const int pixel_width = (int)bitmap->width;
+    const int height = (int)bitmap->rows;
+    if (!glyph_alloc_planes(glyph, arena, pixel_width, height, false)) {
+        return;
+    }
+
+    for_count(y, height) {
+        const u8* src_row = ft_bitmap_row(bitmap, y);
+        memcpy(glyph->bitmap_data_r + (size_t)y * (size_t)pixel_width, src_row, (size_t)pixel_width);
+    }
+}
+
+static void copy_mono_bitmap(Glyph* glyph, const FT_Bitmap* bitmap, FlArena* arena) {
+    const int pixel_width = (int)bitmap->width;
+    const int height = (int)bitmap->rows;
+    if (!glyph_alloc_planes(glyph, arena, pixel_width, height, false)) {
+        return;
+    }
+
+    for_count(y, height) {
+        const u8* src_row = ft_bitmap_row(bitmap, y);
+        u8* dst_row = glyph->bitmap_data_r + (size_t)y * (size_t)pixel_width;
+        for_count(x, pixel_width) {
+            dst_row[x] = (src_row[x >> 3] & (u8)(0x80u >> (x & 7))) ? 255 : 0;
+        }
+    }
+}
+
+// Rasterize one glyph from an already-sized FT_Face into atlas->arena. Shared by both the background ASCII
+// pre-rasterization job and main-thread on-demand rasterization.
+static Glyph* rasterize_glyph(FT_Face ft_face, SwAtlas* atlas, u32 glyph_index, FontRenderMode render_mode) {
+    if (FT_Load_Glyph(ft_face, glyph_index, glyph_load_flags(ft_face, render_mode)) != 0) {
+        return nullptr;
+    }
+
+    FT_GlyphSlot slot = ft_face->glyph;
+    if (slot == nullptr) {
+        return nullptr;
+    }
+
+    Glyph* glyph = arena_alloc_zero(atlas->arena, Glyph);
     glyph_set_metrics(glyph, slot);
 
-    const bool lcd = render_mode == FontRenderMode_LCD;
-    glyph->width = bitmap->width;
-    glyph->height = bitmap->rows;
-
-    // For LCD mode each pixel contains 3 sub-pixels (R, G, B), so divide by 3; grayscale is one value.
-    glyph->pixel_width = lcd ? glyph->width / 3 : glyph->width;
-
-    if (bitmap->width == 0 || bitmap->rows == 0) {
-        return; // Empty glyph
+    const FT_Bitmap* bitmap = &slot->bitmap;
+    if (bitmap->width == 0 || bitmap->rows == 0 || bitmap->buffer == nullptr) {
+        return glyph; // Empty glyph (e.g. space): carries advance, no coverage planes
     }
 
-    alloc_glyph_planes(glyph, atlas->arena, bitmap->width * bitmap->rows, lcd);
-
-    if (lcd && bitmap->pixel_mode == FT_PIXEL_MODE_LCD) {
-        copy_lcd_bitmap_checked(glyph, bitmap);
-    } else {
-        copy_gray_bitmap_checked(glyph, bitmap);
+    switch (bitmap->pixel_mode) {
+        case FT_PIXEL_MODE_LCD:
+            copy_lcd_bitmap(glyph, bitmap, atlas->arena);
+            break;
+        case FT_PIXEL_MODE_GRAY:
+            copy_gray_bitmap(glyph, bitmap, atlas->arena);
+            break;
+        case FT_PIXEL_MODE_MONO:
+            copy_mono_bitmap(glyph, bitmap, atlas->arena);
+            break;
+        default:
+            log_warning("SwGlyphCache: unsupported FreeType bitmap pixel_mode %u", (unsigned int)bitmap->pixel_mode);
+            break;
     }
+
+    return glyph;
 }
-
-// Rasterize ASCII 0-127 into an atlas using a FreeType face.
 
 static void sw_ft_set_size(FT_Face face, u16 size, float pixel_aspect) {
-    FT_Set_Char_Size(face, 0, (FT_F26Dot6)size << 6, (FT_UInt)font_cache_horz_dpi(pixel_aspect), 72);
+    if (FT_Set_Char_Size(face, 0, (FT_F26Dot6)size << 6, (FT_UInt)font_cache_horz_dpi(pixel_aspect), 72) == 0) {
+        return;
+    }
+    if (!FT_IS_SCALABLE(face) && face->num_fixed_sizes > 0) {
+        const int target_26_6 = (int)size << 6;
+        int best = 0;
+        int best_diff = abs((int)face->available_sizes[0].y_ppem - target_26_6);
+        for (int i = 1; i < face->num_fixed_sizes; i++) {
+            int diff = abs((int)face->available_sizes[i].y_ppem - target_26_6);
+            if (diff < best_diff) {
+                best = i;
+                best_diff = diff;
+            }
+        }
+        FT_Select_Size(face, best);
+    }
 }
 
-static void rasterize_and_update_glyph_table(FT_Face ft_face, SwAtlas* atlas, u16 font_size, FontRenderMode render_mode,
-                                             float pixel_aspect) {
-    int ascii_count = 128;
-    Glyph* ascii_glyphs = arena_alloc_array_zero(atlas->arena, Glyph, ascii_count);
+// Rasterize ASCII 0-127 into an atlas using an already-sized FreeType face.
+static void rasterize_and_update_glyph_table(FT_Face ft_face, SwAtlas* atlas, FontRenderMode render_mode) {
     atlas->glyphs = arena_alloc_array_zero(atlas->arena, Glyph*, ft_face->num_glyphs);
     atlas->glyph_count = (u32)ft_face->num_glyphs;
 
-    sw_ft_set_size(ft_face, font_size, pixel_aspect);
-
-    for_count(char_code, ascii_count) {
-        rasterize_ascii_glyph(ft_face, atlas, &ascii_glyphs[char_code], char_code, render_mode);
+    for_count(char_code, 128) {
+        FT_UInt glyph_index = FT_Get_Char_Index(ft_face, (FT_ULong)char_code);
+        if (glyph_index == 0 || glyph_index >= atlas->glyph_count || atlas->glyphs[glyph_index] != nullptr) {
+            continue;
+        }
+        atlas->glyphs[glyph_index] = rasterize_glyph(ft_face, atlas, glyph_index, render_mode);
     }
 }
 
@@ -271,7 +337,7 @@ static bool rasterize_atlas_with_temp_face(FT_Library library, SwFace* face, SwA
 
     sw_ft_set_size(temp_face, size, pixel_aspect);
     atlas->line_height = temp_face->size->metrics.height;
-    rasterize_and_update_glyph_table(temp_face, atlas, size, render_mode, pixel_aspect);
+    rasterize_and_update_glyph_table(temp_face, atlas, render_mode);
 
     FT_Done_Face(temp_face);
     return true;
@@ -298,14 +364,14 @@ static void atlas_rasterize_job(void* user_data, FlJobsWorkerInfo info) {
     FT_Error error = FT_Init_FreeType(&library);
     if (error != 0) {
         log_error("atlas_rasterize_job: FT_Init_FreeType failed: %s (error=%d)", FT_Error_String(error), error);
-        ctx->atlas->status = FontStatus_Failed;
+        atomic_store_explicit(&ctx->atlas->status, FontStatus_Failed, memory_order_release);
         return;
     }
 
     bool success = rasterize_atlas_with_temp_face(library, ctx->face, ctx->atlas, ctx->size, ctx->render_mode,
                                                   ctx->pixel_aspect);
     FT_Done_FreeType(library);
-    ctx->atlas->status = success ? FontStatus_Ready : FontStatus_Failed;
+    atomic_store_explicit(&ctx->atlas->status, success ? FontStatus_Ready : FontStatus_Failed, memory_order_release);
 }
 
 // Unpack the 1-bit font bitmap to a full 128x128 byte array.
@@ -367,7 +433,7 @@ static void build_default_atlas(SwFace* face) {
     atlas->arena = arena_new();
     atlas->size = 8 * scale;             // Base size is 8x8 pixels
     atlas->line_height = 8 * scale * 64; // Convert to 26.6 format
-    atlas->status = FontStatus_Ready;
+    atomic_store_explicit(&atlas->status, FontStatus_Ready, memory_order_release);
     atlas->job_handle = 0;
 
     int ascii_count = 128;
@@ -383,7 +449,7 @@ static void build_default_atlas(SwFace* face) {
         build_default_glyph(glyph, atlas->arena, unpacked_bitmap, char_code, scale);
     }
 
-    atomic_store_explicit(&face->atlas_count, 1, memory_order_release);
+    face->atlas_count = 1;
 }
 
 // Resolve (and lazily create) the SwFace for a shared font id by pulling its raster source from the shared layer.
@@ -417,7 +483,7 @@ static SwFace* sw_face_get(SwGlyphCache* self, FlFontId font_id) {
             face->font_data = src.font_data;
             face->font_data_size = src.font_data_size;
             face->on_demand_face = make_ft_face(self->library, face->font_data, face->font_data_size, "on-demand");
-            atomic_store_explicit(&face->atlas_count, 0, memory_order_release);
+            face->atlas_count = 0;
             break;
         }
         case FlFontRasterKind_Default:
@@ -439,32 +505,88 @@ static void init_on_demand_atlas(SwAtlas* atlas, FT_Face ft_face, float pixel_as
     atlas->line_height = ft_face->size->metrics.height;
     atlas->glyphs = arena_alloc_array_zero(atlas->arena, Glyph*, ft_face->num_glyphs);
     atlas->glyph_count = (u32)ft_face->num_glyphs;
-    atlas->status = FontStatus_Ready;
+    atomic_store_explicit(&atlas->status, FontStatus_Ready, memory_order_release);
 }
 
-// Create a new FreeType atlas at the requested size for an already-resolved face (async job, except for the
-// fallback face, whose atlas is ready at once and rasterizes every glyph on demand).
+// Return the least-recently-used finished atlas, preferring slots unused in current_frame.
+// Falls back to the oldest loading slot if every slot is still loading.
+static SwAtlas* find_evictable_atlas(SwFace* face, u64 current_frame) {
+    SwAtlas* old_frame_lru = nullptr;
+    SwAtlas* finished_lru = nullptr;
+    SwAtlas* any_lru = nullptr;
 
-static SwAtlas* create_atlas_at_size(SwGlyphCache* self, SwFace* face, u16 size) {
-    int atlas_index = atomic_fetch_add_explicit(&face->atlas_count, 1, memory_order_acq_rel);
-    if (atlas_index >= MAX_ATLASES_PER_FACE) {
-        atomic_fetch_sub_explicit(&face->atlas_count, 1, memory_order_release);
-        log_error("SwFace has reached max atlas count (%d)", MAX_ATLASES_PER_FACE);
-        return nullptr;
+    for_count(i, face->atlas_count) {
+        SwAtlas* candidate = &face->atlases[i];
+        if (any_lru == nullptr || candidate->last_used_tick < any_lru->last_used_tick) {
+            any_lru = candidate;
+        }
+        if (atomic_load_explicit(&candidate->status, memory_order_acquire) == FontStatus_Loading) {
+            continue;
+        }
+        if (finished_lru == nullptr || candidate->last_used_tick < finished_lru->last_used_tick) {
+            finished_lru = candidate;
+        }
+        if (candidate->last_used_frame < current_frame
+            && (old_frame_lru == nullptr || candidate->last_used_tick < old_frame_lru->last_used_tick)) {
+            old_frame_lru = candidate;
+        }
     }
 
-    SwAtlas* atlas = &face->atlases[atlas_index];
+    if (old_frame_lru != nullptr) {
+        return old_frame_lru;
+    }
+    return finished_lru != nullptr ? finished_lru : any_lru;
+}
+
+static void retire_or_destroy_atlas_arena(SwGlyphCache* self, SwAtlas* atlas) {
+    if (atlas->arena == nullptr) {
+        return;
+    }
+    if (atlas->last_used_frame < self->frame_number) {
+        fl_arena_destroy(atlas->arena);
+    } else {
+        RetiredArena* node = arena_alloc(atlas->arena, RetiredArena);
+        node->arena = atlas->arena;
+        node->next = self->retired_arenas;
+        self->retired_arenas = node;
+    }
+    atlas->arena = nullptr;
+}
+
+static SwAtlas* acquire_atlas_slot(SwGlyphCache* self, SwFace* face, bool* out_evicted) {
+    if (face->atlas_count < MAX_ATLASES_PER_FACE) {
+        *out_evicted = false;
+        SwAtlas* atlas = &face->atlases[face->atlas_count++];
+        *atlas = (SwAtlas) { 0 };
+        return atlas;
+    }
+
+    *out_evicted = true;
+    SwAtlas* victim = find_evictable_atlas(face, self->frame_number);
+    wait_atlas_job(victim);
+    retire_or_destroy_atlas_arena(self, victim);
+    *victim = (SwAtlas) { 0 };
+    return victim;
+}
+
+// Create a new FreeType atlas at the requested size for an already-resolved face. Initial slots rasterize ASCII
+// asynchronously; fallback faces and evicted slots initialize synchronously for on-demand rasterization.
+
+static SwAtlas* create_atlas_at_size(SwGlyphCache* self, SwFace* face, u16 size) {
+    bool evicted = false;
+    SwAtlas* atlas = acquire_atlas_slot(self, face, &evicted);
+
     atlas->arena = arena_new();
     atlas->size = size;
 
     const float pixel_aspect = font_cache_get_pixel_aspect(self->shared);
 
-    if (face->on_demand_face != nullptr && font_cache_is_fallback_font(self->shared, face->id)) {
+    if (face->on_demand_face != nullptr && (evicted || font_cache_is_fallback_font(self->shared, face->id))) {
         init_on_demand_atlas(atlas, face->on_demand_face, pixel_aspect);
         return atlas;
     }
 
-    atlas->status = FontStatus_Loading;
+    atomic_store_explicit(&atlas->status, FontStatus_Loading, memory_order_relaxed);
 
     AtlasRasterizeContext* ctx = jobs_context_alloc(AtlasRasterizeContext);
     ctx->face = face;
@@ -485,87 +607,26 @@ static SwAtlas* create_atlas_at_size(SwGlyphCache* self, SwFace* face, u16 size)
 static SwAtlas* get_or_create_atlas(SwGlyphCache* self, SwFace* face, u16 size) {
     // Bitmap and default fonts are single fixed-size atlases.
     if (face->kind != FlFontRasterKind_FreeType) {
-        return atomic_load_explicit(&face->atlas_count, memory_order_acquire) > 0 ? &face->atlases[0] : nullptr;
+        return face->atlas_count > 0 ? &face->atlases[0] : nullptr;
     }
 
-    int current_count = atomic_load_explicit(&face->atlas_count, memory_order_acquire);
-    for_count(i, current_count) {
+    SwAtlas* atlas = nullptr;
+    for_count(i, face->atlas_count) {
         if (face->atlases[i].size == size) {
-            return &face->atlases[i];
+            atlas = &face->atlases[i];
+            break;
         }
     }
 
-    return create_atlas_at_size(self, face, size);
-}
-
-static void copy_lcd_bitmap(Glyph* glyph, const FT_Bitmap* bitmap, FlArena* arena) {
-    const int total_pixels = bitmap->width * bitmap->rows;
-    glyph->bitmap_data_r = arena_alloc_array(arena, u8, total_pixels);
-    glyph->bitmap_data_g = arena_alloc_array(arena, u8, total_pixels);
-    glyph->bitmap_data_b = arena_alloc_array(arena, u8, total_pixels);
-
-    const int lcd_width = bitmap->width / 3;
-    glyph->width = lcd_width;
-    glyph->pixel_width = lcd_width;
-
-    for (int y = 0; y < (int)bitmap->rows; y++) {
-        for (int x = 0; x < lcd_width; x++) {
-            int src_idx = y * bitmap->pitch + x * 3;
-            int dst_idx = y * lcd_width + x;
-            glyph->bitmap_data_r[dst_idx] = bitmap->buffer[src_idx + 0];
-            glyph->bitmap_data_g[dst_idx] = bitmap->buffer[src_idx + 1];
-            glyph->bitmap_data_b[dst_idx] = bitmap->buffer[src_idx + 2];
-        }
-    }
-}
-
-static void copy_gray_bitmap(Glyph* glyph, const FT_Bitmap* bitmap, FlArena* arena) {
-    glyph->bitmap_data_r = arena_alloc_array(arena, u8, bitmap->width * bitmap->rows);
-    glyph->bitmap_data_g = nullptr;
-    glyph->bitmap_data_b = nullptr;
-
-    for (int y = 0; y < (int)bitmap->rows; y++) {
-        for (int x = 0; x < (int)bitmap->width; x++) {
-            int src_idx = y * bitmap->pitch + x;
-            int dst_idx = y * bitmap->width + x;
-            glyph->bitmap_data_r[dst_idx] = bitmap->buffer[src_idx];
-        }
-    }
-}
-
-// Rasterize a single glyph from a FreeType face (on-demand path for glyphs the atlas job did not rasterize).
-
-static Glyph* rasterize_glyph_from_face(SwGlyphCache* self, SwAtlas* atlas, FT_Face ft_face, u32 glyph_index) {
-    sw_ft_set_size(ft_face, atlas->size, font_cache_get_pixel_aspect(self->shared));
-
-    if (FT_Load_Glyph(ft_face, glyph_index, glyph_load_flags(self->render_mode)) != 0) {
-        return nullptr;
+    if (atlas == nullptr) {
+        atlas = create_atlas_at_size(self, face, size);
     }
 
-    FT_GlyphSlot slot = ft_face->glyph;
-    if (slot == nullptr) {
-        return nullptr;
+    if (atlas != nullptr) {
+        atlas->last_used_frame = self->frame_number;
+        atlas->last_used_tick = ++self->use_clock;
     }
-
-    const FT_Bitmap* bitmap = &slot->bitmap;
-
-    Glyph* glyph = arena_alloc_zero(atlas->arena, Glyph);
-    glyph_set_metrics(glyph, slot);
-    glyph->width = bitmap->width;
-    glyph->height = bitmap->rows;
-    glyph->pixel_width = bitmap->width;
-
-    if (bitmap->width == 0 || bitmap->rows == 0) {
-        return glyph; // Empty glyph (like space): still valid, with no bitmap data
-    }
-
-    if (self->render_mode == FontRenderMode_LCD && bitmap->pixel_mode == FT_PIXEL_MODE_LCD) {
-        copy_lcd_bitmap(glyph, bitmap, atlas->arena);
-    } else {
-        copy_gray_bitmap(glyph, bitmap, atlas->arena);
-    }
-
-    return glyph;
+    return atlas;
 }
 
 const Glyph* sw_glyph_cache_get(SwGlyphCache* self, FlFontId font_id, u16 font_size, u32 glyph_index) {
@@ -575,7 +636,7 @@ const Glyph* sw_glyph_cache_get(SwGlyphCache* self, FlFontId font_id, u16 font_s
     }
 
     SwAtlas* atlas = get_or_create_atlas(self, face, font_size);
-    if (atlas == nullptr || atlas->status != FontStatus_Ready) {
+    if (atlas == nullptr || atomic_load_explicit(&atlas->status, memory_order_acquire) != FontStatus_Ready) {
         return nullptr;
     }
 
@@ -585,11 +646,28 @@ const Glyph* sw_glyph_cache_get(SwGlyphCache* self, FlFontId font_id, u16 font_s
 
     Glyph* glyph = atlas->glyphs[glyph_index];
     if (glyph == nullptr && face->on_demand_face != nullptr) {
-        glyph = rasterize_glyph_from_face(self, atlas, face->on_demand_face, glyph_index);
+        sw_ft_set_size(face->on_demand_face, atlas->size, font_cache_get_pixel_aspect(self->shared));
+        glyph = rasterize_glyph(face->on_demand_face, atlas, glyph_index, self->render_mode);
         atlas->glyphs[glyph_index] = glyph;
     }
 
     return glyph;
+}
+
+bool sw_glyph_cache_has_atlas(const SwGlyphCache* self, FlFontId font_id, u16 font_size) {
+    for_count(i, self->face_count) {
+        const SwFace* face = &self->faces[i];
+        if (face->id != font_id) {
+            continue;
+        }
+        for_count(j, face->atlas_count) {
+            if (face->atlases[j].size == font_size) {
+                return true;
+            }
+        }
+        return false;
+    }
+    return false;
 }
 
 // Default fallback font data (MICROKNIGHT 8x8 bitmap font)
