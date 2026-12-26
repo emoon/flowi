@@ -8,6 +8,7 @@
 #include <core/log.h>
 #include <core/os/os.h>
 #include <core/utf8.h>
+#include <math.h>
 #include <vfs/vfs.h>
 #include <ft2build.h>
 #include FT_FREETYPE_H
@@ -23,6 +24,8 @@
 #define PRINTABLE_COUNT 95
 #define SHAPED_RUN_CACHE_BYTES MB(4)
 
+void (*g_font_cache_test_before_destroy_face)(FlFontId id) = nullptr;
+
 typedef struct CachedGlyph {
     int advance;
     u16 glyph_index;
@@ -34,6 +37,7 @@ typedef struct FontFace {
     FlFontRasterKind kind;
     FlFontId id;
     _Atomic FontStatus status;
+    _Atomic bool load_in_flight;
     FlVfsHandle vfs_handle;
     u16 size; // Nominal size (FreeType: load size; default: 8*scale)
 
@@ -101,12 +105,13 @@ FlFontCache* font_cache_new(FlArena* arena) {
 
 u16 font_cache_quantize_size(u16 size) {
     if (size < 30) {
-        return (size + 1) & ~1; // Round to nearest 2px
-    } else if (size < 60) {
-        return (size + 2) & ~3; // Round to nearest 4px
-    } else {
-        return (size + 4) & ~7; // Round to nearest 8px
+        return (u16)(((u32)size + 1u) & ~1u); // Round to nearest 2px
     }
+    if (size < 60) {
+        return (u16)(((u32)size + 2u) & ~3u); // Round to nearest 4px
+    }
+    u32 quantized = ((u32)size + 4u) & ~7u; // Round to nearest 8px
+    return quantized > UINT16_MAX ? (u16)(UINT16_MAX & ~7u) : (u16)quantized;
 }
 
 // Quarter-pixel size key for the fractional-size text path: round(size × 4). The same key drives measurement
@@ -197,18 +202,18 @@ static bool face_init_freetype_from_bytes(FlFontCache* cache, FontFace* face, Fo
 
 static FlVfsData font_load_callback(void* data, i64 size, void* user_data) {
     FontLoadContext* ctx = (FontLoadContext*)user_data;
+    FlVfsData result = { .success = false };
 
     // A failed read calls in with no data; the face must reach a terminal status or pollers wait forever.
     if (!data || size <= 0) {
         ctx->face->status = FontStatus_Failed;
-        return (FlVfsData) { .success = false };
+    } else if (face_init_freetype_from_bytes(ctx->cache, ctx->face, (FontBytes) { .data = data, .size = size },
+                                             ctx->font_size)) {
+        result = (FlVfsData) { .data = nullptr, .size = 0, .success = true };
     }
 
-    if (!face_init_freetype_from_bytes(ctx->cache, ctx->face, (FontBytes) { .data = data, .size = size },
-                                       ctx->font_size)) {
-        return (FlVfsData) { .success = false };
-    }
-    return (FlVfsData) { .data = nullptr, .size = 0, .success = true };
+    atomic_store_explicit(&ctx->face->load_in_flight, false, memory_order_release);
+    return result;
 }
 
 // Claim the next face slot and stamp the fields every load path sets identically. Returns nullptr when the
@@ -243,9 +248,11 @@ FlFontId font_cache_load_font(FlFontCache* self, FlVfsMount* mount, FlString rel
     ctx->face = face;
     ctx->font_size = font_size;
 
+    atomic_store_explicit(&face->load_in_flight, true, memory_order_release);
     face->vfs_handle = vfs_mount_read_all(mount, relative_path, .callback = font_load_callback, .user_data = ctx);
 
     if (face->vfs_handle == FL_VFS_HANDLE_INVALID) {
+        atomic_store_explicit(&face->load_in_flight, false, memory_order_relaxed);
         log_error("Failed to start async font load for %S", relative_path);
         face->status = FontStatus_Failed;
         return FONT_ID_INVALID;
@@ -322,19 +329,30 @@ static FontFace* find_face_by_id(FlFontCache* cache, FlFontId font_id) {
     return nullptr;
 }
 
-void font_cache_set_fallback_font(FlFontCache* self, FlFontId font_id) {
-    FontFace* face = find_face_by_id(self, font_id);
-    if (face != nullptr) {
-        self->fallback_face = face;
-        shaped_run_cache_clear(self->shaped_runs);
-        // Cached glyphs depend on the fallback face.
-        for_count(i, self->face_count) {
-            self->faces[i].ascii_glyphs_size = 0;
-            if (self->faces[i].glyph_cache.base.buckets != nullptr) {
-                hashmap_clear(&self->faces[i].glyph_cache);
-            }
+static void clear_cached_glyphs(FlFontCache* self, bool clear_fixed_advances) {
+    shaped_run_cache_clear(self->shaped_runs);
+    for_count(i, self->face_count) {
+        FontFace* entry = &self->faces[i];
+        if (entry->status != FontStatus_Ready) {
+            continue;
+        }
+        entry->ascii_glyphs_size = 0;
+        if (entry->glyph_cache.base.buckets != nullptr) {
+            hashmap_clear(&entry->glyph_cache);
+        }
+        if (clear_fixed_advances && entry->fixed_advances.base.buckets != nullptr) {
+            hashmap_clear(&entry->fixed_advances);
         }
     }
+}
+
+void font_cache_set_fallback_font(FlFontCache* self, FlFontId font_id) {
+    FontFace* face = find_face_by_id(self, font_id);
+    if (face == nullptr) {
+        return;
+    }
+    self->fallback_face = face;
+    clear_cached_glyphs(self, false);
 }
 
 bool font_cache_is_fallback_font(FlFontCache* self, FlFontId font_id) {
@@ -346,26 +364,38 @@ FontStatus font_cache_get_font_status(FlFontCache* self, FlFontId font_id) {
     return face != nullptr ? face->status : FontStatus_Failed;
 }
 
+static void drain_face_load(FontFace* face) {
+    if (face->vfs_handle != FL_VFS_HANDLE_INVALID) {
+        // fl_vfs_close does not wait for a running read; drain before destroying faces or arenas.
+        fl_vfs_wait(face->vfs_handle);
+        fl_vfs_close(face->vfs_handle);
+        face->vfs_handle = FL_VFS_HANDLE_INVALID;
+    }
+    while (atomic_load_explicit(&face->load_in_flight, memory_order_acquire)) {
+        fl_os_sleep_us(100);
+    }
+}
+
+static void destroy_face(FontFace* face) {
+    if (face->metrics_face) {
+        if (g_font_cache_test_before_destroy_face != nullptr) {
+            g_font_cache_test_before_destroy_face(face->id);
+        }
+        FT_Done_Face(face->metrics_face);
+    }
+    if (face->arena) {
+        fl_arena_destroy(face->arena);
+    }
+}
+
 void font_cache_destroy(FlFontCache* self) {
     FL_VALIDATE(self != nullptr);
 
     for_count(i, self->face_count) {
-        FontFace* face = &self->faces[i];
-
-        if (face->vfs_handle != FL_VFS_HANDLE_INVALID) {
-            // fl_vfs_close does not wait for a running read, and its callback writes into face and the context in
-            // self->arena, both destroyed below.
-            fl_vfs_wait(face->vfs_handle);
-            fl_vfs_close(face->vfs_handle);
-            face->vfs_handle = FL_VFS_HANDLE_INVALID;
-        }
-
-        if (face->metrics_face) {
-            FT_Done_Face(face->metrics_face);
-        }
-        if (face->arena) {
-            fl_arena_destroy(face->arena);
-        }
+        drain_face_load(&self->faces[i]);
+    }
+    for_count(i, self->face_count) {
+        destroy_face(&self->faces[i]);
     }
 
     if (self->library) {
@@ -383,25 +413,27 @@ void font_cache_destroy(FlFontCache* self) {
     self->face_count = 0;
 }
 
+static bool face_load_completed(const FontFace* face) {
+    return fl_vfs_is_ready(face->vfs_handle) || !atomic_load_explicit(&face->load_in_flight, memory_order_acquire);
+}
+
 void font_cache_update(FlFontCache* self) {
     for_count(i, self->face_count) {
         FontFace* face = &self->faces[i];
 
-        if (face->status == FontStatus_Loading && face->vfs_handle != FL_VFS_HANDLE_INVALID) {
-            if (fl_vfs_is_ready(face->vfs_handle)) {
-                FlVfsData data = fl_vfs_get_data(face->vfs_handle);
-
-                if (!data.success) {
-                    log_error("Font loading failed for FlFontId %d", face->id);
-                    face->status = FontStatus_Failed;
-                } else {
-                    log_info("Font loaded successfully for FlFontId %d", face->id);
-                }
-
-                fl_vfs_close(face->vfs_handle);
-                face->vfs_handle = FL_VFS_HANDLE_INVALID;
-            }
+        if (face->vfs_handle == FL_VFS_HANDLE_INVALID || !face_load_completed(face)) {
+            continue;
         }
+
+        if (face->status != FontStatus_Ready) {
+            log_error("Font loading failed for FlFontId %d", face->id);
+            face->status = FontStatus_Failed;
+        } else {
+            log_info("Font loaded successfully for FlFontId %d", face->id);
+        }
+
+        fl_vfs_close(face->vfs_handle);
+        face->vfs_handle = FL_VFS_HANDLE_INVALID;
     }
 }
 
@@ -465,20 +497,7 @@ void font_cache_set_pixel_aspect(FlFontCache* self, float pixel_aspect) {
         return;
     }
     self->pixel_aspect = pa;
-    shaped_run_cache_clear(self->shaped_runs);
-    for_count(i, self->face_count) {
-        FontFace* face = &self->faces[i];
-        if (face->status != FontStatus_Ready) {
-            continue;
-        }
-        face->ascii_glyphs_size = 0;
-        if (face->glyph_cache.base.buckets != nullptr) {
-            hashmap_clear(&face->glyph_cache);
-        }
-        if (face->fixed_advances.base.buckets != nullptr) {
-            hashmap_clear(&face->fixed_advances);
-        }
-    }
+    clear_cached_glyphs(self, true);
 }
 
 float font_cache_get_pixel_aspect(const FlFontCache* self) {
@@ -874,14 +893,22 @@ FlShapedRun font_cache_shape_run(FlFontCache* self, FlFontId font_id, u16 size_q
     return shape_run_into(&run, text, self->shape_arena);
 }
 
+static bool is_valid_tab_width(float tab_width) {
+    return isfinite(tab_width) && tab_width > 0.0f;
+}
+
 // The tab stop in 26.6 pixels: `columns` widths of a space at this size.
 static i64 tab_stop_26_6(FlFontCache* self, FlFontId font_id, u16 size_q4, float columns) {
-    return (i64)((float)font_cache_get_glyph_advance_q4(self, font_id, size_q4, ' ') * columns);
+    const double stop = (double)font_cache_get_glyph_advance_q4(self, font_id, size_q4, ' ') * (double)columns;
+    if (!(stop > 0.0) || stop >= (double)INT32_MAX) {
+        return 0;
+    }
+    return (i64)stop;
 }
 
 FlShapedRun font_cache_shape_line(FlFontCache* self, FlFontId font_id, u16 size_q4, TabbedLine line) {
     const FlShapedRun shaped = font_cache_shape_run(self, font_id, size_q4, line.text);
-    if (line.tab_width <= 0.0f || !shaped_run_text_has_tab(line.text)) {
+    if (!is_valid_tab_width(line.tab_width) || !shaped_run_text_has_tab(line.text)) {
         return shaped;
     }
     const FontGlyphRef space = font_cache_resolve_glyph(self, font_id, ' ');
@@ -924,10 +951,12 @@ FlTextMetrics font_cache_measure_text(FlFontCache* self, FlString text, FlTextSt
         return out;
     }
 
-    AdvanceRun run = { .cache = self, .face = face, .q4 = q4, .may_claim_row = false };
-    FlShapedRun shaped = measure_run(&run, text);
-    if (style.tab_width > 0.0f && shaped_run_text_has_tab(text)) {
+    FlShapedRun shaped;
+    if (is_valid_tab_width(style.tab_width) && shaped_run_text_has_tab(text)) {
         shaped = font_cache_shape_line(self, face->id, q4, (TabbedLine) { text, style.tab_width });
+    } else {
+        AdvanceRun run = { .cache = self, .face = face, .q4 = q4, .may_claim_row = false };
+        shaped = measure_run(&run, text);
     }
     out.width = (float)shaped.width / 64.0f;
     if (shaped.count > 1) {

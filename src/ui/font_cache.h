@@ -138,7 +138,8 @@ typedef struct FlShapedRun {
 FlShapedRun font_cache_shape_run(FlFontCache* self, FlFontId font_id, u16 size_q4, FlString text);
 
 // One line of text and how its tabs are laid out: each tab moves the pen to the next multiple of `tab_width` space
-// advances, counted from the start of the string. A `tab_width` of 0 or less leaves tabs as shaped.
+// advances, counted from the start of the string. A non-positive, non-finite, or overflowing `tab_width` leaves
+// tabs as shaped.
 typedef struct TabbedLine {
     FlString text;
     float tab_width;
@@ -186,3 +187,6 @@ static inline u32 font_cache_horz_dpi(float pixel_aspect) {
     const float dpi = 72.0f * pixel_aspect + 0.5f;
     return dpi >= 1.0f ? (u32)dpi : 72u;
 }
+
+// Test seam, nullptr in production: invoked on the main thread right before FT_Done_Face in font_cache_destroy.
+extern void (*g_font_cache_test_before_destroy_face)(FlFontId id);
