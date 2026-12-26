@@ -11,5 +11,7 @@ error[E0308]: mismatched types
 note: associated function defined here
  --> src/vfs/mount.rs
   |
+  | impl Vfs {
+...
   |     pub fn init(arena: &crate::BaseArena) -> bool {
   |            ^^^^
