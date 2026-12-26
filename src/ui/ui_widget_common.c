@@ -1,11 +1,13 @@
 // Widget prologue and the shared widget-flag constant. The seam it exposes lives in ui_widget_internal.h.
 
 #include "ui.h"
+#include "painter.h"
 #include "ui_private.h"
 #include "ui_widget_internal.h"
 #include "ui_variant_helpers.h"
 #include <core/core.h>
 #include <core/math.h>
+#include <math.h>
 
 const FlItemFlags STANDARD_WIDGET_FLAGS = FlItemFlags_clickable | FlItemFlags_focusable | FlItemFlags_hot_animation
                                           | FlItemFlags_active_animation | FlItemFlags_focus_animation;
@@ -36,4 +38,50 @@ UiWidgetState ui_widget_prepare(FlString label, FlWidgetConfig cfg, FlItemFlags 
     UiWidgetState w = ui_widget_begin(label, cfg, flags);
     w.colors = fl_resolve_widget_colors(variant, cfg.color, cfg.text_color, w.item, &w.theme, animate_text);
     return w;
+}
+
+typedef struct ChevronGeom {
+    float left;
+    float top;
+    float depth;
+    float axis_room;
+    FlColor color;
+} ChevronGeom;
+
+static void fill_down_chevron(const ChevronGeom* g, int n, FlColoredRect* bars) {
+    for_count(i, n) {
+        const float step = (float)i;
+        const float span = fminf((g->depth - step) * 2.0f, fmaxf(0.0f, g->axis_room - step));
+        bars[i] = (FlColoredRect) { .x = g->left + step, .y = g->top + step, .w = span, .h = 1.0f, .color = g->color };
+    }
+}
+
+static void fill_horizontal_chevron(const ChevronGeom* g, int n, bool right, FlColoredRect* bars) {
+    for_count(i, n) {
+        const float step = (float)i;
+        const float span = fminf((g->depth - step) * 2.0f, fmaxf(0.0f, g->axis_room - step));
+        const float x = right ? (g->left + step) : (g->left + g->depth - 1.0f - step);
+        bars[i] = (FlColoredRect) { .x = x, .y = g->top + step, .w = 1.0f, .h = span, .color = g->color };
+    }
+}
+
+void ui_draw_stepped_chevron(UiChevronDir dir, float box_w, float box_h, int steps, FlColor color) {
+    const int n = clamp(steps, 1, 8);
+    const float depth = (float)n;
+    const bool down = dir == UiChevronDir_Down;
+    ChevronGeom g = {
+        .left = fmaxf(0.0f, down ? floorf(box_w * 0.5f) - depth : floorf((box_w - depth) * 0.5f)),
+        .top = fmaxf(0.0f, down ? floorf((box_h - depth) * 0.5f) : floorf(box_h * 0.5f) - depth),
+        .depth = depth,
+        .color = color,
+    };
+    g.axis_room = fmaxf(0.0f, down ? (box_w - g.left) : (box_h - g.top));
+
+    FlColoredRect bars[8];
+    if (down) {
+        fill_down_chevron(&g, n, bars);
+    } else {
+        fill_horizontal_chevron(&g, n, dir == UiChevronDir_Right, bars);
+    }
+    painter_rects(g_ui_ctx->painter, bars, (u32)n);
 }

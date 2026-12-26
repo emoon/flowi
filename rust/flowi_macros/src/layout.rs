@@ -219,8 +219,8 @@ impl Container {
         })
     }
 
-    /// Build the ScrollAreaConfig literal for [`scroll`]. Sizing defaults to
-    /// Grow/Grow (the engine's scroll-area default).
+    /// Build the ScrollAreaConfig literal for [`scroll`]. Omitted fields fall back to
+    /// `ScrollAreaConfig::default()`.
     fn scroll_config(&self) -> syn::Result<TokenStream2> {
         let f = &self.fields;
         f.check_keys(&[
@@ -237,21 +237,27 @@ impl Container {
             "speed",
         ])?;
 
-        let width = f.bare_or("width", default_grow);
-        let height = f.bare_or("height", default_grow);
-        let direction = f.paren_or("direction", || {
-            quote! { ::flowi::LayoutDirection::TopToBottom }
+        let width = f.bare_or("width", || scroll_default_field(quote! { sizing.width }));
+        let height = f.bare_or("height", || scroll_default_field(quote! { sizing.height }));
+        let direction = f.paren_or("direction", || scroll_default_field(quote! { direction }));
+        let gap = f.paren_or("gap", || scroll_default_field(quote! { child_gap }));
+        let padding = f.lower_or("padding", padding_tokens, || {
+            scroll_default_field(quote! { padding })
         });
-        let gap = f.paren_or("gap", default_gap);
-        let padding = f.lower_or("padding", padding_tokens, zero_padding);
-        let color = f.try_lower_or("color", color_tokens, transparent)?;
-        let radius = f.lower_or("radius", radius_tokens, zero_radius);
-        let scrollbar = f.paren_or("scrollbar", || quote! { false });
+        let color = f.try_lower_or("color", color_tokens, || {
+            scroll_default_field(quote! { background_color })
+        })?;
+        let radius = f.lower_or("radius", radius_tokens, || {
+            scroll_default_field(quote! { corner_radius })
+        });
+        let scrollbar = f.paren_or("scrollbar", || {
+            scroll_default_field(quote! { show_scrollbar })
+        });
         let scrollbar_mode = f.paren_or("scrollbar_mode", || {
-            quote! { ::flowi::ScrollbarDisplayMode::Auto }
+            scroll_default_field(quote! { scrollbar_mode })
         });
-        let smooth = f.paren_or("smooth", || quote! { true });
-        let speed = f.paren_or("speed", || quote! { 30.0f32 });
+        let smooth = f.paren_or("smooth", || scroll_default_field(quote! { smooth_scroll }));
+        let speed = f.paren_or("speed", || scroll_default_field(quote! { scroll_speed }));
 
         Ok(quote! {
             ::flowi::ScrollAreaConfig {
@@ -268,6 +274,11 @@ impl Container {
             }
         })
     }
+}
+
+/// A field of the neutral `ScrollAreaConfig`, the value an omitted `scroll!` field takes.
+fn scroll_default_field(field: TokenStream2) -> TokenStream2 {
+    quote! { <::flowi::ScrollAreaConfig as ::core::default::Default>::default().#field }
 }
 
 /// A field of the neutral `LayoutConfig`, the value an omitted macro field takes.

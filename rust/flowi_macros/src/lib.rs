@@ -265,6 +265,37 @@ mod tests {
     }
 
     #[test]
+    fn scroll_macro_defaults_delegate_to_scroll_area_config_default() {
+        let c = Container {
+            id: Some(syn::parse_str("\"scroller\"").unwrap()),
+            fields: Fields::default(),
+            body: None,
+        };
+        let tokens = c.expand_scroll().unwrap().to_string();
+        for field in [
+            "sizing . width",
+            "sizing . height",
+            "direction",
+            "child_gap",
+            "padding",
+            "background_color",
+            "corner_radius",
+            "show_scrollbar",
+            "scrollbar_mode",
+            "smooth_scroll",
+            "scroll_speed",
+        ] {
+            let needle = format!(
+                "< :: flowi :: ScrollAreaConfig as :: core :: default :: Default > :: default () . {field}"
+            );
+            assert!(
+                tokens.contains(&needle),
+                "scroll! default for {field} should delegate to core::default::Default, got: {tokens}"
+            );
+        }
+    }
+
+    #[test]
     fn unnamed_layout_uses_start_auto() {
         for kind in [
             LayoutKind::Layout,

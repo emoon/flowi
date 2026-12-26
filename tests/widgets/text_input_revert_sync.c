@@ -133,6 +133,10 @@ UTEST(input, text_input_single_line_paste_and_keep_snapshot_preserve_revert) {
     live_sync_escape(app, &st);
     EXPECT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("orig")),
                     "Escape restores pre-edit snapshot after set_text_keep_snapshot");
+    const u32 input_clay_id = ui_layout_id_to_clay_id(ID("live_sync_input"));
+    const ItemState* item = hashmap_get(&g_ui_ctx->shared->item_state, input_clay_id);
+    EXPECT_TRUE_MSG(item != nullptr && !item->state.focused && fabsf(item->state.focused_t) < 1e-6f,
+                    "Escape revert clears both focused and focused_t");
 
     fl_text_input_destroy(st.input);
     fl_app_destroy(app);

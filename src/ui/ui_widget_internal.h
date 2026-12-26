@@ -8,6 +8,8 @@
 #include "ui.h"
 #include "ui_private.h"
 #include "ui_variant_helpers.h"
+#include <float.h>
+#include <math.h>
 
 // Per-item id seed for multi-item widgets (radio group, tab strip): hash a stable per-instance key (typically the
 // caller's selection-storage pointer; a dock leaf passes its node id) with the item index. The seed feeds
@@ -32,6 +34,38 @@ static inline FlColor ui_hit_testable(FlColor color, u8 min_alpha) {
     return color;
 }
 
+// Return value clamped to max_value when it is finite and strictly positive, otherwise fallback.
+static inline float ui_clamp_positive_or(float value, float fallback, float max_value) {
+    if (value > 0.0f && isfinite(value)) {
+        return value < max_value ? value : max_value;
+    }
+    return fallback;
+}
+
+// Resolve a FlWidgetSize token to its logical height, falling back to default_height for Default/unknown values.
+static inline float ui_widget_size_height(FlWidgetSize size, float default_height) {
+    switch (size) {
+        case FlWidgetSize_SM:
+            return (float)FlWidgetHeight_SM;
+        case FlWidgetSize_MD:
+            return (float)FlWidgetHeight_MD;
+        case FlWidgetSize_LG:
+            return (float)FlWidgetHeight_LG;
+        case FlWidgetSize_Default:
+        default:
+            return default_height;
+    }
+}
+
+typedef enum UiChevronDir {
+    UiChevronDir_Left,
+    UiChevronDir_Right,
+    UiChevronDir_Down,
+} UiChevronDir;
+
+// Draw a stepped-bar chevron centered in (box_w, box_h) with steps clamped to [1, 8]. (body in ui_widget_common.c)
+void ui_draw_stepped_chevron(UiChevronDir dir, float box_w, float box_h, int steps, FlColor color);
+
 // The flags every interactive widget opts into: clickable + focusable + the three state animations (hot,
 // active, focus).
 extern const FlItemFlags STANDARD_WIDGET_FLAGS;
@@ -51,6 +85,10 @@ FlLayoutId resolve_widget_id(FlString fallback, FlString id_override, i32 id_ind
 // Look up a widget's persisted per-item state by layout id; nullptr when no item state exists for the id.
 // (body in ui_item_behavior.c)
 ItemState* get_item_state(FlLayoutId layout_id);
+
+// Release keyboard focus for clay_id, clearing ctx->focused_id and the item's focused/focused_t state.
+// (body in ui_item_behavior.c)
+void ui_item_release_focus(FlUiCtx* ctx, u32 clay_id);
 
 // Resolve the active theme with the widget's optional scoped override merged in: when an override applies the
 // merged result is written into caller-owned scratch and returned, else the base theme pointer is. (ui.c)

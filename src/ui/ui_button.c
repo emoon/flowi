@@ -22,26 +22,6 @@ static const int UI_BUTTON_WITH_IMAGE_HEIGHT = 100;
 static const float UI_BUTTON_ACCENT_SIZE = 7.0f;
 static const u16 UI_BUTTON_ACCENT_GAP = 5;
 
-static inline FlLayoutSizingAxis get_widget_height_sizing(FlWidgetSize size) {
-    switch (size) {
-        case FlWidgetSize_SM:
-            return sizing_fixed(FlWidgetHeight_SM);
-        case FlWidgetSize_LG:
-            return sizing_fixed(FlWidgetHeight_LG);
-        case FlWidgetSize_MD:
-        case FlWidgetSize_Default:
-        default:
-            return sizing_fixed(FlWidgetHeight_MD);
-    }
-}
-
-static float button_clamp_positive(float value, float fallback, float max_value) {
-    if (value > 0.0f && isfinite(value)) {
-        return min(value, max_value);
-    }
-    return fallback;
-}
-
 typedef struct ButtonBox {
     FlLayoutSizing sizing;
     FlLayoutChildAlignment alignment;
@@ -52,16 +32,16 @@ typedef struct ButtonBox {
 
 static ButtonBox button_resolve_box(const FlButtonConfig* cfg, bool has_border) {
     const float max_u16 = 65535.0f;
-    const float custom_height = button_clamp_positive(cfg->height, 0.0f, max_u16);
+    const float custom_height = ui_clamp_positive_or(cfg->height, 0.0f, max_u16);
     const FlLayoutSizingAxis width = cfg->fill_width ? sizing_grow() : sizing_fit();
-    const FlLayoutSizingAxis height
-        = custom_height > 0.0f ? sizing_fixed(custom_height) : get_widget_height_sizing(cfg->widget.size);
-    const u16 pad_h = (u16)button_clamp_positive(cfg->padding_h, (float)FlSpacing_MD, max_u16);
+    const FlLayoutSizingAxis height = sizing_fixed(
+        custom_height > 0.0f ? custom_height : ui_widget_size_height(cfg->widget.size, (float)FlWidgetHeight_MD));
+    const u16 pad_h = (u16)ui_clamp_positive_or(cfg->padding_h, (float)FlSpacing_MD, max_u16);
     const float default_pad_v = custom_height > 0.0f ? 0.0f : (float)FlSpacing_SM;
-    const u16 pad_v = (u16)button_clamp_positive(cfg->padding_v, default_pad_v, max_u16);
-    const float radius = button_clamp_positive(cfg->corner_radius, (float)FlRadius_MD, max_u16);
+    const u16 pad_v = (u16)ui_clamp_positive_or(cfg->padding_v, default_pad_v, max_u16);
+    const float radius = ui_clamp_positive_or(cfg->corner_radius, (float)FlRadius_MD, max_u16);
     const u16 border_w
-        = has_border ? (u16)button_clamp_positive(cfg->border_width, (float)FlBorderWidth_Medium, max_u16) : 0;
+        = has_border ? (u16)ui_clamp_positive_or(cfg->border_width, (float)FlBorderWidth_Medium, max_u16) : 0;
     const FlLayoutChildAlignment align = cfg->align_left ? (FlLayoutChildAlignment)ui_align(Left, Center)
                                                          : (FlLayoutChildAlignment)ui_align(Center, Center);
     return (ButtonBox) {
@@ -185,22 +165,11 @@ static FlWidgetColors button_enabled_colors(const FlButtonConfig* cfg, const UiW
     return (FlWidgetColors) { .bg = bg, .text = text, .border = border };
 }
 
-static void button_release_disabled_focus(const UiWidgetState* w) {
-    u32 clay_id = ui_layout_id_to_clay_id(w->id);
-    if (g_ui_ctx->focused_id == clay_id) {
-        g_ui_ctx->focused_id = 0;
-    }
-    if (w->item) {
-        w->item->state.focused = false;
-        w->item->state.focused_t = 0.0f;
-    }
-}
-
 FlSignal fl_button_styled_impl(FlString label, FlButtonConfig cfg) {
     FlItemFlags flags = cfg.disabled ? (FlItemFlags)0 : STANDARD_WIDGET_FLAGS;
     UiWidgetState w = ui_widget_begin(label, cfg.widget, flags);
     if (cfg.disabled) {
-        button_release_disabled_focus(&w);
+        ui_item_release_focus(g_ui_ctx, ui_layout_id_to_clay_id(w.id));
     }
     FlWidgetColors colors = cfg.disabled ? button_disabled_colors(&cfg, &w.theme) : button_enabled_colors(&cfg, &w);
     ButtonBox box = button_resolve_box(&cfg, colors.border.a > 0);
@@ -230,7 +199,7 @@ FlSignal ui_button_impl(FlString string, FlWidgetConfig cfg) {
     FlLayoutId button_id = w.id;
 
     float radius = FlRadius_MD;
-    FlLayoutSizingAxis height = get_widget_height_sizing(cfg.size);
+    FlLayoutSizingAxis height = sizing_fixed(ui_widget_size_height(cfg.size, (float)FlWidgetHeight_MD));
 
     ui_layout_area_id(button_id, .sizing = { sizing_fit(), height }, .direction = LayoutDirection_TopToBottom,
                       .child_alignment = ui_align(Center, Center), .padding = fl_padding_hv(FlSpacing_MD, FlSpacing_SM),

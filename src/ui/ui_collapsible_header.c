@@ -4,7 +4,6 @@
 #include "color_oklch.h"
 #include "image/image.h"
 #include "layout.h"
-#include "painter.h"
 #include "ui_color_utils.h"
 #include "ui_private.h"
 #include "ui_tokens.h"
@@ -18,26 +17,6 @@
 static const float UI_HEADER_ICON_SIZE = 16.0f;
 static const float UI_HEADER_ANIM_EPS = 0.004f;
 
-static float header_clamp_positive(float value, float fallback, float max_value) {
-    if (value > 0.0f && isfinite(value)) {
-        return min(value, max_value);
-    }
-    return fallback;
-}
-
-static FlLayoutSizingAxis header_size_height(FlWidgetSize size) {
-    switch (size) {
-        case FlWidgetSize_MD:
-            return sizing_fixed(FlWidgetHeight_MD);
-        case FlWidgetSize_LG:
-            return sizing_fixed(FlWidgetHeight_LG);
-        case FlWidgetSize_SM:
-        case FlWidgetSize_Default:
-        default:
-            return sizing_fixed(FlWidgetHeight_SM);
-    }
-}
-
 typedef struct HeaderBox {
     FlLayoutSizing sizing;
     FlLayoutPadding padding;
@@ -49,15 +28,15 @@ typedef struct HeaderBox {
 
 static HeaderBox header_resolve_box(const FlCollapsibleHeaderConfig* cfg, bool has_border) {
     const float max_u16 = 65535.0f;
-    const float custom_height = header_clamp_positive(cfg->height, 0.0f, max_u16);
-    const FlLayoutSizingAxis height
-        = custom_height > 0.0f ? sizing_fixed(custom_height) : header_size_height(cfg->widget.size);
-    const u16 pad_h = (u16)header_clamp_positive(cfg->padding_h, (float)FlSpacing_SM, max_u16);
+    const float custom_height = ui_clamp_positive_or(cfg->height, 0.0f, max_u16);
+    const FlLayoutSizingAxis height = sizing_fixed(
+        custom_height > 0.0f ? custom_height : ui_widget_size_height(cfg->widget.size, (float)FlWidgetHeight_SM));
+    const u16 pad_h = (u16)ui_clamp_positive_or(cfg->padding_h, (float)FlSpacing_SM, max_u16);
     const float default_pad_v = custom_height > 0.0f ? 0.0f : (float)FlSpacing_XS;
-    const u16 pad_v = (u16)header_clamp_positive(cfg->padding_v, default_pad_v, max_u16);
-    const u16 gap = (u16)header_clamp_positive(cfg->gap, (float)FlSpacing_SM, max_u16);
-    const float icon_size = header_clamp_positive(cfg->icon_size, UI_HEADER_ICON_SIZE, max_u16);
-    const float radius = header_clamp_positive(cfg->corner_radius, (float)FlRadius_SM, max_u16);
+    const u16 pad_v = (u16)ui_clamp_positive_or(cfg->padding_v, default_pad_v, max_u16);
+    const u16 gap = (u16)ui_clamp_positive_or(cfg->gap, (float)FlSpacing_SM, max_u16);
+    const float icon_size = ui_clamp_positive_or(cfg->icon_size, UI_HEADER_ICON_SIZE, max_u16);
+    const float radius = ui_clamp_positive_or(cfg->corner_radius, (float)FlRadius_SM, max_u16);
     return (HeaderBox) {
         .sizing = { sizing_grow(0), height },
         .padding = fl_padding_hv(pad_h, pad_v),
@@ -114,27 +93,6 @@ static FlWidgetColors header_resolve_colors(const FlCollapsibleHeaderConfig* cfg
     return colors;
 }
 
-static void header_draw_fallback_chevron(bool expanded, float box_size, FlColor color) {
-    const int steps = clamp((int)floorf(box_size * 0.25f), 1, 8);
-    const float length = (float)steps;
-    const float half_len = floorf(length * 0.5f);
-    const float left = fmaxf(0.0f, floorf(box_size * 0.5f) - (expanded ? length : half_len));
-    const float top = fmaxf(0.0f, floorf(box_size * 0.5f) - (expanded ? half_len : length));
-    FlColoredRect bars[8];
-    for_count(i, steps) {
-        float step = (float)i;
-        float span = min((length - step) * 2.0f, fmaxf(0.0f, box_size - (expanded ? left : top) - step));
-        bars[i] = (FlColoredRect) {
-            .x = left + step,
-            .y = top + step,
-            .w = expanded ? span : 1.0f,
-            .h = expanded ? 1.0f : span,
-            .color = color,
-        };
-    }
-    painter_rects(g_ui_ctx->painter, bars, (u32)steps);
-}
-
 static void header_draw_chevron(bool expanded, float icon_size, FlColor color) {
     const FlIcon icon = expanded ? FlIcon_ChevronDown : FlIcon_ChevronRight;
     const ImageHandle handle = g_ui_ctx->shared->icons[icon];
@@ -145,7 +103,8 @@ static void header_draw_chevron(bool expanded, float icon_size, FlColor color) {
         if (ready) {
             ui_image(handle, .color = color, .fill_container = true);
         } else {
-            header_draw_fallback_chevron(expanded, icon_size, color);
+            ui_draw_stepped_chevron(expanded ? UiChevronDir_Down : UiChevronDir_Right, icon_size, icon_size,
+                                    (int)floorf(icon_size * 0.25f), color);
         }
     }
 }

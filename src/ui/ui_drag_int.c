@@ -71,37 +71,13 @@ typedef struct DragIntSignals {
     FlLayoutId inc_id;
 } DragIntSignals;
 
-static float drag_int_positive_or(float value, float fallback, float max_value) {
-    if (value > 0.0f && isfinite(value)) {
-        return min(value, max_value);
-    }
-    return fallback;
-}
-
-static double drag_int_positive_double_or(float value, float fallback) {
-    if (value > 0.0f && isfinite(value)) {
-        return (double)value;
-    }
-    return (double)fallback;
-}
-
-static float drag_int_size_height(FlWidgetSize size) {
-    if (size == FlWidgetSize_MD) {
-        return (float)FlWidgetHeight_MD;
-    }
-    if (size == FlWidgetSize_LG) {
-        return (float)FlWidgetHeight_LG;
-    }
-    return (float)FlWidgetHeight_SM;
-}
-
 static DragIntRange drag_int_resolve_range(i32 min_val, i32 max_val, const FlDragIntConfig* cfg) {
     return (DragIntRange) {
         .min_val = min_val,
         .max_val = max_val,
         .step = cfg->step > 0 ? (i64)cfg->step : 1,
-        .speed = drag_int_positive_double_or(cfg->speed, UI_DRAG_INT_DEFAULT_SPEED),
-        .shift_scale = drag_int_positive_double_or(cfg->shift_scale, UI_DRAG_INT_DEFAULT_SHIFT_SCALE),
+        .speed = (double)ui_clamp_positive_or(cfg->speed, UI_DRAG_INT_DEFAULT_SPEED, FLT_MAX),
+        .shift_scale = (double)ui_clamp_positive_or(cfg->shift_scale, UI_DRAG_INT_DEFAULT_SHIFT_SCALE, FLT_MAX),
         .valid = min_val <= max_val,
         .nonempty = min_val < max_val,
     };
@@ -117,10 +93,11 @@ static float drag_int_resolve_stepper_width(float width, float height) {
 
 static DragIntBox drag_int_resolve_box(const FlDragIntConfig* cfg) {
     const float max_u16 = 65535.0f;
-    const float width = drag_int_positive_or(cfg->width, 0.0f, max_u16);
-    const float height = drag_int_positive_or(cfg->height, drag_int_size_height(cfg->widget.size), max_u16);
-    const float radius = drag_int_positive_or(cfg->corner_radius, (float)FlRadius_SM, max_u16);
-    const u16 border_width = (u16)drag_int_positive_or(cfg->border_width, (float)FlBorderWidth_Medium, max_u16);
+    const float width = ui_clamp_positive_or(cfg->width, 0.0f, max_u16);
+    const float default_h = ui_widget_size_height(cfg->widget.size, (float)FlWidgetHeight_SM);
+    const float height = ui_clamp_positive_or(cfg->height, default_h, max_u16);
+    const float radius = ui_clamp_positive_or(cfg->corner_radius, (float)FlRadius_SM, max_u16);
+    const u16 border_width = (u16)ui_clamp_positive_or(cfg->border_width, (float)FlBorderWidth_Medium, max_u16);
     const bool narrow = width > 0.0f && width < UI_DRAG_INT_MIN_WIDTH_FOR_STEPPERS;
     const FlLayoutSizingAxis width_axis = width > 0.0f ? sizing_fixed(width) : sizing_grow(0);
 
@@ -443,14 +420,7 @@ static void drag_int_clear_item_capture(FlUiCtx* ui, u32 clay_id) {
     if (ui->active_id == clay_id) {
         ui->active_id = 0;
     }
-    if (ui->focused_id == clay_id) {
-        ui->focused_id = 0;
-    }
-    ItemState* item = hashmap_get(&ui->shared->item_state, clay_id);
-    if (item != nullptr) {
-        item->state.focused = false;
-        item->state.focused_t = 0.0f;
-    }
+    ui_item_release_focus(ui, clay_id);
 }
 
 static void drag_int_cancel_edit(const DragIntContext* d, UiDragIntState* di, u32 edit_clay_id, FlDragIntResult* res) {
@@ -471,9 +441,7 @@ static bool drag_int_edit_cancelled(FlUiCtx* ui, FlSignal ti_sig) {
 }
 
 static void drag_int_blur_edit(const DragIntContext* d, UiDragIntState* di, u32 edit_clay_id, FlDragIntResult* res) {
-    if (d->ui->focused_id == edit_clay_id) {
-        d->ui->focused_id = 0;
-    }
+    ui_item_release_focus(d->ui, edit_clay_id);
     drag_int_commit_edit_text(d, di, /*force_commit=*/false, res);
     drag_int_clear_edit_state(di);
 }
@@ -763,26 +731,8 @@ static void drag_int_draw_fill(const DragIntContext* d, const ItemState* item) {
 }
 
 static void drag_int_draw_arrow(bool right, float box_w, float box_h, FlColor color) {
-    const float side = min(box_w, box_h);
-    const int steps = clamp((int)floorf(side * 0.2f), 2, 5);
-    const float depth = (float)steps;
-    const float left = fmaxf(0.0f, floorf((box_w - depth) * 0.5f));
-    const float top = fmaxf(0.0f, floorf(box_h * 0.5f) - depth);
-
-    FlColoredRect bars[5];
-    for_count(i, steps) {
-        const float offset = (float)i;
-        const float col_x = right ? (left + offset) : (left + depth - 1.0f - offset);
-        const float span = (depth - offset) * 2.0f;
-        bars[i] = (FlColoredRect) {
-            .x = col_x,
-            .y = top + offset,
-            .w = 1.0f,
-            .h = span,
-            .color = color,
-        };
-    }
-    painter_rects(g_ui_ctx->painter, bars, (u32)steps);
+    const int steps = clamp((int)floorf(min(box_w, box_h) * 0.2f), 2, 5);
+    ui_draw_stepped_chevron(right ? UiChevronDir_Right : UiChevronDir_Left, box_w, box_h, steps, color);
 }
 
 static void drag_int_draw_stepper(const DragIntContext* d, FlLayoutId id, bool right, bool visible, FlSignal sig) {
@@ -950,9 +900,7 @@ static void drag_int_release_disabled_state(const DragIntContext* d, UiDragIntSt
     }
     if (drag_int_owns_id(di->edit_widget_id, d->body_clay_id)) {
         const u32 edit_clay_id = ui_layout_id_to_clay_id(drag_int_edit_id(d->body_clay_id));
-        if (d->ui->focused_id == edit_clay_id) {
-            d->ui->focused_id = 0;
-        }
+        ui_item_release_focus(d->ui, edit_clay_id);
         drag_int_clear_edit_state(di);
     }
 }

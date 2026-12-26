@@ -53,6 +53,7 @@ typedef struct ListUniformState {
     f64 scroll_target_x;  // Target for smooth horizontal scrolling (physical pixels)
     f32 container_width;  // Actual container width from layout (physical pixels)
     f32 container_height; // Actual container height from layout (physical pixels)
+    f32 viewport_height;  // Usable vertical viewport height (container_height minus H-bar reserve, physical pixels)
     f32 content_width;    // Width rows get (container width minus the scrollbar reserve) from previous frame
     ListRowGeometry rows; // Row Geometry the list was last begun with
     FlString gutter_id_prefix;
@@ -380,60 +381,71 @@ static void scrollbar_update(FlListUniformContext* self) {
     state->scrollbar_engaged = v.engaged || h.engaged;
 }
 
-static FlListUniformBeginInfo build_begin_info(const FlListUniformContext* self) {
+typedef struct ListUniformViewportMetrics {
+    f64 scroll_offset_y;
+    f64 scroll_offset_x;
+    f32 viewport_width;
+    f32 body_viewport_width;
+    f32 viewport_height;
+    f64 max_scroll_x;
+    ScrollRange exact_visible;
+    bool measured;
+} ListUniformViewportMetrics;
+
+static ListUniformViewportMetrics compute_viewport_metrics(const FlListUniformContext* self) {
     const ListUniformFrame* f = &self->active;
     const ListUniformState* state = f->current_state;
-    f64 scale_y = (f64)ui_scale_y(self->ui_ctx);
-    f64 scale_x = (f64)ui_scale_x(self->ui_ctx);
-    bool measured = is_measured(state);
-    FlListUniformBeginInfo info = {
+    const f64 scale_y = (f64)ui_scale_y(self->ui_ctx);
+    const f64 scale_x = (f64)ui_scale_x(self->ui_ctx);
+    const bool measured = is_measured(state);
+    ListUniformViewportMetrics m = {
         .scroll_offset_y = state->scroll_offset / scale_y,
         .scroll_offset_x = state->scroll_offset_x / scale_x,
-        .viewport_measured = measured,
+        .measured = measured,
     };
     if (!measured) {
-        return info;
+        return m;
     }
 
-    FlVec2 vp = ui_to_logical(self->ui_ctx, f->body_viewport_width, f->viewport_height);
-    info.viewport_height = vp.y;
-    info.body_viewport_width = vp.x;
-    info.max_scroll_x = f->max_scroll_x / scale_x;
+    const FlVec2 outer_vp = ui_to_logical(self->ui_ctx, state->container_width, f->viewport_height);
+    const FlVec2 body_vp = ui_to_logical(self->ui_ctx, f->body_viewport_width, f->viewport_height);
+    m.viewport_width = outer_vp.x;
+    m.body_viewport_width = body_vp.x;
+    m.viewport_height = outer_vp.y;
+    m.max_scroll_x = f->max_scroll_x / scale_x;
 
-    f64 stride = (f64)(f->current_rows.row_px + f->current_rows.gap_px);
-    ScrollRange exact = scroll_exact_visible_range(state->scroll_offset, (f64)f->viewport_height,
-                                                   (f64)f->current_rows.row_px, stride, f->current_rows.count);
-    info.first_visible_row = exact.end > exact.start ? exact.start : 0u;
-    info.visible_row_count = exact.end - exact.start;
-    return info;
+    const f64 stride = (f64)(f->current_rows.row_px + f->current_rows.gap_px);
+    m.exact_visible = scroll_exact_visible_range(state->scroll_offset, (f64)f->viewport_height,
+                                                 (f64)f->current_rows.row_px, stride, f->current_rows.count);
+    return m;
+}
+
+static FlListUniformBeginInfo build_begin_info(const FlListUniformContext* self) {
+    const ListUniformViewportMetrics m = compute_viewport_metrics(self);
+    return (FlListUniformBeginInfo) {
+        .scroll_offset_y = m.scroll_offset_y,
+        .scroll_offset_x = m.scroll_offset_x,
+        .viewport_height = m.viewport_height,
+        .body_viewport_width = m.body_viewport_width,
+        .max_scroll_x = m.max_scroll_x,
+        .first_visible_row = m.exact_visible.end > m.exact_visible.start ? m.exact_visible.start : 0u,
+        .visible_row_count = m.exact_visible.end - m.exact_visible.start,
+        .viewport_measured = m.measured,
+    };
 }
 
 static FlListUniformResult build_uniform_result(const FlListUniformContext* self) {
-    const ListUniformFrame* f = &self->active;
-    const ListUniformState* state = f->current_state;
-    f64 scale_y = (f64)ui_scale_y(self->ui_ctx);
-    f64 scale_x = (f64)ui_scale_x(self->ui_ctx);
-    bool measured = is_measured(state);
-    FlListUniformResult result = {
-        .scroll_offset = state->scroll_offset / scale_y,
-        .viewport_measured = measured,
-        .scroll_offset_x = state->scroll_offset_x / scale_x,
+    const ListUniformViewportMetrics m = compute_viewport_metrics(self);
+    return (FlListUniformResult) {
+        .scroll_offset = m.scroll_offset_y,
+        .viewport_width = m.viewport_width,
+        .viewport_height = m.viewport_height,
+        .visible_start = m.exact_visible.start,
+        .visible_end = m.exact_visible.end,
+        .viewport_measured = m.measured,
+        .scroll_offset_x = m.scroll_offset_x,
+        .max_scroll_x = m.max_scroll_x,
     };
-
-    if (measured) {
-        FlVec2 vp = ui_to_logical(self->ui_ctx, state->container_width, f->viewport_height);
-        result.viewport_width = vp.x;
-        result.viewport_height = vp.y;
-        result.max_scroll_x = f->max_scroll_x / scale_x;
-
-        f64 stride = (f64)(f->current_rows.row_px + f->current_rows.gap_px);
-        ScrollRange exact = scroll_exact_visible_range(state->scroll_offset, (f64)f->viewport_height,
-                                                       (f64)f->current_rows.row_px, stride, f->current_rows.count);
-        result.visible_start = exact.start;
-        result.visible_end = exact.end;
-    }
-
-    return result;
 }
 
 ListRowGeometry list_uniform_geometry(const FlUiCtx* ctx, f32 row_height, f32 gap, u32 count) {
@@ -486,14 +498,22 @@ static void compute_measured_bar_extents(const FlListUniformContext* self, f32 r
     out->max_scroll_x = scroll_max(f->content_width_px, out->body_viewport_width_px);
 }
 
+// Keep an already-shown bar latched so the V/H scrollbar fixed point settles monotonically.
+static bool bar_needed(bool already_shown, FlScrollbarDisplayMode mode, f64 max_scroll) {
+    if (already_shown) {
+        return true;
+    }
+    return mode != FlScrollbarDisplayMode_Never && max_scroll > 0.0;
+}
+
 static ListUniformBarLayout resolve_measured_bar_layout(const FlListUniformContext* self, ListUniformScroll scroll,
                                                         f32 req_gutter_logical) {
     f32 reserve = ui_scroll_overlay_bar_reserve();
     ListUniformBarLayout out = { 0 };
     for_count(pass, 3) {
         compute_measured_bar_extents(self, req_gutter_logical, reserve, &out);
-        bool next_v = scroll.scrollbar_mode != FlScrollbarDisplayMode_Never && out.max_scroll_y > 0.0;
-        bool next_h = scroll.horizontal_scrollbar_mode != FlScrollbarDisplayMode_Never && out.max_scroll_x > 0.0;
+        bool next_v = bar_needed(out.has_v_bar, scroll.scrollbar_mode, out.max_scroll_y);
+        bool next_h = bar_needed(out.has_h_bar, scroll.horizontal_scrollbar_mode, out.max_scroll_x);
         if (next_v == out.has_v_bar && next_h == out.has_h_bar) {
             break;
         }
@@ -624,6 +644,9 @@ FlListUniformRange list_uniform_begin_rows(FlListUniformContext* self, FlString 
     if (f->current_state->container_width > 0.0f) {
         f->current_state->content_width
             = f->current_state->container_width - ui_scale_and_snap(bars.v_bar_reserve, ui_scale_x(self->ui_ctx));
+    }
+    if (is_measured(f->current_state)) {
+        f->current_state->viewport_height = bars.viewport_height_px;
     }
 
     open_list_containers(self, layout_id, rows, &bars, scroll_pos);
@@ -876,7 +899,8 @@ void list_uniform_nudge_scroll(FlListUniformContext* self, FlString id, f32 delt
     if (state == nullptr) {
         return;
     }
-    f64 max_scroll = scroll_max(list_geometry_content_height(state->rows), state->container_height);
+    f32 viewport_h = is_measured(state) ? state->viewport_height : state->container_height;
+    f64 max_scroll = scroll_max(list_geometry_content_height(state->rows), viewport_h);
     f64 next = clamp(state->scroll_offset + (f64)delta_px, 0.0, max_scroll);
     state->scroll_offset = next;
     state->scroll_target = next; // sticky: begin's smooth-step leaves an offset already at its target untouched

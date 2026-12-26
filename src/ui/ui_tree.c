@@ -4,16 +4,12 @@
 #include <flowi/ui/item_behavior.h>
 #include <ui/ui_theme.h>
 #include "layout.h"
-#include "painter.h"
 #include "tree_flat.h"
 #include "ui.h"
 #include "ui_widget_internal.h"
 
-#include <math.h>
-
 #define TREE_DEFAULT_INDENT 16.0f
 #define TREE_ARROW_STEPS 4
-#define TREE_ARROW_LENGTH 4.0f
 
 typedef struct TreeVirtualState {
     u32 row_count;
@@ -143,25 +139,6 @@ static FlListRange tree_list_begin(FlTreeContext* self, ListBeginArgs args) {
     return range;
 }
 
-static void draw_arrow(bool expanded, f32 width, f32 height) {
-    FlColor color = fl_theme_colors()->text.secondary;
-    f32 left = floorf(width * 0.5f) - (expanded ? TREE_ARROW_LENGTH : TREE_ARROW_STEPS * 0.5f);
-    f32 top = floorf(height * 0.5f) - (expanded ? TREE_ARROW_STEPS * 0.5f : TREE_ARROW_LENGTH);
-    FlColoredRect bars[TREE_ARROW_STEPS];
-    for_count(i, TREE_ARROW_STEPS) {
-        f32 step = (f32)i;
-        f32 span = (TREE_ARROW_LENGTH - step) * 2.0f;
-        bars[i] = (FlColoredRect) {
-            .x = left + step,
-            .y = top + step,
-            .w = expanded ? span : 1.0f,
-            .h = expanded ? 1.0f : span,
-            .color = color,
-        };
-    }
-    painter_rects(g_ui_ctx->painter, bars, TREE_ARROW_STEPS);
-}
-
 static void arrow_slot(FlTreeContext* self, u32 row, bool expanded) {
     FlListContext* list = self->list;
     f32 height = list->geometry.row_height;
@@ -177,7 +154,8 @@ static void arrow_slot(FlTreeContext* self, u32 row, bool expanded) {
         list_claim_press(list);
         toggle_row(self, row);
     }
-    draw_arrow(expanded, self->indent, height);
+    ui_draw_stepped_chevron(expanded ? UiChevronDir_Down : UiChevronDir_Right, self->indent, height, TREE_ARROW_STEPS,
+                            fl_theme_colors()->text.secondary);
     fl_layout_end();
 }
 

@@ -2,7 +2,11 @@
 //! Layout::configure. The insets are all different and read off the scroll area's own fill, pinning the
 //! `[top, right, bottom, left]` order through this path too.
 
-use flowi::{col, fixed, grow, scroll, Application, Color};
+use std::sync::Mutex;
+
+use flowi::{col, fixed, grow, scroll, Application, Color, Scroll, ScrollAreaConfig};
+
+static APP_LOCK: Mutex<()> = Mutex::new(());
 
 const fn rgb(r: u8, g: u8, b: u8) -> Color {
     Color { r, g, b, a: 255 }
@@ -21,6 +25,7 @@ const CONTENT_H: f32 = 12.0;
 
 #[test]
 fn macros_scroll_padding_per_side() {
+    let _guard = APP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut app = Application::new(64, 64, true);
 
     let mut state = ();
@@ -28,7 +33,7 @@ fn macros_scroll_padding_per_side() {
         app.tick(&mut state, |_: &mut ()| {
             // padding [top 3, right 9, bottom 5, left 6].
             scroll! { "scroller", width: fixed!(ROOT), height: fixed!(ROOT), color: OUTER,
-                      padding: [3, 9, 5, 6] {
+                      padding: [3, 9, 5, 6], scrollbar: false {
                 col! { width: grow!(), height: fixed!(CONTENT_H), color: CHILD {} }
             }}
         }),
@@ -70,4 +75,97 @@ fn macros_scroll_padding_per_side() {
     check(20, 30, OUTER, "scroll-area fill below the content");
     check(20, ROOT as usize + 1, CLEAR, "below the scroll area");
     check(ROOT as usize + 1, 8, CLEAR, "right of the scroll area");
+}
+
+#[test]
+fn scroll_macro_defaults_match_scroll_area_config_default() {
+    let _guard = APP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut state = ();
+
+    let px_macro = {
+        let mut app_macro = Application::new(64, 64, true);
+        assert!(app_macro.tick(&mut state, |_: &mut ()| {
+            scroll! { "scroller", color: OUTER {
+                col! { width: grow!(), height: fixed!(CONTENT_H), color: CHILD {} }
+            }}
+        }));
+        app_macro
+            .read_pixels()
+            .expect("macro readback")
+            .pixels
+            .to_vec()
+    };
+
+    let px_fn = {
+        let mut app_fn = Application::new(64, 64, true);
+        assert!(app_fn.tick(&mut state, |_: &mut ()| {
+            let cfg = ScrollAreaConfig {
+                background_color: OUTER,
+                ..ScrollAreaConfig::default()
+            };
+            Scroll::area_begin("scroller", cfg);
+            col! { width: grow!(), height: fixed!(CONTENT_H), color: CHILD {} }
+            Scroll::area_end();
+        }));
+        app_fn.read_pixels().expect("fn readback").pixels.to_vec()
+    };
+
+    assert_eq!(
+        px_macro, px_fn,
+        "scroll! macro defaults must render identically to ScrollAreaConfig::default()"
+    );
+}
+
+#[test]
+fn scroll_macro_ignores_shadowed_local_default_trait() {
+    #[allow(dead_code)]
+    trait Default {
+        fn default() -> Self;
+    }
+    impl Default for ScrollAreaConfig {
+        fn default() -> Self {
+            ScrollAreaConfig {
+                show_scrollbar: false,
+                smooth_scroll: true,
+                scroll_speed: 999.0,
+                ..core::default::Default::default()
+            }
+        }
+    }
+
+    let _guard = APP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut state = ();
+
+    let px_macro = {
+        let mut app_macro = Application::new(64, 64, true);
+        assert!(app_macro.tick(&mut state, |_: &mut ()| {
+            scroll! { "scroller", color: OUTER {
+                col! { width: grow!(), height: fixed!(CONTENT_H), color: CHILD {} }
+            }}
+        }));
+        app_macro
+            .read_pixels()
+            .expect("macro readback")
+            .pixels
+            .to_vec()
+    };
+
+    let px_fn = {
+        let mut app_fn = Application::new(64, 64, true);
+        assert!(app_fn.tick(&mut state, |_: &mut ()| {
+            let cfg = ScrollAreaConfig {
+                background_color: OUTER,
+                ..<ScrollAreaConfig as core::default::Default>::default()
+            };
+            Scroll::area_begin("scroller", cfg);
+            col! { width: grow!(), height: fixed!(CONTENT_H), color: CHILD {} }
+            Scroll::area_end();
+        }));
+        app_fn.read_pixels().expect("fn readback").pixels.to_vec()
+    };
+
+    assert_eq!(
+        px_macro, px_fn,
+        "scroll! must resolve ScrollAreaConfig defaults via ::core::default::Default"
+    );
 }

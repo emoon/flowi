@@ -136,10 +136,6 @@ typedef struct ScrollbarTrack {
     u16 end_pad;
 } ScrollbarTrack;
 
-static f32 positive_or(f32 value, f32 fallback) {
-    return value > 0.0f ? value : fallback;
-}
-
 static FlLayoutId scrollbar_layout_id(const FlScrollbarConfig* cfg, const float* value) {
     if (cfg->widget.id_override.length > 0 || cfg->widget.id_index != 0) {
         return resolve_widget_id(FL_S("_scrollbar"), cfg->widget.id_override, cfg->widget.id_index);
@@ -164,7 +160,7 @@ static f32 vec2_along(FlVec2 v, bool is_vertical) {
 
 static f32 scrollbar_track_length(const FlUiCtx* ctx, const ItemState* item, bool is_vertical) {
     f32 measured = vec2_along(item->state.size, is_vertical) / scroll_axis_scale(ctx, is_vertical);
-    return positive_or(measured, 100.0f); // Fallback for first frame
+    return ui_clamp_positive_or(measured, 100.0f, FLT_MAX); // Fallback for first frame
 }
 
 // The thumb is grabbed while dragged, or on the click that lands on the track.
@@ -225,9 +221,9 @@ static FlSignal scrollbar_on_track(float* value, FlScrollbarConfig cfg, Scrollba
     FlUiCtx* ctx = g_ui_ctx;
     FL_VALIDATE_RET(value != nullptr, (FlSignal) { 0 });
 
-    f32 scrollbar_width = positive_or(cfg.width, (f32)FlSpacing_SM);
-    f32 min_thumb_size = positive_or(cfg.min_thumb_size, SCROLLBAR_MIN_THUMB_SIZE);
-    f32 viewport_ratio = positive_or(cfg.viewport_ratio, 0.2f);
+    f32 scrollbar_width = ui_clamp_positive_or(cfg.width, (f32)FlSpacing_SM, FLT_MAX);
+    f32 min_thumb_size = ui_clamp_positive_or(cfg.min_thumb_size, SCROLLBAR_MIN_THUMB_SIZE, FLT_MAX);
+    f32 viewport_ratio = ui_clamp_positive_or(cfg.viewport_ratio, 0.2f, FLT_MAX);
     bool is_vertical = (cfg.orientation == FlScrollbarOrientation_Vertical);
 
     *value = clamp(*value, cfg.min, cfg.max);
@@ -468,7 +464,7 @@ void fl_scroll_area_begin(FlLayoutId id, FlScrollAreaConfig config) {
     FlVec2 max_scroll = calculate_max_scroll(state->content_size, state->viewport_size);
 
     // Wheel input goes to the innermost scroll area under the cursor.
-    f32 scroll_speed = positive_or(config.scroll_speed, SCROLL_DEFAULT_SPEED);
+    f32 scroll_speed = ui_clamp_positive_or(config.scroll_speed, SCROLL_DEFAULT_SPEED, FLT_MAX);
     bool smooth = config.smooth_scroll;
     if (owns_wheel) {
         handle_mouse_wheel(state, max_scroll, scroll_speed, smooth);
@@ -735,7 +731,8 @@ static void scroll_to_widget_internal(u32 widget_clay_id, FlScrollToOptions opts
         .viewport_size = vp_len,
         .max_scroll = max_scroll,
         .current_target = *target_axis,
-        .margin = positive_or(opts.margin, SCROLL_DEFAULT_MARGIN) * scroll_axis_scale(ctx, !horizontal),
+        .margin
+        = ui_clamp_positive_or(opts.margin, SCROLL_DEFAULT_MARGIN, FLT_MAX) * scroll_axis_scale(ctx, !horizontal),
     };
     f32 new_scroll = scroll_target_for_align(opts.align, geometry);
     if (opts.align == FlScrollAlign_Nearest) {

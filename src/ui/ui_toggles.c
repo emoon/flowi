@@ -59,23 +59,16 @@ typedef struct CheckboxLook {
     float mark_base;
 } CheckboxLook;
 
-static float positive_or(float value, float fallback) {
-    return value > 0.0f ? value : fallback;
-}
-
 static CheckboxLook checkbox_geometry(const FlCheckboxConfig* cfg) {
     const float max_dim = 65535.0f;
-    const bool custom_size = cfg->box_size > 0.0f && isfinite(cfg->box_size);
-    const float box_size = custom_size ? min(cfg->box_size, max_dim) : (float)FlSpacing_LG;
-    const float raw_border = positive_or(cfg->border_width, (float)FlBorderWidth_Medium);
-    const float raw_gap = positive_or(cfg->gap, (float)FlSpacing_MD);
-    const float raw_radius = positive_or(cfg->corner_radius, (float)FlRadius_MD);
+    const float custom_box = ui_clamp_positive_or(cfg->box_size, 0.0f, max_dim);
+    const float box_size = custom_box > 0.0f ? custom_box : (float)FlSpacing_LG;
     return (CheckboxLook) {
         .box_size = box_size,
-        .gap = isfinite(raw_gap) ? min(raw_gap, max_dim) : (float)FlSpacing_MD,
-        .radius = isfinite(raw_radius) ? min(raw_radius, max_dim) : (float)FlRadius_MD,
-        .border_width = isfinite(raw_border) ? (u16)clamp(raw_border, 0.0f, max_dim) : (u16)FlBorderWidth_Medium,
-        .row_height = custom_size ? sizing_fit() : sizing_fixed(box_size + FlSpacing_SM),
+        .gap = ui_clamp_positive_or(cfg->gap, (float)FlSpacing_MD, max_dim),
+        .radius = ui_clamp_positive_or(cfg->corner_radius, (float)FlRadius_MD, max_dim),
+        .border_width = (u16)ui_clamp_positive_or(cfg->border_width, (float)FlBorderWidth_Medium, max_dim),
+        .row_height = custom_box > 0.0f ? sizing_fit() : sizing_fixed(box_size + FlSpacing_SM),
         .mark_base = max(box_size * (2.0f / 3.0f), 0.0f),
     };
 }
@@ -157,9 +150,9 @@ typedef struct SwitchLook {
 // track height and the inset. The knob slides across travel as the toggle animates.
 static SwitchLook switch_geometry(const FlSwitchConfig* cfg) {
     SwitchLook look = { 0 };
-    look.track_h = positive_or(cfg->track_height, (float)FlSpacing_LG);
-    look.track_w = positive_or(cfg->track_width, look.track_h * 2.0f);
-    look.knob_inset = positive_or(cfg->knob_inset, (float)FlSpacing_XS / 2.0f);
+    look.track_h = ui_clamp_positive_or(cfg->track_height, (float)FlSpacing_LG, FLT_MAX);
+    look.track_w = ui_clamp_positive_or(cfg->track_width, look.track_h * 2.0f, FLT_MAX);
+    look.knob_inset = ui_clamp_positive_or(cfg->knob_inset, (float)FlSpacing_XS / 2.0f, FLT_MAX);
     // Both clamps keep knob_size and travel non-negative (the u16 padding below is derived from them).
     look.knob_size = max(look.track_h - 2.0f * look.knob_inset, 0.0f);
     look.travel = max(look.track_w - look.knob_size - 2.0f * look.knob_inset, 0.0f);

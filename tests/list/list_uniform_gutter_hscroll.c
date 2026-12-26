@@ -920,3 +920,37 @@ UTEST(list_uniform_split, f64_horizontal_scroll_preserves_precision_beyond_f32) 
     ASSERT_TRUE_MSG(offsets_exact, "scroll_offset_x preserves exact f64 precision in query, begin_info, and result");
     ASSERT_TRUE_MSG(max_exact, "max_scroll_x preserves fractional f64 precision beyond f32");
 }
+
+UTEST(list_uniform_split, nudge_scroll_and_coupled_bar_convergence) {
+    FlUiCtx* ctx = split_fixture();
+    ASSERT_TRUE_MSG(ctx != nullptr, "fixture creation failed");
+    const FlString id = FL_S("lu_coupled_bars");
+    // 12 rows * (20px + 2px gap) = 264px (> 240px -> V-bar appears, shrinking width 300 -> 284).
+    // content_width = 292 fits in 300 without V-bar, but overflows 284 once V-bar appears -> H-bar appears too.
+    const SplitFrameInput in = {
+        .width = 300.0f,
+        .height = 240.0f,
+        .total = 12u,
+        .opts = {
+            .height_hint = 20.0f,
+            .gap = 2.0f,
+            .scrollbar_mode = FlScrollbarDisplayMode_Always,
+            .content_width = 292.0,
+            .horizontal_scrollbar_mode = FlScrollbarDisplayMode_Always,
+        },
+        .mx = 150.0f,
+        .my = 120.0f,
+    };
+
+    run_split_frame(ctx, id, &in);
+    SplitFrameOut f2 = run_split_frame(ctx, id, &in);
+    const bool converged = fabsf(f2.begin_info.viewport_height - 224.0f) < 0.5f
+                           && fabsf(f2.begin_info.body_viewport_width - 284.0f) < 0.5f
+                           && fabs(f2.begin_info.max_scroll_x - 8.0) < 0.5;
+    ASSERT_TRUE_MSG(converged, "V-bar triggering H-bar converges to 284x224 usable viewport and max_scroll_x=8");
+
+    // Nudge scroll past the bottom: max_scroll must use reduced viewport_height (224), reaching 264 - 224 = 40.
+    list_uniform_nudge_scroll(ctx->list_uniform_ctx, id, 1000.0f);
+    ASSERT_NEAR_MSG(40.0, fl_list_uniform_scroll_offset(id), 0.5,
+                    "nudge_scroll clamps against viewport_height excluding horizontal scrollbar reserve");
+}

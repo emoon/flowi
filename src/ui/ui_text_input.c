@@ -229,24 +229,17 @@ static Clay_SizingAxis clay_fixed(float size) {
     return (Clay_SizingAxis) { .type = CLAY__SIZING_TYPE_FIXED, .size = { .minMax = { .min = size, .max = size } } };
 }
 
-static float clamp_positive_or(float value, float fallback, float max_value) {
-    if (value > 0.0f && isfinite(value)) {
-        return min(value, max_value);
-    }
-    return fallback;
-}
-
 static FieldBox bordered_box(const FlTextInputConfig* cfg) {
     const float max_pad = 65535.0f;
-    const float min_width = clamp_positive_or(cfg->min_width, 200.0f, max_pad);
-    const float custom_height = clamp_positive_or(cfg->height, 0.0f, max_pad);
+    const float min_width = ui_clamp_positive_or(cfg->min_width, 200.0f, max_pad);
+    const float custom_height = ui_clamp_positive_or(cfg->height, 0.0f, max_pad);
     const float height = custom_height > 0.0f ? custom_height : s_widget_height;
-    const float border = (float)(u16)clamp_positive_or(cfg->border_width, s_border_width, max_pad);
+    const float border = (float)(u16)ui_clamp_positive_or(cfg->border_width, s_border_width, max_pad);
     const float inner_width = max(min_width - (border * 2.0f), 0.0f);
     const float inner_height = max(height - (border * 2.0f), 0.0f);
-    const float padding_h = (float)(u16)clamp_positive_or(cfg->padding_h, s_inner_padding, max_pad);
+    const float padding_h = (float)(u16)ui_clamp_positive_or(cfg->padding_h, s_inner_padding, max_pad);
     const float padding_v = custom_height > 0.0f ? 0.0f : s_inner_padding;
-    const float radius = clamp_positive_or(cfg->corner_radius, (float)FlRadius_MD, max_pad);
+    const float radius = ui_clamp_positive_or(cfg->corner_radius, (float)FlRadius_MD, max_pad);
     return (FieldBox) {
         .outer_width = sizing_fixed(min_width),
         .outer_height = sizing_fixed(height),
@@ -360,14 +353,7 @@ static void revert_and_unfocus(const TextField* f, FlLayoutId input_id, FlSignal
         state->target_scroll_x = 0.0f;
     }
 
-    const u32 clay_id = ui_layout_id_to_clay_id(input_id);
-    if (f->ctx->focused_id == clay_id) {
-        f->ctx->focused_id = 0;
-    }
-    ItemState* item = hashmap_get(&f->ctx->shared->item_state, clay_id);
-    if (item) {
-        item->state.focused = 0;
-    }
+    ui_item_release_focus(f->ctx, ui_layout_id_to_clay_id(input_id));
 
     signal->focused = false;
     signal->text_changed = false;

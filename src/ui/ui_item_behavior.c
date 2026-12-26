@@ -25,6 +25,17 @@ ItemState* get_item_state(FlLayoutId layout_id) {
     return hashmap_get(&g_ui_ctx->shared->item_state, clay_id);
 }
 
+void ui_item_release_focus(FlUiCtx* ctx, u32 clay_id) {
+    if (ctx->focused_id == clay_id) {
+        ctx->focused_id = 0;
+    }
+    ItemState* item = hashmap_get(&ctx->shared->item_state, clay_id);
+    if (item != nullptr) {
+        item->state.focused = false;
+        item->state.focused_t = 0.0f;
+    }
+}
+
 // What one ui_item_behavior call knows about the item, shared by the signal steps below.
 typedef struct ItemInput {
     FlUiCtx* ui;
