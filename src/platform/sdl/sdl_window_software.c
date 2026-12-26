@@ -13,10 +13,15 @@ static bool sdl_software_create_window(SdlWindowContext* self, FlWindow* window,
         return false;
     }
     // The streaming texture is created on the first present_software.
-    window->renderer = SDL_CreateRenderer(window->window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+    window->renderer = SDL_CreateRenderer(window->window, -1, SDL_RENDERER_PRESENTVSYNC);
+    if (window->renderer == nullptr) {
+        window->renderer = SDL_CreateRenderer(window->window, -1, SDL_RENDERER_SOFTWARE);
+    }
     if (window->renderer == nullptr) {
         log_error("fl_app window: SDL_CreateRenderer failed: %s", SDL_GetError());
         SDL_DestroyWindow(window->window);
+        window->window = nullptr;
+        window->window_id = 0;
         return false;
     }
     return true;

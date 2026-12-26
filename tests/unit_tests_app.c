@@ -1642,9 +1642,11 @@ UTEST(sdl_pump, controller_database_applies_to_pads_opened_afterwards) {
 
 UTEST(sdl_pump, sdl_window_create_close_and_fail_do_not_grow_arena) {
     FlArena* arena = arena_new(.reserved_size = MB(4));
+    const bool had_controller = (SDL_WasInit(SDL_INIT_GAMECONTROLLER) & SDL_INIT_GAMECONTROLLER) != 0;
     SDL_SetHint(SDL_HINT_VIDEODRIVER, "dummy");
     FlWindowBackend wb = sdl_window_backend_create(arena, FlWindowBackendMode_Software);
     if (wb.create_window == nullptr) {
+        SDL_ResetHint(SDL_HINT_VIDEODRIVER);
         fl_arena_destroy(arena);
         UTEST_SKIP("SDL dummy video driver unavailable");
     }
@@ -1681,6 +1683,8 @@ UTEST(sdl_pump, sdl_window_create_close_and_fail_do_not_grow_arena) {
     ASSERT_EQ_MSG(after.pos, before.pos, "SDL window create/destroy and failed creates must not grow the app arena");
 
     wb.destroy(wb.user_data);
+    SDL_QuitSubSystem(SDL_INIT_VIDEO | (had_controller ? 0 : SDL_INIT_GAMECONTROLLER));
+    SDL_ResetHint(SDL_HINT_VIDEODRIVER);
     fl_arena_destroy(arena);
 }
 
