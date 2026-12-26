@@ -13,6 +13,7 @@ extern "C" {
 
 typedef struct FlArena FlArena;
 typedef struct FlUiCtx FlUiCtx;
+typedef struct FlTextInputState FlTextInputState;
 
 // Special key codes for virtual keyboard (used in key grids)
 #define VK_KEY_SPACE ' '
@@ -42,6 +43,7 @@ typedef struct VirtualKeyboardConfig {
     FlString title;            // Title text ("Enter save name:")
     FlString initial_text;     // Pre-filled text
     bool show_character_count; // Show "15/100" counter
+    bool password_mode;        // Mask displayed text with bullets
 
     // Behavior
     VirtualKeyboardPage initial_page; // Starting page (default: lowercase)
@@ -72,6 +74,7 @@ typedef struct VirtualKeyboard {
 VirtualKeyboard* ui_virtual_keyboard_create(FlArena* arena, VirtualKeyboardConfig config);
 void ui_virtual_keyboard_update(VirtualKeyboard* self, FlUiCtx* ctx);
 void ui_virtual_keyboard_render(VirtualKeyboard* self, FlUiCtx* ctx);
+void ui_virtual_keyboard_detach_target(FlUiCtx* ctx, FlTextInputState* target);
 
 #ifdef __cplusplus
 }

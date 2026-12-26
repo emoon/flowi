@@ -1,12 +1,13 @@
 #include "ui_text_edit.h"
 #include <core/arena.h>
 #include <core/memory.h>
+#include <core/utf8.h>
 #include <flowi/ui/text_input.h>
 #include "font_cache.h"
 #include "ui_private.h"
 #include "ui_text_buffer.h"
+#include "ui_virtual_keyboard.h"
 #include <ctype.h>
-#include <limits.h>
 #include <string.h>
 
 // All required macros and callbacks must be defined before including stb_textedit.h; see that header for
@@ -89,26 +90,59 @@ static void STB_TEXTEDIT_LAYOUTROW(StbTexteditRow* row, FlTextInputState* state,
     }
 }
 
+static bool insert_args_valid(const FlTextInputState* state, int pos, int len) {
+    if (pos < 0 || len < 0) {
+        return false;
+    }
+    return pos <= (int)state->buffer_length;
+}
+
 static int STB_TEXTEDIT_INSERTCHARS(FlTextInputState* state, int pos, const STB_TEXTEDIT_CHARTYPE* new_text, int len) {
-    u32 new_length = state->buffer_length + len;
-    text_buffer_grow(state->arena, &state->buffer, &state->buffer_capacity, state->buffer_length, new_length);
+    if (!insert_args_valid(state, pos, len)) {
+        return 0;
+    }
+    if (len == 0) {
+        return 1;
+    }
+    const u64 new_length = (u64)state->buffer_length + (u64)len;
+    if (new_length > TEXT_BUFFER_MAX_LENGTH) {
+        return 0;
+    }
+    text_buffer_grow(state->arena, &state->buffer, &state->buffer_capacity, state->buffer_length, (u32)new_length + 1);
 
     if (pos < (int)state->buffer_length) {
-        memmove(state->buffer + pos + len, state->buffer + pos, state->buffer_length - pos);
+        memmove(state->buffer + pos + len, state->buffer + pos, state->buffer_length - (u32)pos);
     }
-    memory_copy(state->buffer + pos, state->buffer_capacity - pos, new_text, len);
-    state->buffer_length += len;
+    memory_copy(state->buffer + pos, state->buffer_capacity - (u32)pos, new_text, (size_t)len);
+    state->buffer_length = (u32)new_length;
+    state->buffer[state->buffer_length] = '\0';
+    state->buffer_mutated = true;
 
     return 1;
 }
 
+static bool delete_args_valid(const FlTextInputState* state, int pos, int len) {
+    if (pos < 0 || len <= 0) {
+        return false;
+    }
+    if (pos > (int)state->buffer_length) {
+        return false;
+    }
+    return len <= (int)state->buffer_length - pos;
+}
+
 static void STB_TEXTEDIT_DELETECHARS(FlTextInputState* state, int pos, int len) {
-    if (pos < 0 || pos + len > (int)state->buffer_length) {
+    if (!delete_args_valid(state, pos, len)) {
         return;
     }
 
-    memmove(state->buffer + pos, state->buffer + pos + len, state->buffer_length - pos - len);
-    state->buffer_length -= len;
+    const u32 tail = state->buffer_length - (u32)pos - (u32)len;
+    if (tail > 0) {
+        memmove(state->buffer + pos, state->buffer + pos + len, tail);
+    }
+    state->buffer_length -= (u32)len;
+    state->buffer[state->buffer_length] = '\0';
+    state->buffer_mutated = true;
 }
 
 // Convert keyboard input to character (-1 if not a character)
@@ -157,6 +191,7 @@ FlTextInputState* ui_text_input_create(uint32_t capacity) {
 
 void ui_text_input_destroy(FlTextInputState* state) {
     if (state) {
+        ui_virtual_keyboard_detach_target(state->vk_ctx, state);
         fl_arena_destroy(state->arena);
     }
 }
@@ -172,15 +207,12 @@ static void reset_editor_state(FlTextInputState* state, int pos) {
     STB_STATE(state)->select_end = pos;
 }
 
-// stb_textedit uses signed int positions; cap length so capacity + slack and cursor stay in range.
-static const u64 s_max_text_length = (u64)(INT_MAX - 64);
-
 static bool text_input_has_buffer(const FlTextInputState* state) {
     return state && state->buffer;
 }
 
 static bool text_fits_editor(FlString text) {
-    if (text.length > s_max_text_length) {
+    if (text.length > TEXT_BUFFER_MAX_LENGTH) {
         return false;
     }
     return text.length == 0 || text.data != nullptr;
@@ -475,11 +507,13 @@ static void snap_cursor_to_utf8_boundary(FlTextInputState* state, u32 key) {
     }
 }
 
-void ui_text_edit_key(FlTextInputState* state, u32 key) {
+bool ui_text_edit_key(FlTextInputState* state, u32 key) {
+    state->buffer_mutated = false;
     select_utf8_char_for_delete(state, key & ~(u32)STB_TEXTEDIT_K_SHIFT);
     stb_textedit_key(state, state->stb_state, key);
     snap_cursor_to_utf8_boundary(state, key);
     state->cursor_blink_t = 0.0f;
+    return state->buffer_mutated;
 }
 
 void ui_text_edit_select_all(FlTextInputState* state) {
@@ -488,11 +522,21 @@ void ui_text_edit_select_all(FlTextInputState* state) {
     STB_STATE(state)->cursor = (int)state->buffer_length;
 }
 
+typedef struct SelectionBounds {
+    int start;
+    int end;
+} SelectionBounds;
+
+static SelectionBounds clamped_selection(const FlTextInputState* state) {
+    const int len = (int)state->buffer_length;
+    const int a = clamp(STB_STATE(state)->select_start, 0, len);
+    const int b = clamp(STB_STATE(state)->select_end, 0, len);
+    return (SelectionBounds) { .start = min(a, b), .end = max(a, b) };
+}
+
 FlString ui_text_edit_selection(const FlTextInputState* state) {
-    const int a = STB_STATE(state)->select_start;
-    const int b = STB_STATE(state)->select_end;
-    const int start = min(a, b);
-    return (FlString) { .data = state->buffer + start, .length = (u64)(max(a, b) - start), .is_static = 0 };
+    const SelectionBounds sel = clamped_selection(state);
+    return (FlString) { .data = state->buffer + sel.start, .length = (u64)(sel.end - sel.start), .is_static = 0 };
 }
 
 void ui_text_edit_cut(FlTextInputState* state) {
@@ -500,13 +544,26 @@ void ui_text_edit_cut(FlTextInputState* state) {
     state->cursor_blink_t = 0.0f;
 }
 
-// Bytes a paste may add: unlimited without a max_length, otherwise the room left once the selection is replaced.
-static u32 paste_room(const FlTextInputState* state, const FlTextInputConfig* cfg) {
+typedef struct PasteRoom {
+    u32 codepoints;
+    u32 bytes;
+} PasteRoom;
+
+// Codepoints and bytes a paste may add once the clamped selection is replaced.
+static PasteRoom paste_room(const FlTextInputState* state, const FlTextInputConfig* cfg) {
+    const SelectionBounds sel = clamped_selection(state);
+    const u32 kept_bytes = state->buffer_length - (u32)(sel.end - sel.start);
+    const u32 byte_room = TEXT_BUFFER_MAX_LENGTH > kept_bytes ? (TEXT_BUFFER_MAX_LENGTH - kept_bytes) : 0;
+
     if (cfg->max_length == 0) {
-        return UINT32_MAX;
+        return (PasteRoom) { .codepoints = UINT32_MAX, .bytes = byte_room };
     }
-    const u32 kept = state->buffer_length - (u32)ui_text_edit_selection(state).length;
-    return cfg->max_length > kept ? cfg->max_length - kept : 0;
+    const FlString prefix = { .data = state->buffer, .length = (u64)sel.start, .is_static = 0 };
+    const FlString suffix
+        = { .data = state->buffer + sel.end, .length = (u64)(state->buffer_length - (u32)sel.end), .is_static = 0 };
+    const u64 kept_cps = utf8_codepoint_count(prefix) + utf8_codepoint_count(suffix);
+    const u32 cp_room = cfg->max_length > kept_cps ? (u32)(cfg->max_length - kept_cps) : 0;
+    return (PasteRoom) { .codepoints = cp_room, .bytes = byte_room };
 }
 
 static bool allow_utf8_seq(const char* seq, u32 seq_len, FlString allowed_chars) {
@@ -527,7 +584,8 @@ static bool allow_utf8_seq(const char* seq, u32 seq_len, FlString allowed_chars)
 typedef struct FilterOut {
     char* data;
     u32 count;
-    u32 room;
+    u32 cp_count;
+    PasteRoom room;
 } FilterOut;
 
 // Advance past one UTF-8 sequence starting at text[i]; returns 0 to stop when it does not fit in room.
@@ -539,22 +597,28 @@ static u64 filter_utf8_step(FlString text, u64 i, FlString allowed_chars, Filter
     if (!allow_utf8_seq(text.data + i, seq_len, allowed_chars)) {
         return seq_len;
     }
-    if (out->room - out->count < seq_len) {
+    if (out->cp_count >= out->room.codepoints || out->room.bytes - out->count < seq_len) {
         return 0;
     }
     memcpy(out->data + out->count, text.data + i, seq_len);
     out->count += seq_len;
+    out->cp_count++;
     return seq_len;
 }
 
-// Copy the characters of text that pass the allow-list into out, stopping at room. Returns the count copied.
-static u32 filter_text(FlString text, FlString allowed_chars, char* out_data, u32 room) {
-    FilterOut out = { .data = out_data, .count = 0, .room = room };
+static bool filter_has_room(const FilterOut* out) {
+    return out->cp_count < out->room.codepoints && out->count < out->room.bytes;
+}
+
+// Copy the characters of text that pass the allow-list into out, stopping at room. Returns the bytes copied.
+static u32 filter_text(FlString text, FlString allowed_chars, char* out_data, PasteRoom room) {
+    FilterOut out = { .data = out_data, .count = 0, .cp_count = 0, .room = room };
     u64 i = 0;
-    while (i < text.length && out.count < out.room) {
+    while (i < text.length && filter_has_room(&out)) {
         if ((u8)text.data[i] < 0x80u) {
             if (text_buffer_filter_char(text.data[i], allowed_chars)) {
                 out.data[out.count++] = text.data[i];
+                out.cp_count++;
             }
             i++;
             continue;
@@ -568,11 +632,20 @@ static u32 filter_text(FlString text, FlString allowed_chars, char* out_data, u3
     return out.count;
 }
 
+static void clamp_editor_bounds(FlTextInputState* state) {
+    STB_TexteditState* st = STB_STATE(state);
+    const int len = (int)state->buffer_length;
+    st->cursor = clamp(st->cursor, 0, len);
+    st->select_start = clamp(st->select_start, 0, len);
+    st->select_end = clamp(st->select_end, 0, len);
+}
+
 bool ui_text_input_paste(FlTextInputState* state, const FlTextInputConfig* cfg, FlString text) {
     if (text.length == 0) {
         return false;
     }
 
+    clamp_editor_bounds(state);
     arena_scratch_auto(temp);
     char* accepted = arena_alloc_array(temp.arena, char, text.length);
     const u32 accepted_length = filter_text(text, cfg->allowed_chars, accepted, paste_room(state, cfg));
@@ -580,7 +653,9 @@ bool ui_text_input_paste(FlTextInputState* state, const FlTextInputConfig* cfg, 
         return false;
     }
 
-    stb_textedit_paste(state, state->stb_state, accepted, (int)accepted_length);
+    if (stb_textedit_paste(state, state->stb_state, accepted, (int)accepted_length) == 0) {
+        return false;
+    }
     state->cursor_blink_t = 0.0f;
     return true;
 }

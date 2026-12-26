@@ -31,7 +31,8 @@ typedef struct FlUiCtx FlUiCtx;
 #define STB_STATE(state) ((STB_TexteditState*)(state)->stb_state)
 
 // Feed one key to the editor: a STB_TEXTEDIT_K_* code or a character to insert. Restarts the caret blink.
-void ui_text_edit_key(FlTextInputState* state, u32 key);
+// Returns true when the key mutated the buffer.
+bool ui_text_edit_key(FlTextInputState* state, u32 key);
 
 void ui_text_edit_select_all(FlTextInputState* state);
 

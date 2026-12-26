@@ -602,12 +602,12 @@ UTEST(input, text_input_caret_stays_in_the_box_when_the_text_scrolls) {
 
     s_caret_font = 0;
     s_caret_min_width = 90.0f; // narrow enough that the string below overflows it at both scales
+    fl_app_set_test_dt(app, 1.0f / 60.0f);
     PublicTextInputState st = { .input = fl_text_input_create(64) };
     ASSERT_TRUE_MSG(st.input != nullptr, "opaque text-input state creation failed");
     fl_text_input_set_text(st.input, FL_S("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")); // 30 mapped glyphs
 
-    // The scroll offset eases toward its target (0.3 per frame), so let it settle before reading the caret. A
-    // caret read mid-ease would depend on the tick count.
+    // Scroll easing scales with dt, so settle across fixed-dt ticks before reading the caret.
     for (int f = 0; f < 40; f++) {
         fl_app_tick(app, &st, scaled_caret_frame);
     }
@@ -747,17 +747,20 @@ UTEST(text_input, paste_truncates_to_remaining_capacity) {
 UTEST(text_input, paste_accepts_valid_utf8_and_respects_boundaries) {
     FlTextInputState state;
     paste_text_state(&state, "", 0, 0);
-    FlTextInputConfig cfg = { .max_length = 5 };
+    FlTextInputConfig cfg = { .max_length = 3 };
 
-    // "a" (1) + "é" (2) + invalid 0xFF (dropped) + "é" (2) + "z" (overflows 5) = "aéé" (5 bytes).
+    // "a" (1 cp) + "é" (1 cp) + invalid 0xFF (dropped) + "é" (1 cp) + "z" (overflows 3 cp) = "aéé" (5 bytes).
     ASSERT_TRUE(ui_text_input_paste(&state, &cfg, FL_S("a\xC3\xA9\xFF\xC3\xA9z")));
     ASSERT_TRUE_MSG(paste_equals(&state, "a\xC3\xA9\xC3\xA9"), "valid UTF-8 passes and invalid bytes drop");
 
-    // 1 byte left (max 4, already 3) must not split a 2-byte UTF-8 sequence.
+    // 1 codepoint left (max 4, already 3) accepts a multi-byte UTF-8 character and rejects a 5th.
     paste_text_state(&state, "abc", 3, 3);
     FlTextInputConfig tight = { .max_length = 4 };
-    ASSERT_FALSE(ui_text_input_paste(&state, &tight, FL_S("\xC3\xA9")));
-    ASSERT_TRUE(paste_equals(&state, "abc"));
+    ASSERT_TRUE_CHECKS(
+        TRUE_CHECK(ui_text_input_paste(&state, &tight, FL_S("\xC3\xA9")), "1 cp room accepts 2-byte UTF-8"),
+        TRUE_CHECK(paste_equals(&state, "abc\xC3\xA9"), "buffer holds 4 codepoints"),
+        TRUE_CHECK(!ui_text_input_paste(&state, &tight, FL_S("x")), "full field rejects 5th codepoint"),
+        TRUE_CHECK(paste_equals(&state, "abc\xC3\xA9"), "rejected paste leaves buffer unchanged"), );
 }
 
 UTEST(text_input, utf8_cursor_backspace_and_delete_preserve_boundaries) {

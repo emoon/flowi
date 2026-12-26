@@ -2,6 +2,8 @@
 
 #include "widgets/common.h"
 #include <ui/ui_text_edit.h>
+#include <limits.h>
+#include <math.h>
 
 typedef enum LiveSyncMode {
     LiveSyncMode_Focused,
@@ -436,5 +438,258 @@ UTEST(input, text_input_arm_focused_sync_clears_on_reject_escape_and_blur) {
     EXPECT_FALSE_MSG(st.input->focused_sync_armed, "frame gap clears focused_sync_armed");
 
     fl_text_input_destroy(st.input);
+    fl_app_destroy(app);
+}
+
+static bool ti_cmd_matches_text(const UiRenderCommand* cmd, const char* text, size_t length) {
+    if (cmd->type != UiRenderCmd_Text || cmd->text.length != length) {
+        return false;
+    }
+    return memory_compare(cmd->text.data, text, length) == 0;
+}
+
+static bool ti_text_run_rendered(const char* text) {
+    const size_t length = strlen(text);
+    const int count = ui_get_render_command_count();
+    for_count(i, count) {
+        UiRenderCommand cmd;
+        if (ui_get_render_command(i, &cmd) && ti_cmd_matches_text(&cmd, text, length)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool ti_find_caret_x(float expected_width, float* out_x) {
+    const int count = ui_get_render_command_count();
+    for_count(i, count) {
+        UiRenderCommand cmd;
+        if (!ui_get_render_command(i, &cmd) || cmd.type != UiRenderCmd_Rectangle) {
+            continue;
+        }
+        if (fabsf(cmd.width - expected_width) < 0.51f) {
+            *out_x = cmd.x;
+            return true;
+        }
+    }
+    return false;
+}
+
+static void drop_after_show_frame(void* user_data) {
+    (void)user_data;
+    g_ui_ctx->physical_keyboard_available = true;
+    FlTextInputState* transient = fl_text_input_create(16);
+    fl_text_input_set_text(transient, FL_S("a\xC3\xA9"));
+
+    ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {
+        fl_text_input_show(FL_S("transient_input"), transient, .max_length = 5, .show_character_count = true,
+                           .min_width = 200.0f);
+    }
+
+    // Overwrite scratch memory and destroy the input before ui_update_end lays out Clay text.
+    arena_scratch_auto(churn);
+    char* noise = arena_alloc_array(churn.arena, char, 128);
+    memory_set(noise, 128, 'Z', 128);
+    fl_text_input_destroy(transient);
+}
+
+UTEST(input, text_input_drop_after_show_and_counter_survive_frame_layout) {
+    ASSERT_TRUE_MSG(render_fixture_get() != nullptr, "render fixture creation failed");
+    FlAppSettings settings = { .window_title = FL_S("drop after show"), .width = 400, .height = 200, .headless = true };
+    FlApp* app = fl_app_create(&settings);
+    ASSERT_TRUE_MSG(app != nullptr, "fl_app_create(headless) failed");
+
+    fl_app_tick(app, nullptr, drop_after_show_frame);
+
+    ASSERT_TRUE_CHECKS(
+        TRUE_CHECK(ti_text_run_rendered("a\xC3\xA9"), "displayed text survives destroying TextInput before end_frame"),
+        TRUE_CHECK(ti_text_run_rendered("2/5"),
+                   "character counter counts UTF-8 codepoints and survives scratch rewind"), );
+
+    fl_app_destroy(app);
+}
+
+typedef struct PasswordFrameState {
+    FlTextInputState* input;
+    FlSignal signal;
+} PasswordFrameState;
+
+static void password_mode_frame(void* user_data) {
+    PasswordFrameState* st = (PasswordFrameState*)user_data;
+    g_ui_ctx->physical_keyboard_available = true;
+    ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {
+        st->signal = fl_text_input_show(FL_S("pwd_input"), st->input, .password_mode = true, .min_width = 260.0f,
+                                        .widget = { .focusable = FlFocusable_Yes, .auto_focus = true });
+    }
+}
+
+UTEST(input, text_input_password_mode_masks_text_and_places_caret_on_bullets) {
+    ASSERT_TRUE_MSG(render_fixture_get() != nullptr, "render fixture creation failed");
+    FlAppSettings settings = { .window_title = FL_S("password mode"), .width = 400, .height = 200, .headless = true };
+    FlApp* app = fl_app_create(&settings);
+    ASSERT_TRUE_MSG(app != nullptr, "fl_app_create(headless) failed");
+
+    PasswordFrameState st = { .input = fl_text_input_create(64) };
+    fl_text_input_set_text(st.input, FL_S("a\xC3\xA9"
+                                          "b"));
+
+    float caret_x = 0.0f;
+    bool found_caret = false;
+    for_count(f, 40) {
+        fl_app_tick(app, &st, password_mode_frame);
+        if (st.signal.focused && ti_find_caret_x(2.0f, &caret_x)) {
+            found_caret = true;
+            break;
+        }
+    }
+
+    const char* bullets = "\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2";
+    const float expected_width = ui_text_edit_measure(g_ui_ctx, string_from_cstr_len(bullets, 9)).x;
+    const float expected_x = (float)FlBorderWidth_Medium + (float)FlSpacing_SM + expected_width;
+    ASSERT_TRUE_CHECKS(
+        TRUE_CHECK(ti_text_run_rendered(bullets), "password_mode renders one bullet per UTF-8 codepoint"),
+        TRUE_CHECK(!ti_text_run_rendered("a\xC3\xA9"
+                                         "b"),
+                   "password_mode does not render cleartext"),
+        TRUE_CHECK(found_caret, "caret renders in password_mode"),
+        TRUE_CHECK(fabsf(caret_x - expected_x) <= 1.0f, "caret x matches masked bullet width"), );
+
+    fl_text_input_destroy(st.input);
+    fl_app_destroy(app);
+}
+
+UTEST(text_input, insert_delete_keep_nul_termination_and_clamp_selection_bounds) {
+    FlTextInputState state;
+    ui_text_input_init(&state, s_arena);
+    FlTextInputConfig cfg = { .max_length = 10 };
+    FlTextInputConfig unlimited = { 0 };
+
+    // Fill to exact initial capacity boundary and verify NUL terminator.
+    char chunk[256];
+    memory_set(chunk, sizeof(chunk), 'a', sizeof(chunk));
+    ASSERT_TRUE_CHECKS(
+        TRUE_CHECK(ui_text_input_paste(&state, &unlimited, string_from_cstr_len(chunk, sizeof(chunk))), "paste 256"),
+        TRUE_CHECK(state.buffer_length == 256u && state.buffer_capacity >= 257u, "capacity reserves NUL slot"),
+        TRUE_CHECK(state.buffer[state.buffer_length] == '\0', "insert maintains NUL terminator"),
+        TRUE_CHECK(ui_text_edit_key(&state, STB_TEXTEDIT_K_BACKSPACE), "backspace mutates buffer"),
+        TRUE_CHECK(state.buffer_length == 255u && state.buffer[255] == '\0', "delete maintains NUL terminator"), );
+
+    // Out-of-bounds selection indices clamp cleanly in selection and paste_room math.
+    ui_text_input_set_text(&state, FL_S("ab"));
+    STB_STATE(&state)->select_start = -5;
+    STB_STATE(&state)->select_end = 99;
+    STB_STATE(&state)->cursor = 99;
+    const FlString sel = ui_text_edit_selection(&state);
+    ASSERT_TRUE_CHECKS(
+        TRUE_CHECK(sel.length == 2u, "selection clamps to buffer length"),
+        TRUE_CHECK(ui_text_input_paste(&state, &cfg, FL_S("xyz")), "paste with clamped selection succeeds"),
+        TRUE_CHECK(fl_string_equals(ui_text_input_get_text(&state), FL_S("xyz")), "clamped selection replaced"),
+        TRUE_CHECK(state.buffer[state.buffer_length] == '\0', "post-paste NUL terminator intact"), );
+
+    // At the INT_MAX - 64 cap, paste and direct key insertion both reject without mutating buffer_length.
+    const u32 cap = (u32)(INT_MAX - 64);
+    state.buffer_length = cap;
+    STB_STATE(&state)->cursor = (int)cap;
+    STB_STATE(&state)->select_start = (int)cap;
+    STB_STATE(&state)->select_end = (int)cap;
+    ASSERT_TRUE_CHECKS(
+        TRUE_CHECK(!ui_text_input_paste(&state, &unlimited, FL_S("x")), "paste rejects at INT_MAX - 64 cap"),
+        TRUE_CHECK(state.buffer_length == cap, "rejected paste preserves length"),
+        TRUE_CHECK(!ui_text_edit_key(&state, 'x'), "direct insert rejects at INT_MAX - 64 cap"),
+        TRUE_CHECK(state.buffer_length == cap, "rejected insert preserves length"), );
+}
+
+typedef struct NoopKeyFrameState {
+    FlTextInputState* input;
+    FlSignal signal;
+} NoopKeyFrameState;
+
+static void noop_key_frame(void* user_data) {
+    NoopKeyFrameState* st = (NoopKeyFrameState*)user_data;
+    g_ui_ctx->physical_keyboard_available = true;
+    ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {
+        st->signal = fl_text_input_show(FL_S("noop_input"), st->input, .min_width = 200.0f,
+                                        .widget = { .focusable = FlFocusable_Yes, .auto_focus = true });
+    }
+}
+
+static bool noop_tap_and_check_changed(FlApp* app, NoopKeyFrameState* st, FlKey key) {
+    fl_app_inject_key(app, key, true);
+    fl_app_tick(app, st, noop_key_frame);
+    const bool changed = st->signal.text_changed;
+    fl_app_inject_key(app, key, false);
+    fl_app_tick(app, st, noop_key_frame);
+    return changed;
+}
+
+UTEST(input, text_input_noop_edit_keys_do_not_set_text_changed) {
+    ASSERT_TRUE_MSG(render_fixture_get() != nullptr, "render fixture creation failed");
+    FlAppSettings settings = { .window_title = FL_S("noop keys"), .width = 400, .height = 200, .headless = true };
+    FlApp* app = fl_app_create(&settings);
+    ASSERT_TRUE_MSG(app != nullptr, "fl_app_create(headless) failed");
+
+    NoopKeyFrameState st = { .input = fl_text_input_create(64) };
+    for_count(f, 4) {
+        fl_app_tick(app, &st, noop_key_frame);
+    }
+    fl_app_inject_text(app, FL_S("ab"));
+    fl_app_tick(app, &st, noop_key_frame);
+    ASSERT_TRUE(st.signal.text_changed);
+
+    const bool del_at_end = noop_tap_and_check_changed(app, &st, FlKey_Delete);
+    noop_tap_and_check_changed(app, &st, FlKey_Home);
+    const bool bs_at_start = noop_tap_and_check_changed(app, &st, FlKey_Backspace);
+    ASSERT_TRUE_CHECKS(TRUE_CHECK(!del_at_end, "Delete at end does not set text_changed"),
+                       TRUE_CHECK(!bs_at_start, "Backspace at start does not set text_changed"), );
+
+    fl_text_input_destroy(st.input);
+    fl_app_destroy(app);
+}
+
+static FlFontId s_scroll_dt_font;
+
+static void scroll_dt_frame(void* user_data) {
+    NoopKeyFrameState* st = (NoopKeyFrameState*)user_data;
+    g_ui_ctx->physical_keyboard_available = true;
+    if (s_scroll_dt_font == 0) {
+        s_scroll_dt_font
+            = font_cache_load_font_memory(g_ui_ctx->shared->font_cache, k_glyph_test_ttf, k_glyph_test_ttf_size, 16);
+    }
+    ui_font_set(s_scroll_dt_font);
+    ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {
+        st->signal = fl_text_input_show(FL_S("scroll_dt_input"), st->input, .min_width = 90.0f,
+                                        .widget = { .focusable = FlFocusable_Yes, .auto_focus = true });
+    }
+}
+
+UTEST(input, text_input_scroll_easing_scales_with_delta_time) {
+    ASSERT_TRUE_MSG(render_fixture_get() != nullptr, "render fixture creation failed");
+    FlAppSettings settings = { .window_title = FL_S("scroll dt"), .width = 800, .height = 200, .headless = true };
+    FlApp* app = fl_app_create(&settings);
+    ASSERT_TRUE_MSG(app != nullptr, "fl_app_create(headless) failed");
+
+    s_scroll_dt_font = 0;
+    NoopKeyFrameState slow = { .input = fl_text_input_create(64) };
+    fl_text_input_set_text(slow.input, FL_S("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"));
+    fl_app_set_test_dt(app, 1.0f / 240.0f);
+    for_count(f, 4) {
+        fl_app_tick(app, &slow, scroll_dt_frame);
+    }
+    const float offset_small_dt = slow.input->scroll_offset_x;
+
+    NoopKeyFrameState fast = { .input = fl_text_input_create(64) };
+    fl_text_input_set_text(fast.input, FL_S("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"));
+    fl_app_set_test_dt(app, 1.0f / 30.0f);
+    for_count(f, 4) {
+        fl_app_tick(app, &fast, scroll_dt_frame);
+    }
+    const float offset_large_dt = fast.input->scroll_offset_x;
+
+    ASSERT_TRUE_CHECKS(
+        TRUE_CHECK(offset_small_dt > 0.0f, "small dt advances scroll offset"),
+        TRUE_CHECK(offset_large_dt > offset_small_dt * 2.0f, "larger dt advances scroll easing faster"), );
+
+    fl_text_input_destroy(slow.input);
+    fl_text_input_destroy(fast.input);
     fl_app_destroy(app);
 }

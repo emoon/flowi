@@ -5,6 +5,7 @@
 #include <core/memory.h>
 #include <core/sprintf.h>
 #include <core/string.h>
+#include <core/utf8.h>
 #include "external/clay/clay.h"
 #include "font_cache.h"
 #include "input_actions.h"
@@ -50,8 +51,15 @@ static FlString get_key_display_string(FlArena* arena, char key) {
     return (FlString) { .data = buf, .length = 1, .is_static = 0 };
 }
 
+static FlString vk_buffer_view(const VirtualKeyboard* self) {
+    return (FlString) { .data = self->buffer, .length = self->buffer_length, .is_static = 0 };
+}
+
 static void vk_insert_char(VirtualKeyboard* self, char c) {
-    if (self->config.max_length > 0 && self->buffer_length >= self->config.max_length) {
+    if (self->buffer_length >= TEXT_BUFFER_MAX_LENGTH) {
+        return;
+    }
+    if (self->config.max_length > 0 && utf8_codepoint_count(vk_buffer_view(self)) >= self->config.max_length) {
         return;
     }
 
@@ -67,10 +75,17 @@ static void vk_insert_char(VirtualKeyboard* self, char c) {
 }
 
 static void vk_delete_char(VirtualKeyboard* self) {
-    if (self->buffer_length > 0) {
-        self->buffer_length--;
-        self->buffer[self->buffer_length] = '\0';
+    if (self->buffer_length == 0) {
+        return;
     }
+    Utf8Iter it = utf8_iter(vk_buffer_view(self));
+    const char* last_start = self->buffer;
+    while (!utf8_iter_done(&it)) {
+        last_start = it.ptr;
+        utf8_iter_next(&it);
+    }
+    self->buffer_length = (u32)(last_start - self->buffer);
+    self->buffer[self->buffer_length] = '\0';
 }
 
 static void vk_submit(VirtualKeyboard* self) {
@@ -219,27 +234,28 @@ static const char* page_name(VirtualKeyboardPage page) {
     }
 }
 
-static void vk_render_text_field(const VirtualKeyboard* self, const FlThemeColors* theme) {
-    FlString current_text = { .data = self->buffer, .length = self->buffer_length, .is_static = 0 };
+static void vk_render_text_field(const VirtualKeyboard* self, FlUiCtx* ctx, const FlThemeColors* theme) {
     ui_layout_area(.sizing = { sizing_grow(), sizing_fixed(40) }, .color = theme->surface.elevated,
                    .padding = padding_all(8), .child_alignment = ui_align(Left, Center)) {
         if (self->buffer_length > 0) {
-            ui_text_styled(current_text, .color = theme->text.primary);
+            const FlString display = text_buffer_display_copy(ctx->render_frame_allocator, vk_buffer_view(self),
+                                                              self->config.password_mode);
+            ui_text_styled(display, .color = theme->text.primary);
         } else {
             ui_text_styled(FL_S("(empty)"), .color = theme->text.secondary);
         }
     }
 }
 
-static void vk_render_status_lines(const VirtualKeyboard* self, const FlThemeColors* theme) {
+static void vk_render_status_lines(const VirtualKeyboard* self, FlUiCtx* ctx, const FlThemeColors* theme) {
     if (self->config.show_character_count && self->config.max_length > 0) {
-        arena_scratch_auto(temp);
-        FlString counter = fl_sprintf_arena(temp.arena, "%u/%u", self->buffer_length, self->config.max_length);
+        const u32 count = (u32)utf8_codepoint_count(vk_buffer_view(self));
+        const FlString counter = fl_sprintf_arena(ctx->render_frame_allocator, "%u/%u", count, self->config.max_length);
         ui_text_styled(counter, .color = theme->text.secondary);
     }
 
-    arena_scratch_auto(temp);
-    FlString page_text = fl_sprintf_arena(temp.arena, "Page: %s (LB/RB to switch)", page_name(self->current_page));
+    const FlString page_text
+        = fl_sprintf_arena(ctx->render_frame_allocator, "Page: %s (LB/RB to switch)", page_name(self->current_page));
     ui_text_styled(page_text, .color = theme->text.secondary);
 }
 
@@ -281,11 +297,12 @@ static void vk_render_panel(const VirtualKeyboard* self, FlUiCtx* ctx) {
     const FlThemeColors* theme = ui_get_theme_colors(ctx);
 
     if (self->config.title.length > 0) {
-        ui_text_styled(self->config.title, .color = theme->text.primary);
+        const FlString title = fl_string_copy(ctx->render_frame_allocator, self->config.title);
+        ui_text_styled(title, .color = theme->text.primary);
     }
 
-    vk_render_text_field(self, theme);
-    vk_render_status_lines(self, theme);
+    vk_render_text_field(self, ctx, theme);
+    vk_render_status_lines(self, ctx, theme);
     vk_render_key_grid(self, ctx);
 
     ui_text_styled(FL_S("D-Pad: Move | A: Select | Y: Space | B: Back | Start: Submit"),
@@ -308,6 +325,19 @@ static void vk_render(VirtualKeyboard* self, FlUiCtx* ctx) {
     }
 }
 
+static u32 utf8_prefix_bytes(FlString text, u32 max_codepoints) {
+    if (max_codepoints == 0) {
+        return (u32)min(text.length, (u64)TEXT_BUFFER_MAX_LENGTH);
+    }
+    Utf8Iter it = utf8_iter(text);
+    u32 count = 0;
+    while (!utf8_iter_done(&it) && count < max_codepoints) {
+        utf8_iter_next(&it);
+        count++;
+    }
+    return (u32)min((u64)(it.ptr - text.data), (u64)TEXT_BUFFER_MAX_LENGTH);
+}
+
 VirtualKeyboard* ui_virtual_keyboard_create(FlArena* arena, VirtualKeyboardConfig config) {
     VirtualKeyboard* vk = arena_alloc_zero(arena, VirtualKeyboard);
     vk->config = config;
@@ -328,10 +358,7 @@ VirtualKeyboard* ui_virtual_keyboard_create(FlArena* arena, VirtualKeyboardConfi
     vk->cancelled = false;
 
     if (config.initial_text.length > 0) {
-        u32 copy_len = (u32)config.initial_text.length;
-        if (config.max_length > 0 && copy_len > config.max_length) {
-            copy_len = config.max_length;
-        }
+        const u32 copy_len = utf8_prefix_bytes(config.initial_text, config.max_length);
         if (copy_len >= vk->buffer_capacity) {
             vk->buffer_capacity = copy_len + 64;
             vk->buffer = arena_alloc_array(arena, char, vk->buffer_capacity);
@@ -380,6 +407,23 @@ void ui_virtual_keyboard_update_and_render(FlUiCtx* ctx) {
     ui_virtual_keyboard_finish_if_inactive(ctx);
 }
 
+void ui_virtual_keyboard_detach_target(FlUiCtx* ctx, FlTextInputState* target) {
+    if (!ctx || !target) {
+        return;
+    }
+    if (ctx->vk_target_text_input != target) {
+        return;
+    }
+    if (ctx->active_virtual_keyboard) {
+        ctx->active_virtual_keyboard->active = false;
+        ctx->active_virtual_keyboard->submitted = false;
+        ctx->active_virtual_keyboard->cancelled = true;
+    }
+    target->vk_ctx = nullptr;
+    ctx->active_virtual_keyboard = nullptr;
+    ctx->vk_target_text_input = nullptr;
+}
+
 // Retire a virtual keyboard that closed itself (submit or cancel), committing submitted text to the target input.
 
 void ui_virtual_keyboard_finish_if_inactive(FlUiCtx* ctx) {
@@ -388,9 +432,12 @@ void ui_virtual_keyboard_finish_if_inactive(FlUiCtx* ctx) {
         return;
     }
 
-    if (ctx->vk_target_text_input && vk->submitted) {
-        FlString text = { .data = vk->buffer, .length = vk->buffer_length, .is_static = 0 };
-        ui_text_input_set_text(ctx->vk_target_text_input, text);
+    if (ctx->vk_target_text_input) {
+        if (vk->submitted) {
+            FlString text = { .data = vk->buffer, .length = vk->buffer_length, .is_static = 0 };
+            ui_text_input_set_text(ctx->vk_target_text_input, text);
+        }
+        ctx->vk_target_text_input->vk_ctx = nullptr;
     }
 
     ctx->active_virtual_keyboard = nullptr;

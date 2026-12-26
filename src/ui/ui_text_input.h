@@ -22,6 +22,7 @@ extern "C" {
 #endif
 
 typedef struct FlArena FlArena;
+typedef struct FlUiCtx FlUiCtx;
 
 typedef struct TextInputSavedText {
     char* data;
@@ -48,6 +49,8 @@ struct FlTextInputState {
     bool focus_requested;
     bool select_all_requested;
     bool focused_sync_armed;
+    bool buffer_mutated;
+    FlUiCtx* vk_ctx;
     FlArena* arena;
 };
 

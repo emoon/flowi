@@ -1,6 +1,7 @@
 // UI virtual keyboard tests
 
-#include "unit_tests_common.h"
+#include "widgets/common.h"
+#include <ui/ui_virtual_keyboard_grid.h>
 #include <math.h>
 
 // The virtual keyboard lives across many frames while the caller's title and allowed_chars storage may not, so
@@ -128,6 +129,7 @@ UTEST(virtual_keyboard, focus_gain_uses_vk_arena_and_does_not_grow) {
     vk_focus_until_keyboard_spawns(&rig);
     ASSERT_TRUE_MSG(ctx->active_virtual_keyboard != nullptr, "second focus-gain re-spawns a VK");
     ASSERT_TRUE_MSG(fl_arena_current_pos(ctx->vk_arena) == pos_cycle1, "vk_arena does not grow across focus cycles");
+    ui_virtual_keyboard_detach_target(ctx, &rig.state);
 }
 
 // A keyboard that closed itself is retired by the close-out code that ui_update_end and
@@ -211,4 +213,211 @@ UTEST(virtual_keyboard, close_out_commits_on_submit_and_discards_on_cancel) {
     ASSERT_TRUE_MSG(ctx->vk_target_text_input == nullptr, "cancel clears vk_target_text_input");
 
 #undef VK_TI_FRAME
+}
+
+static bool is_matching_text_cmd(const UiRenderCommand* cmd, const char* text, size_t length) {
+    if (cmd->type != UiRenderCmd_Text || cmd->text.length != length) {
+        return false;
+    }
+    return memory_compare(cmd->text.data, text, length) == 0;
+}
+
+static bool vk_has_text_run(const char* text) {
+    const size_t length = strlen(text);
+    const int n = ui_get_render_command_count();
+    for_count(i, n) {
+        UiRenderCommand cmd;
+        if (ui_get_render_command(i, &cmd) && is_matching_text_cmd(&cmd, text, length)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void vk_open_for_input(FlUiCtx* ctx, FlString name, FlTextInputState* state, FlTextInputConfig cfg) {
+    ctx->focused_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = name, .id = 0 });
+    for (int i = 0; i < 8 && ctx->active_virtual_keyboard == nullptr; i++) {
+        ctx->mouse_pressed_this_frame = false;
+        ctx->mouse_released_this_frame = false;
+        ui_update_begin(ctx);
+        ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {
+            ui_text_input(name, state, cfg);
+        }
+        arena_scratch_auto(churn);
+        char* noise = arena_alloc_array(churn.arena, char, 128);
+        memory_set(noise, 128, 'Z', 128);
+        ui_update_end(ctx, 1.0f / 60.0f);
+    }
+}
+
+static void vk_press_confirm(FlUiCtx* ctx, VirtualKeyboard* vk, int times) {
+    ctx->input_state.keyboard.keys_pressed[FlKey_Enter] = true;
+    ui_actions_update(ctx);
+    for_count(i, times) {
+        ui_virtual_keyboard_update(vk, ctx);
+    }
+    ctx->input_state.keyboard.keys_pressed[FlKey_Enter] = false;
+    ui_actions_update(ctx);
+}
+
+UTEST(virtual_keyboard, destroying_target_text_input_detaches_active_keyboard) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+
+    ctx->layout_width = 1920.0f;
+    ctx->layout_height = 1080.0f;
+    ui_set_scale(1.0f, 1.0f);
+    ctx->physical_keyboard_available = false;
+    ctx->active_virtual_keyboard = nullptr;
+    ctx->vk_target_text_input = nullptr;
+
+    FlTextInputState* state = ui_text_input_create(64);
+    ASSERT_TRUE(state != nullptr);
+    vk_open_for_input(ctx, FL_S("vk_detach_input"), state, (FlTextInputConfig) { 0 });
+    ASSERT_TRUE_CHECKS(TRUE_CHECK(ctx->active_virtual_keyboard != nullptr, "VK opened for target TextInput"),
+                       TRUE_CHECK(ctx->vk_target_text_input == state, "VK targets the created TextInput"), );
+
+    VirtualKeyboard* vk = ctx->active_virtual_keyboard;
+    ui_text_input_destroy(state);
+
+    ASSERT_TRUE_CHECKS(
+        TRUE_CHECK(ctx->active_virtual_keyboard == nullptr, "destroying target clears active_virtual_keyboard"),
+        TRUE_CHECK(ctx->vk_target_text_input == nullptr, "destroying target clears vk_target_text_input"),
+        TRUE_CHECK(!vk->active && !vk->submitted, "detached VK is inactive and not submitted"), );
+
+    // Ending a subsequent frame must not dereference the destroyed TextInput.
+    ui_update_begin(ctx);
+    ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {}
+    ui_update_end(ctx, 1.0f / 60.0f);
+}
+
+UTEST(virtual_keyboard, cross_context_reattach_and_destroy_detaches_cleanly) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    ctx->layout_width = 1920.0f;
+    ctx->layout_height = 1080.0f;
+    ui_set_scale(1.0f, 1.0f);
+    ctx->physical_keyboard_available = false;
+    ctx->active_virtual_keyboard = nullptr;
+    ctx->vk_target_text_input = nullptr;
+
+    FlTextInputState* cross = ui_text_input_create(64);
+    ASSERT_TRUE(cross != nullptr);
+    vk_open_for_input(ctx, FL_S("vk_cross_ctx_input"), cross, (FlTextInputConfig) { 0 });
+    ASSERT_TRUE_MSG(ctx->active_virtual_keyboard != nullptr, "VK opened on primary context");
+
+    FlArena* other_arena = arena_new();
+    ASSERT_TRUE(other_arena != nullptr);
+    FlUiCtx* other = ui_create(other_arena, ctx->shared);
+    ASSERT_TRUE(other != nullptr);
+    other->layout_width = 1920.0f;
+    other->layout_height = 1080.0f;
+    other->physical_keyboard_available = false;
+    ui_make_current(other);
+    ui_set_scale(1.0f, 1.0f);
+
+    // Focusing the same field in a second context detaches the first context's VK before attaching the second.
+    cross->was_focused_last_frame = false;
+    vk_open_for_input(other, FL_S("vk_cross_ctx_input"), cross, (FlTextInputConfig) { 0 });
+    ASSERT_TRUE_CHECKS(TRUE_CHECK(other->active_virtual_keyboard != nullptr, "second context opens VK for same field"),
+                       TRUE_CHECK(ctx->active_virtual_keyboard == nullptr, "reattach detaches first context VK"),
+                       TRUE_CHECK(ctx->vk_target_text_input == nullptr, "reattach clears first vk_target"), );
+
+    // Destroying the field while the first context is current detaches the second context's VK.
+    ui_make_current(ctx);
+    ui_text_input_destroy(cross);
+    ASSERT_TRUE_CHECKS(
+        TRUE_CHECK(other->active_virtual_keyboard == nullptr, "cross-context destroy detaches second context VK"),
+        TRUE_CHECK(other->vk_target_text_input == nullptr,
+                   "cross-context destroy clears second vk_target_text_input"), );
+
+    ui_destroy(other);
+    fl_arena_destroy(other_arena);
+}
+
+UTEST(virtual_keyboard, password_mode_and_status_lines_survive_frame_layout) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+
+    ctx->layout_width = 1920.0f;
+    ctx->layout_height = 1080.0f;
+    ui_set_scale(1.0f, 1.0f);
+    ctx->physical_keyboard_available = false;
+    ctx->active_virtual_keyboard = nullptr;
+    ctx->vk_target_text_input = nullptr;
+
+    FlTextInputState state = { 0 };
+    ui_text_input_init(&state, ctx->persistant);
+    ui_text_input_set_text(&state, FL_S("a\xC3\xA9"
+                                        "b"));
+    vk_open_for_input(ctx, FL_S("vk_pwd_input"), &state,
+                      (FlTextInputConfig) { .max_length = 8, .password_mode = true });
+
+    ASSERT_TRUE_CHECKS(
+        TRUE_CHECK(ctx->active_virtual_keyboard != nullptr, "VK spawned in password_mode"),
+        TRUE_CHECK(vk_has_text_run("\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2"), "VK renders masked bullets"),
+        TRUE_CHECK(!vk_has_text_run("a\xC3\xA9"
+                                    "b"),
+                   "VK does not render cleartext in password_mode"),
+        TRUE_CHECK(vk_has_text_run("3/8"), "VK character counter uses UTF-8 codepoints and survives scratch rewind"),
+        TRUE_CHECK(vk_has_text_run("Page: abc (LB/RB to switch)"), "VK page status survives scratch rewind"), );
+
+    // Enabling password_mode while a VK is already open masks the VK text on the next render.
+    ctx->active_virtual_keyboard->config.password_mode = false;
+    ui_update_begin(ctx);
+    ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {
+        ui_text_input(FL_S("vk_pwd_input"), &state, (FlTextInputConfig) { .max_length = 8, .password_mode = true });
+    }
+    ui_update_end(ctx, 1.0f / 60.0f);
+    ASSERT_TRUE_MSG(vk_has_text_run("\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2"),
+                    "enabling password_mode updates already-open VK");
+
+    ui_virtual_keyboard_detach_target(ctx, &state);
+}
+
+UTEST(virtual_keyboard, utf8_max_length_and_backspace_operate_on_codepoints) {
+    FlArena* arena = arena_new();
+    ASSERT_TRUE(arena != nullptr);
+
+    VirtualKeyboardConfig config = { .max_length = 2,
+                                     .allowed_chars = string_empty(),
+                                     .title = FL_S("UTF-8"),
+                                     .initial_text = FL_S("a\xC3\xA9\xC3\xA9"),
+                                     .show_character_count = true,
+                                     .initial_page = VK_PAGE_LOWERCASE };
+    VirtualKeyboard* vk = ui_virtual_keyboard_create(arena, config);
+    ASSERT_TRUE_CHECKS(TRUE_CHECK(vk->buffer_length == 3u, "initial_text truncates to 2 UTF-8 codepoints (3 bytes)"),
+                       TRUE_CHECK(memory_compare(vk->buffer, "a\xC3\xA9", 3) == 0, "truncated prefix matches"), );
+
+    // Move cursor to VK_KEY_BACKSPACE (row 4, col 3) and press confirm.
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE(ctx != nullptr);
+    vk->cursor_x = 3;
+    vk->cursor_y = 4;
+    ASSERT_EQ(vk_key_under_cursor(vk), VK_KEY_BACKSPACE);
+    vk_press_confirm(ctx, vk, 1);
+
+    ASSERT_TRUE_CHECKS(
+        TRUE_CHECK(vk->buffer_length == 1u, "VK backspace removes full 2-byte UTF-8 codepoint"),
+        TRUE_CHECK(vk->buffer[0] == 'a' && vk->buffer[1] == '\0', "remaining buffer is NUL-terminated 'a'"), );
+
+    // Insert '1' (cursor at (0, 0)): brings codepoint count to 2 (at max_length), next insert is rejected.
+    vk->cursor_x = 0;
+    vk->cursor_y = 0;
+    vk_press_confirm(ctx, vk, 2);
+    ASSERT_TRUE_CHECKS(TRUE_CHECK(vk->buffer_length == 2u, "VK enforces max_length by UTF-8 codepoints"),
+                       TRUE_CHECK(memory_compare(vk->buffer, "a1", 2) == 0, "inserted char matches"), );
+
+    // An isolated UTF-8 continuation byte is deleted as one replacement unit without erasing the valid char before it.
+    vk->buffer[0] = 'a';
+    vk->buffer[1] = (char)0x80;
+    vk->buffer[2] = '\0';
+    vk->buffer_length = 2;
+    vk->cursor_x = 3;
+    vk->cursor_y = 4;
+    vk_press_confirm(ctx, vk, 1);
+    ASSERT_TRUE_CHECKS(TRUE_CHECK(vk->buffer_length == 1u, "VK backspace removes only isolated continuation byte"),
+                       TRUE_CHECK(vk->buffer[0] == 'a', "valid char before continuation byte is preserved"), );
+
+    fl_arena_destroy(arena);
 }

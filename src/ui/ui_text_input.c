@@ -1,15 +1,18 @@
 #include "ui_text_input.h"
 #include <core/arena.h>
 #include <core/core.h>
+#include <core/utf8.h>
 #include <flowi/ui/text_input.h>
 #include <platform/clipboard.h>
 #include <core/sprintf.h>
 #include "external/clay/clay.h"
 #include "input_actions.h"
+#include "scroll_core.h"
 #include <ui/ui_theme.h>
 #include <ui/ui_types.h>
 #include "ui.h"
 #include "ui_private.h"
+#include "ui_text_buffer.h"
 #include "ui_text_edit.h"
 #include "ui_tokens.h"
 #include "ui_variant_helpers.h"
@@ -101,9 +104,9 @@ static bool apply_key_bindings(FlTextInputState* state, FlUiCtx* ctx) {
         if (!binding_fired(ctx, binding)) {
             continue;
         }
-        ui_text_edit_key(state, binding->edits ? binding->key : binding->key | shift_flag);
+        const bool edited = ui_text_edit_key(state, binding->edits ? binding->key : binding->key | shift_flag);
         consume_nav(ctx, binding->nav);
-        changed |= binding->edits;
+        changed |= edited;
     }
     return changed;
 }
@@ -151,21 +154,26 @@ static void handle_keyboard(const TextField* f, FlSignal* signal) {
     signal->cancelled = ui_action_pressed(f->ctx, FlAction_Cancel);
 }
 
-// Distance from the start of the text to the cursor, in screen px.
-static float cursor_offset(const TextField* f) {
-    const u64 cursor = (u64)STB_STATE(f->state)->cursor;
-    if (cursor == 0) {
+// Distance from the start of the displayed text to the cursor, in screen px.
+static float cursor_offset(const TextField* f, FlString display) {
+    const int clamped = clamp(STB_STATE(f->state)->cursor, 0, (int)f->state->buffer_length);
+    if (clamped == 0 || display.length == 0) {
         return 0.0f;
     }
-    const FlString before = { .data = f->state->buffer, .length = cursor, .is_static = 0 };
+    const FlString raw_before = { .data = f->state->buffer, .length = (u64)clamped, .is_static = 0 };
+    const u64 display_len = f->cfg->password_mode ? min(utf8_codepoint_count(raw_before) * 3, display.length)
+                                                  : min((u64)clamped, display.length);
+    const FlString before = { .data = display.data, .length = display_len, .is_static = 0 };
     return ui_text_edit_measure(f->ctx, before).x;
 }
 
+static const float s_scroll_ease_speed = 18.0f;
+
 // Keep the cursor inside the visible width: retarget the horizontal scroll when the cursor leaves either edge,
 // then ease toward the target.
-static void scroll_to_cursor(const TextField* f, float visible_width) {
+static void scroll_to_cursor(const TextField* f, FlString display, float cursor_x, float visible_width) {
     FlTextInputState* state = f->state;
-    if (state->buffer_length == 0 || !state->stb_state) {
+    if (display.length == 0 || !state->stb_state) {
         return;
     }
 
@@ -174,7 +182,6 @@ static void scroll_to_cursor(const TextField* f, float visible_width) {
     const float scale_x = ui_scale_x_of(f->ctx);
     const float visible_px = visible_width * scale_x;
     const float margin_px = 10.0f * scale_x;
-    const float cursor_x = cursor_offset(f);
     const float cursor_screen_x = cursor_x - state->scroll_offset_x;
 
     if (cursor_screen_x > visible_px - margin_px) {
@@ -183,11 +190,11 @@ static void scroll_to_cursor(const TextField* f, float visible_width) {
         state->target_scroll_x = cursor_x;
     }
 
-    const FlString text = ui_text_input_get_text(state);
-    const float max_scroll = max(ui_text_edit_measure(f->ctx, text).x - visible_px, 0.0f);
+    const float max_scroll = max(ui_text_edit_measure(f->ctx, display).x - visible_px, 0.0f);
     state->target_scroll_x = min(max(state->target_scroll_x, 0.0f), max_scroll);
 
-    state->scroll_offset_x += (state->target_scroll_x - state->scroll_offset_x) * 0.3f;
+    state->scroll_offset_x = (f32)scroll_smooth_step(state->scroll_offset_x, state->target_scroll_x, max_scroll,
+                                                     s_scroll_ease_speed, f->ctx->delta_time);
 }
 
 // The authored lengths of one field's chrome.
@@ -206,25 +213,26 @@ typedef struct FieldBox {
 } FieldBox;
 
 // The text, or the placeholder while empty, followed by the optional character counter.
-static void render_content(const TextField* f, const FieldBox* box) {
+static void render_content(const TextField* f, const FieldBox* box, FlString display) {
     const FlTextInputState* state = f->state;
     const FlTextInputConfig* cfg = f->cfg;
     const struct FlThemeColors* theme = ui_get_theme_colors(f->ctx);
 
-    if (state->buffer_length > 0) {
+    if (display.length > 0) {
         // TODO: Render selection highlight as a colored rectangle behind text
 
         // Wrap text in a growing container to prevent it from affecting parent layout
         ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }, .child_alignment = { .y = box->text_align }) {
-            ui_text_styled(ui_text_input_get_text(state), .color = theme->text.primary, .valign = FlTextVAlign_Center);
+            ui_text_styled(display, .color = theme->text.primary, .valign = FlTextVAlign_Center);
         }
     } else if (cfg->placeholder.length > 0) {
-        ui_text_styled(cfg->placeholder, .color = theme->text.secondary, .valign = FlTextVAlign_Center);
+        const FlString placeholder = fl_string_copy(f->ctx->render_frame_allocator, cfg->placeholder);
+        ui_text_styled(placeholder, .color = theme->text.secondary, .valign = FlTextVAlign_Center);
     }
 
     if (cfg->show_character_count && cfg->max_length > 0) {
-        arena_scratch_auto(temp);
-        FlString counter = fl_sprintf_arena(temp.arena, "%u/%u", state->buffer_length, cfg->max_length);
+        const u32 count = (u32)utf8_codepoint_count(ui_text_input_get_text(state));
+        const FlString counter = fl_sprintf_arena(f->ctx->render_frame_allocator, "%u/%u", count, cfg->max_length);
         ui_text_styled(counter, .color = theme->text.secondary, .valign = FlTextVAlign_Center);
     }
 }
@@ -287,7 +295,7 @@ static FieldBox field_box(const TextField* f, u32 clay_id) {
 
 // Render the blinking text cursor as a floating element attached to the input container.
 // Caller is responsible for the focus/stb_state guard before invoking.
-static void render_cursor(const TextField* f, const FieldBox* box, u32 clay_id) {
+static void render_cursor(const TextField* f, const FieldBox* box, u32 clay_id, float cursor_x) {
     FlTextInputState* state = f->state;
     FlUiCtx* ctx = f->ctx;
 
@@ -316,13 +324,12 @@ static void render_cursor(const TextField* f, const FieldBox* box, u32 clay_id) 
     Clay_ElementDeclaration cursor_decl = {
         .layout = { .sizing = { .width = clay_fixed(2.0f * scale_x), .height = clay_fixed(cursor_h) } },
         .backgroundColor = (Clay_Color) { color.r, color.g, color.b, color.a },
-        .floating
-        = { .attachTo = CLAY_ATTACH_TO_ELEMENT_WITH_ID,
-            .parentId = clay_id,
-            .attachPoints = { .element = CLAY_ATTACH_POINT_LEFT_TOP, .parent = CLAY_ATTACH_POINT_LEFT_TOP },
-            .offset = { .x = box->padding_h * scale_x + cursor_offset(f) - state->scroll_offset_x, .y = cursor_top },
-            .pointerCaptureMode = CLAY_POINTER_CAPTURE_MODE_PASSTHROUGH,
-            .zIndex = 10 },
+        .floating = { .attachTo = CLAY_ATTACH_TO_ELEMENT_WITH_ID,
+                      .parentId = clay_id,
+                      .attachPoints = { .element = CLAY_ATTACH_POINT_LEFT_TOP, .parent = CLAY_ATTACH_POINT_LEFT_TOP },
+                      .offset = { .x = box->padding_h * scale_x + cursor_x - state->scroll_offset_x, .y = cursor_top },
+                      .pointerCaptureMode = CLAY_POINTER_CAPTURE_MODE_PASSTHROUGH,
+                      .zIndex = 10 },
     };
 
     Clay__ConfigureOpenElement(cursor_decl);
@@ -341,12 +348,17 @@ static void open_virtual_keyboard(const TextField* f, FlString label) {
                                         .title = label,
                                         .initial_text = ui_text_input_get_text(f->state),
                                         .show_character_count = f->cfg->max_length > 0,
+                                        .password_mode = f->cfg->password_mode,
                                         .initial_page = VK_PAGE_LOWERCASE };
+    if (f->state->vk_ctx && f->state->vk_ctx != ctx) {
+        ui_virtual_keyboard_detach_target(f->state->vk_ctx, f->state);
+    }
     // No keyboard is active here (guarded above), so the dedicated keyboard arena holds nothing live; rewind it
     // to reclaim the previous cycle's keyboard and string copies.
     fl_arena_rewind(ctx->vk_arena);
     ctx->active_virtual_keyboard = ui_virtual_keyboard_create(ctx->vk_arena, vk_config);
     ctx->vk_target_text_input = f->state;
+    f->state->vk_ctx = ctx;
 }
 
 // Restore the latest snapshot and release keyboard focus on Escape while preserving signal->cancelled.
@@ -448,6 +460,13 @@ static void render_field(const TextField* f, FlLayoutId input_id, bool focused) 
     const FlColor border_color = chrome ? ui_apply_focus_border(theme->border.default_color, item, theme) : none;
     const FieldBox box = field_box(f, clay_id);
 
+    const FlString display = text_buffer_display_copy(f->ctx->render_frame_allocator, ui_text_input_get_text(state),
+                                                      f->cfg->password_mode);
+    const float cursor_x = (focused && state->stb_state) ? cursor_offset(f, display) : 0.0f;
+    if (focused) {
+        scroll_to_cursor(f, display, cursor_x, box.visible_width);
+    }
+
     // Outer border container (focus ring)
     ui_layout_area(.sizing = { box.outer_width, box.outer_height },
                    .padding = padding_all(box.border), .radius = corner_radius(box.radius),
@@ -462,15 +481,12 @@ static void render_field(const TextField* f, FlLayoutId input_id, bool focused) 
                       .vertical = false,
                       .manual_scroll = true,
                       .scroll_pos = ui_to_logical(f->ctx, -state->scroll_offset_x, 0.0f) }) {
-            if (focused) {
-                scroll_to_cursor(f, box.visible_width);
-            }
-            render_content(f, &box);
+            render_content(f, &box, display);
         }
 
         // Render blinking cursor when focused (outside the clipped container so it can attach to it)
         if (focused && state->stb_state) {
-            render_cursor(f, &box, clay_id);
+            render_cursor(f, &box, clay_id, cursor_x);
         }
     }
 }
@@ -518,6 +534,7 @@ FlSignal ui_text_input(FlString label, FlTextInputState* state, FlTextInputConfi
     render_field(&field, input_id, signal.focused);
 
     if (ctx->active_virtual_keyboard && ctx->vk_target_text_input == state) {
+        ctx->active_virtual_keyboard->config.password_mode = cfg.password_mode;
         ui_virtual_keyboard_render(ctx->active_virtual_keyboard, ctx);
     }
 

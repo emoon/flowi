@@ -329,6 +329,7 @@ static void unbind_context(FlUiCtx* ctx) {
 }
 
 void ui_destroy(FlUiCtx* ctx) {
+    ui_virtual_keyboard_detach_target(ctx, ctx->vk_target_text_input);
     ui_drag_int_teardown(ctx);
 
     if (ctx->list_uniform_ctx) {

@@ -325,16 +325,18 @@ UTEST(ui_drag_int, inline_edit_commit_escape_narrow_bounds_and_unmodified_blur) 
     const i32 cx = di_center_x(&d);
     const i32 cy = di_center_y(&d);
 
-    // Opening and blurring without typing keeps unsnapped value 52 unchanged.
+    // Opening, pressing Delete at the end (no-op), and blurring keeps unsnapped value 52 unchanged.
     di_click_at(&d, cx, cy);
     ASSERT_TRUE_MSG(d.p.last.editing, "click without drag enters inline edit mode");
     di_ticks(&d, 1);
+    di_key_tap(&d, FlKey_Right);
+    di_key_tap(&d, FlKey_Delete);
     fl_app_inject_mouse_move(d.app, 300, 140);
     di_ticks(&d, 2);
     fl_app_inject_mouse_button(d.app, FlMouseButton_Left, true);
     di_ticks(&d, 1);
     ASSERT_TRUE_CHECKS(
-        TRUE_CHECK(d.p.value == 52, "unmodified blur preserves unsnapped value"),
+        TRUE_CHECK(d.p.value == 52, "unmodified blur after no-op Delete preserves unsnapped value"),
         TRUE_CHECK(!d.p.last.changed && !d.p.last.committed && !d.p.last.editing, "unmodified blur exits quietly"), );
     fl_app_inject_mouse_button(d.app, FlMouseButton_Left, false);
     di_ticks(&d, 1);
