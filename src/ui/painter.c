@@ -576,16 +576,61 @@ static bool rect_fields_finite(float x, float y, float w, float h) {
     return isfinite(x) && isfinite(y) && isfinite(w) && isfinite(h);
 }
 
+static bool dynamic_image_stride_valid(const FlDynamicImage* image) {
+    if (image->width <= 0 || image->height <= 0) {
+        return false;
+    }
+    if (image->user_stride < 0) {
+        return false;
+    }
+    u64 bpp = image->is_alpha_only ? 1u : 4u;
+    u64 min_stride = (u64)image->width * bpp;
+    if (min_stride > (u64)INT32_MAX) {
+        return false;
+    }
+    return image->user_stride == 0 || (u64)image->user_stride >= min_stride;
+}
+
 static bool dynamic_image_drawable(const FlPainterDynamicImage* draw) {
     const FlDynamicImage* image = draw->image;
     if (image == nullptr || image->user_buffer == nullptr) {
         return false;
     }
-    if (!rect_fields_finite(draw->x, draw->y, draw->w, draw->h)
-        || !rect_fields_finite(draw->src_rect.x, draw->src_rect.y, draw->src_rect.w, draw->src_rect.h)) {
+    if (!rect_fields_finite(draw->x, draw->y, draw->w, draw->h)) {
         return false;
     }
-    return image->width > 0 && image->height > 0 && image->user_stride >= 0;
+    if (!rect_fields_finite(draw->src_rect.x, draw->src_rect.y, draw->src_rect.w, draw->src_rect.h)) {
+        return false;
+    }
+    return dynamic_image_stride_valid(image);
+}
+
+static bool dynamic_image_resolve_rects(const Painter* p, const FlPainterDynamicImage* draw, FlRect* out_src,
+                                        FlRect* out_dst) {
+    const FlDynamicImage* image = draw->image;
+    FlRect src = { 0 };
+    float fallback_w = (float)image->width;
+    float fallback_h = (float)image->height;
+    if (draw->src_rect.w > 0.0f && draw->src_rect.h > 0.0f) {
+        FlRect want = { .x = draw->src_rect.x, .y = draw->src_rect.y, .w = draw->src_rect.w, .h = draw->src_rect.h };
+        if (!clamp_source_rect(want, fallback_w, fallback_h, &src)) {
+            return false;
+        }
+        fallback_w = src.w;
+        fallback_h = src.h;
+    }
+
+    FlRect dst = { .x = scale_x(p, draw->x),
+                   .y = scale(p, draw->y),
+                   .w = painter_extent_x_or(p, draw->w, fallback_w),
+                   .h = painter_extent_or(p, draw->h, fallback_h) };
+    if (!rect_fields_finite(dst.x, dst.y, dst.w, dst.h)) {
+        return false;
+    }
+
+    *out_src = src;
+    *out_dst = dst;
+    return true;
 }
 
 void painter_dynamic_image(Painter* p, FlPainterDynamicImage draw) {
@@ -593,17 +638,10 @@ void painter_dynamic_image(Painter* p, FlPainterDynamicImage draw) {
         return;
     }
 
-    const FlDynamicImage* image = draw.image;
-    FlRect src = { 0 };
-    float fallback_w = (float)image->width;
-    float fallback_h = (float)image->height;
-    if (draw.src_rect.w > 0.0f && draw.src_rect.h > 0.0f) {
-        FlRect want = { .x = draw.src_rect.x, .y = draw.src_rect.y, .w = draw.src_rect.w, .h = draw.src_rect.h };
-        if (!clamp_source_rect(want, fallback_w, fallback_h, &src)) {
-            return;
-        }
-        fallback_w = src.w;
-        fallback_h = src.h;
+    FlRect src;
+    FlRect dst;
+    if (!dynamic_image_resolve_rects(p, &draw, &src, &dst)) {
+        return;
     }
 
     void* start;
@@ -612,11 +650,7 @@ void painter_dynamic_image(Painter* p, FlPainterDynamicImage draw) {
         return;
     }
 
-    FlRect dst = { .x = scale_x(p, draw.x),
-                   .y = scale(p, draw.y),
-                   .w = painter_extent_x_or(p, draw.w, fallback_w),
-                   .h = painter_extent_or(p, draw.h, fallback_h) };
-
+    const FlDynamicImage* image = draw.image;
     FlImageSource source = { .kind = FlImageKind_Dynamic };
     source.dynamic.pixels = image->user_buffer;
     source.dynamic.w = (u32)image->width;

@@ -145,6 +145,7 @@ static const Suite k_backend_suites[] = {
     BACKEND(run_surface_churn_leak_test),
     BACKEND_IR(run_perf_fence_scenes),
     BACKEND_IR(run_viewport3d_tests),
+    BACKEND_IR(run_surface_validation_tests),
     BACKEND_IR(run_frame_lifecycle_tests),
 };
 

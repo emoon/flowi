@@ -418,20 +418,21 @@ static u32 collect_frame_image_handles(FlArena* arena, const FlRenderFrame* fram
         *arena_alloc(arena, ImageHandle) = (ImageHandle)frame->background.prev;
     }
 
-    const u8* p = (const u8*)frame->commands;
-    const u8* end = p + frame->bytes;
-    while (p < end) {
-        const FlCmdHeader* header = (const FlCmdHeader*)p;
-        if (header->byte_size == 0) {
-            break;
-        }
-        if ((FlCmdKind)header->kind == FlCmd_Image) {
-            const FlCmdImage* im = (const FlCmdImage*)(header + 1);
-            if (im->source.kind == FlImageKind_Static && im->source.handle != FL_IMAGE_HANDLE_INVALID) {
-                *arena_alloc(arena, ImageHandle) = (ImageHandle)im->source.handle;
+    if (frame->commands != nullptr && frame->bytes > 0) {
+        const u8* p = (const u8*)frame->commands;
+        const u8* end = p + frame->bytes;
+        size_t body_size = 0;
+        size_t step = 0;
+        while (p < end && sr_ir_next_record(p, end, &body_size, &step)) {
+            const FlCmdHeader* header = (const FlCmdHeader*)p;
+            if ((FlCmdKind)header->kind == FlCmd_Image && body_size >= sizeof(FlCmdImage)) {
+                const FlCmdImage* im = (const FlCmdImage*)(header + 1);
+                if (im->source.kind == FlImageKind_Static && im->source.handle != FL_IMAGE_HANDLE_INVALID) {
+                    *arena_alloc(arena, ImageHandle) = (ImageHandle)im->source.handle;
+                }
             }
+            p += step;
         }
-        p += header->byte_size;
     }
 
     *out_handles = start;

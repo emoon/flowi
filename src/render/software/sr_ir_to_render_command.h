@@ -26,6 +26,10 @@ typedef struct SrIrRequest {
     u8 global_alpha;
 } SrIrRequest;
 
+// Validates the record at p within [p, end), writing its readable body size and byte step to the next record.
+// Returns false when the stream cannot be stepped safely (misaligned, truncated, or invalid byte_size).
+bool sr_ir_next_record(const u8* p, const u8* end, size_t* out_body_size, size_t* out_step);
+
 // Translates the request's IR records into RenderCommands and runs sr_command_setup on each. Returns the new
 // commands: they live in req->commands_arena, which owns them, and the array is empty when the IR holds no
 // core-tier command. req is only read during the call and may be a temporary.

@@ -298,6 +298,7 @@ int run_effect_pixel_tests(FlRenderBackend* backend, FlArena* ir_arena);
 int run_classification_tests(FlRenderBackend* backend, FlArena* ir_arena);
 int run_viewport3d_tests(FlRenderBackend* backend, FlArena* ir_arena);
 int run_frame_lifecycle_tests(FlRenderBackend* backend, FlArena* ir_arena);
+int run_surface_validation_tests(FlRenderBackend* backend, FlArena* ir_arena);
 int run_n_surface_tests(FlRenderBackend* backend, FlArena* ir_arena);
 int run_surface_churn_leak_test(FlRenderBackend* backend);
 int run_perf_fence_scenes(FlRenderBackend* backend, FlArena* ir_arena);

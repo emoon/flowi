@@ -76,10 +76,56 @@ static void seed_empty_ssbo(const GpuGl* gl, GLuint ssbo, GLsizeiptr size, const
     gl->BufferData(GL_SHADER_STORAGE_BUFFER, size, zero, GL_STREAM_DRAW);
 }
 
+typedef struct ResolutionLayout {
+    int width;
+    int height;
+    int tile_cols;
+    int tile_rows;
+    size_t tile_list_bytes;
+    u64 readback_bytes;
+} ResolutionLayout;
+
+static bool resolution_dims_valid(const GpuShared* self, int width, int height) {
+    if (width <= 0 || height <= 0) {
+        return false;
+    }
+    if (width > self->max_texture_size || height > self->max_texture_size) {
+        return false;
+    }
+    return (u64)width <= (u64)UINT32_MAX / 4u;
+}
+
+static bool compute_resolution_layout(const GpuShared* self, int width, int height, ResolutionLayout* out) {
+    if (!resolution_dims_valid(self, width, height)) {
+        log_error("gpu backend: invalid resolution %dx%d (max %d)", width, height, (int)self->max_texture_size);
+        return false;
+    }
+    u64 cols = ((u64)width + (u64)GPU_TILE_SIZE - 1u) / (u64)GPU_TILE_SIZE;
+    u64 rows = ((u64)height + (u64)GPU_TILE_SIZE - 1u) / (u64)GPU_TILE_SIZE;
+    const u64 tile_stride = (u64)GPU_TILE_STRIDE_U32 * sizeof(u32);
+    if (cols > (u64)PTRDIFF_MAX / tile_stride / rows) {
+        log_error("gpu backend: tile list size overflow for %dx%d", width, height);
+        return false;
+    }
+    u64 pixels = (u64)width * (u64)height;
+    if (pixels > (u64)SIZE_MAX / 4u) {
+        log_error("gpu backend: readback buffer size overflow for %dx%d", width, height);
+        return false;
+    }
+    *out = (ResolutionLayout) {
+        .width = width,
+        .height = height,
+        .tile_cols = (int)cols,
+        .tile_rows = (int)rows,
+        .tile_list_bytes = (size_t)(cols * rows * tile_stride),
+        .readback_bytes = pixels * 4u,
+    };
+    return true;
+}
+
 // (Re)build everything resolution-dependent: the offscreen target + its readback FBO, the per-tile list SSBO,
 // and the CPU readback buffer. Called from gpu_create_surface and change_resolution.
-
-static void setup_resolution(GpuShared* self, GpuSurface* surface, int width, int height) {
+static void setup_resolution(GpuShared* self, GpuSurface* surface, const ResolutionLayout* layout) {
     const GpuGl* gl = &self->gl;
 
     if (surface->target_tex != 0) {
@@ -87,15 +133,15 @@ static void setup_resolution(GpuShared* self, GpuSurface* surface, int width, in
         gl->DeleteFramebuffers(1, &surface->readback_fbo);
     }
 
-    surface->screen_width = width;
-    surface->screen_height = height;
-    surface->tile_cols = (width + GPU_TILE_SIZE - 1) / GPU_TILE_SIZE;
-    surface->tile_rows = (height + GPU_TILE_SIZE - 1) / GPU_TILE_SIZE;
+    surface->screen_width = layout->width;
+    surface->screen_height = layout->height;
+    surface->tile_cols = layout->tile_cols;
+    surface->tile_rows = layout->tile_rows;
 
     // Immutable storage: imageStore targets must be texture-complete with exactly one level.
     glGenTextures(1, &surface->target_tex);
     glBindTexture(GL_TEXTURE_2D, surface->target_tex);
-    gl->TexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, width, height);
+    gl->TexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, layout->width, layout->height);
 
     gl->GenFramebuffers(1, &surface->readback_fbo);
     gl->BindFramebuffer(GL_FRAMEBUFFER, surface->readback_fbo);
@@ -105,14 +151,12 @@ static void setup_resolution(GpuShared* self, GpuSurface* surface, int width, in
     }
     gl->BindFramebuffer(GL_FRAMEBUFFER, 0);
 
-    size_t tile_list_bytes
-        = (size_t)surface->tile_cols * (size_t)surface->tile_rows * GPU_TILE_STRIDE_U32 * sizeof(u32);
     gl->BindBuffer(GL_SHADER_STORAGE_BUFFER, surface->tile_ssbo);
-    gl->BufferData(GL_SHADER_STORAGE_BUFFER, (GLsizeiptr)tile_list_bytes, nullptr, GL_DYNAMIC_COPY);
+    gl->BufferData(GL_SHADER_STORAGE_BUFFER, (GLsizeiptr)layout->tile_list_bytes, nullptr, GL_DYNAMIC_COPY);
 
     fl_arena_temp_end(
         surface->readback_reset); // rewind to just past the struct; keeps the GpuSurface, drops the old buffer
-    surface->readback_buf = arena_alloc_array(surface->arena, u8, (u64)width * (u64)height * 4u);
+    surface->readback_buf = arena_alloc_array(surface->arena, u8, layout->readback_bytes);
 }
 
 // Surface lifecycle: a GPU surface owns the offscreen RGBA8 target, its readback FBO, the per-tile
@@ -121,13 +165,17 @@ static void setup_resolution(GpuShared* self, GpuSurface* surface, int width, in
 // arena wholesale. The host calls it before the backend's destroy().
 static FlSurface* gpu_create_surface(void* user_data, int width, int height) {
     GpuShared* self = user_data;
+    ResolutionLayout layout;
+    if (!compute_resolution_layout(self, width, height, &layout)) {
+        return nullptr;
+    }
     FlArena* arena = arena_new();
     GpuSurface* surface = arena_alloc_zero(arena, GpuSurface);
     surface->arena = arena;
     surface->readback_reset
         = fl_arena_temp_begin(arena); // savepoint past the struct; the readback buffer (re)allocs from here
     self->gl.GenBuffers(1, &surface->tile_ssbo);
-    setup_resolution(self, surface, width, height);
+    setup_resolution(self, surface, &layout);
     return (FlSurface*)surface;
 }
 
@@ -150,8 +198,12 @@ static void change_resolution(void* user_data, FlSurface* surface_handle, int wi
     if (width == surface->screen_width && height == surface->screen_height) {
         return;
     }
+    ResolutionLayout layout;
+    if (!compute_resolution_layout(self, width, height, &layout)) {
+        return;
+    }
     // Framebuffer/tile-list resize only; the atlas-regen trigger is the scale_changed seam below.
-    setup_resolution(self, surface, width, height);
+    setup_resolution(self, surface, &layout);
 }
 
 // Atlas-regen seam, called by the core from ui_set_scale on every absolute UI-scale change: forgets every glyph
@@ -204,65 +256,136 @@ static const u8* repack_tight(FlArena* arena, const GpuTexUpload* upload, u32 ti
     return repacked;
 }
 
+static bool tex_upload_dims_valid(const GpuTexUpload* upload) {
+    if (upload->pixels == nullptr || upload->bpp == 0) {
+        return false;
+    }
+    if (upload->w == 0 || upload->h == 0) {
+        return false;
+    }
+    return upload->w <= (u32)INT32_MAX && upload->h <= (u32)INT32_MAX;
+}
+
+static bool tex_upload_resolve_stride(const GpuTexUpload* upload, u32* out_tight, u32* out_stride) {
+    if (!tex_upload_dims_valid(upload)) {
+        return false;
+    }
+    u64 tight64 = (u64)upload->w * (u64)upload->bpp;
+    if (tight64 > (u64)UINT32_MAX) {
+        return false;
+    }
+    u32 tight = (u32)tight64;
+    u32 stride = upload->stride == 0 ? tight : upload->stride;
+    if (stride < tight || stride / upload->bpp > (u32)INT32_MAX) {
+        return false;
+    }
+    if ((u64)tight > (u64)SIZE_MAX / (u64)upload->h) {
+        return false;
+    }
+    *out_tight = tight;
+    *out_stride = stride;
+    return true;
+}
+
 // Upload possibly-padded rows into the texture bound on the active unit: rows ride GL_UNPACK_ROW_LENGTH
 // when the stride is a whole number of pixels, the rare remainder repacks tight through arena. stride 0
 // means tightly packed. Shared by every image upload path (atlas, large static, dynamic).
 void tex_sub_image_strided(FlArena* arena, const GpuTexUpload* upload) {
-    u32 tight = upload->w * upload->bpp;
-    GpuTexUpload tight_upload = *upload;
-    if (tight_upload.stride == 0) {
-        tight_upload.stride = tight;
+    u32 tight = 0;
+    u32 stride = 0;
+    if (!tex_upload_resolve_stride(upload, &tight, &stride)) {
+        log_error("gpu backend: invalid texture upload parameters");
+        return;
     }
     const u8* pixels = upload->pixels;
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    if (tight_upload.stride != tight && tight_upload.stride % upload->bpp == 0) {
-        glPixelStorei(GL_UNPACK_ROW_LENGTH, (GLint)(tight_upload.stride / upload->bpp));
-    } else if (tight_upload.stride != tight) {
-        pixels = repack_tight(arena, &tight_upload, tight);
+    if (stride != tight && stride % upload->bpp == 0) {
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, (GLint)(stride / upload->bpp));
+    } else if (stride != tight) {
+        pixels = repack_tight(arena, upload, tight);
     }
     glTexSubImage2D(GL_TEXTURE_2D, 0, (GLint)upload->x, (GLint)upload->y, (GLsizei)upload->w, (GLsizei)upload->h,
                     upload->format, GL_UNSIGNED_BYTE, pixels);
     glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
 }
 
+static bool slot_image_dims_valid(const GpuShared* self, const GpuSlotImage* img) {
+    if (img->w == 0 || img->h == 0) {
+        return false;
+    }
+    if (self->max_texture_size <= 0) {
+        return false;
+    }
+    return img->w <= (u32)self->max_texture_size && img->h <= (u32)self->max_texture_size;
+}
+
+static GpuTexUpload slot_image_upload(const GpuSlotImage* img) {
+    return (GpuTexUpload) {
+        .w = img->w,
+        .h = img->h,
+        .stride = img->stride,
+        .bpp = img->alpha_only ? 1u : 4u,
+        .format = img->alpha_only ? GL_RED : GL_RGBA,
+        .pixels = img->pixels,
+    };
+}
+
+static bool slot_image_ready_for_bind(const GpuShared* self, const GpuSlotImage* img) {
+    if (!slot_image_dims_valid(self, img)) {
+        return false;
+    }
+    if (!img->dirty) {
+        return true;
+    }
+    GpuTexUpload upload = slot_image_upload(img);
+    u32 tight = 0;
+    u32 stride = 0;
+    return tex_upload_resolve_stride(&upload, &tight, &stride);
+}
+
+static void bind_one_slot_texture(GpuShared* self, u32 slot_index, f32* inv_size) {
+    const GpuGl* gl = &self->gl;
+    GpuImageSlots* slots = &self->cpu.image_slots;
+    GpuSlotImage* img = &slots->images[slots->slot_image[slot_index]];
+    glActiveTexture(GL_TEXTURE0 + GPU_IMAGE_SLOT_UNIT0 + (GLenum)slot_index);
+    if (!slot_image_ready_for_bind(self, img)) {
+        glBindTexture(GL_TEXTURE_2D, 0);
+        return;
+    }
+    if (img->tex == 0) {
+        // A dynamic entry awaiting realization; statics arrive realized from prepare_image.
+        img->tex = (u32)create_slot_texture(gl, img->w, img->h, img->alpha_only, true);
+    } else {
+        glBindTexture(GL_TEXTURE_2D, (GLuint)img->tex);
+    }
+    if (img->dirty) {
+        // Stream the referencing frame's content. The frame arena backs any repack and is rewound
+        // only after the dispatch, so the copy lives long enough.
+        GpuTexUpload upload = slot_image_upload(img);
+        tex_sub_image_strided(self->frame_arena, &upload);
+        img->dirty = false;
+        self->cpu.dynamic_upload_count++; // one tick per dynamic stream, only on referencing frames
+    }
+    gl->BindSampler(GPU_IMAGE_SLOT_UNIT0 + slot_index,
+                    slots->slot_filter[slot_index] != 0 ? self->sampler_nearest : self->sampler_linear);
+    inv_size[slot_index * 2 + 0] = 1.0f / (f32)img->w;
+    inv_size[slot_index * 2 + 1] = 1.0f / (f32)img->h;
+}
+
 // Realize and bind this frame's slot assignments: create missing dynamic textures, stream dirty dynamic
 // content, bind each slot's texture + filter sampler to its unit, and hand the raster pass the reciprocal
 // extents. Must run with raster_prog current (the uniform upload) and before the raster dispatch.
 static void bind_frame_slot_textures(GpuShared* self) {
-    const GpuGl* gl = &self->gl;
     GpuImageSlots* slots = &self->cpu.image_slots;
     f32 inv_size[GPU_IMAGE_SLOT_COUNT * 2];
     for (u32 i = 0; i < GPU_IMAGE_SLOT_COUNT * 2; i++) {
         inv_size[i] = 1.0f; // unassigned slots are never sampled; keep the divisor defined anyway
     }
     for (u32 s = 0; s < slots->slot_count; s++) {
-        GpuSlotImage* img = &slots->images[slots->slot_image[s]];
-        glActiveTexture(GL_TEXTURE0 + GPU_IMAGE_SLOT_UNIT0 + (GLenum)s);
-        if (img->tex == 0) {
-            // A dynamic entry awaiting realization; statics arrive realized from prepare_image.
-            img->tex = (u32)create_slot_texture(gl, img->w, img->h, img->alpha_only, true);
-        } else {
-            glBindTexture(GL_TEXTURE_2D, (GLuint)img->tex);
-        }
-        if (img->dirty) {
-            // Stream the referencing frame's content. The frame arena backs any repack and is rewound
-            // only after the dispatch, so the copy lives long enough.
-            tex_sub_image_strided(self->frame_arena, &(GpuTexUpload) { .w = img->w,
-                                                                       .h = img->h,
-                                                                       .stride = img->stride,
-                                                                       .bpp = img->alpha_only ? 1u : 4u,
-                                                                       .format = img->alpha_only ? GL_RED : GL_RGBA,
-                                                                       .pixels = img->pixels });
-            img->dirty = false;
-            self->cpu.dynamic_upload_count++; // one tick per dynamic stream, only on referencing frames
-        }
-        gl->BindSampler(GPU_IMAGE_SLOT_UNIT0 + s,
-                        slots->slot_filter[s] != 0 ? self->sampler_nearest : self->sampler_linear);
-        inv_size[s * 2 + 0] = 1.0f / (f32)img->w;
-        inv_size[s * 2 + 1] = 1.0f / (f32)img->h;
+        bind_one_slot_texture(self, s, inv_size);
     }
     glActiveTexture(GL_TEXTURE0);
-    gl->Uniform2fv(self->u_raster_slot_inv_size, GPU_IMAGE_SLOT_COUNT, inv_size);
+    self->gl.Uniform2fv(self->u_raster_slot_inv_size, GPU_IMAGE_SLOT_COUNT, inv_size);
 }
 
 // Shared-orchestrator ops: the GL half of the GpuRenderOps table, driven by gpu_orchestrate_frame in the
@@ -433,12 +556,27 @@ static void set_font_cache(void* user_data, struct FlFontCache* font_cache) {
 // RGBA8 (premultiplied coverage alpha). Row 0 is the top UI row: the imageStore pixel grid and glReadPixels
 // both address texel row 0 first, so no flip is needed. Off the per-frame present path.
 
+static bool surface_readback_ready(const GpuSurface* surface) {
+    if (surface->readback_fbo == 0 || surface->readback_buf == nullptr) {
+        return false;
+    }
+    return surface->screen_width > 0 && surface->screen_height > 0;
+}
+
 static bool read_pixels(void* user_data, FlSurface* surface_handle, FlPixelReadback* out) {
     GpuShared* self = user_data;
     GpuSurface* surface = (GpuSurface*)surface_handle;
+    if (!surface_readback_ready(surface)) {
+        return false;
+    }
     const GpuGl* gl = &self->gl;
 
     gl->BindFramebuffer(GL_FRAMEBUFFER, surface->readback_fbo);
+    if (gl->CheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+        gl->BindFramebuffer(GL_FRAMEBUFFER, 0);
+        log_error("gpu backend: read_pixels refused on incomplete framebuffer");
+        return false;
+    }
     glPixelStorei(GL_PACK_ALIGNMENT, 4);
     glReadPixels(0, 0, surface->screen_width, surface->screen_height, GL_RGBA, GL_UNSIGNED_BYTE, surface->readback_buf);
     gl->BindFramebuffer(GL_FRAMEBUFFER, 0);

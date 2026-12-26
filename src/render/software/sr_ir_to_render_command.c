@@ -63,6 +63,10 @@ static bool rect_is_finite(FlRect r) {
     return isfinite(r.x) && isfinite(r.y) && isfinite(r.w) && isfinite(r.h);
 }
 
+static bool rect_aabb_is_finite(FlRect r) {
+    return rect_is_finite(r) && isfinite(r.x + r.w) && isfinite(r.y + r.h);
+}
+
 static bool rect_is_integer(FlRect r) {
     return floorf(r.x) == r.x && floorf(r.y) == r.y && floorf(r.w) == r.w && floorf(r.h) == r.h;
 }
@@ -89,7 +93,10 @@ static bool image_src_rect(const FlCmdImage* im, const ImageData* src, FlRect* o
 }
 
 static inline float sr_clamp_radius(float radius, float max_radius) {
-    return fminf(fmaxf(radius, 0.0f), max_radius);
+    if (!isfinite(radius) || !isfinite(max_radius)) {
+        return 0.0f;
+    }
+    return fminf(fmaxf(radius, 0.0f), fmaxf(max_radius, 0.0f));
 }
 
 static inline RenderCommand* sr_alloc_command(const SrIrRequest* req) {
@@ -131,6 +138,10 @@ static void set_gradient_fill(const SrIrRequest* req, RenderCommand* cmd, const 
 }
 
 static void emit_fill_rect(const SrIrRequest* req, const FlCmdFillRect* fr) {
+    if (!rect_aabb_is_finite(fr->rect)) {
+        return;
+    }
+
     RenderCommand cmd = { 0 };
     cmd.aabb = sr_rect_to_aabb(fr->rect);
 
@@ -179,6 +190,9 @@ static void add_border_corner(const SrIrRequest* req, const BorderStyle* style, 
 }
 
 static void add_border_edge(const SrIrRequest* req, const BorderStyle* style, const BorderEdge* e) {
+    if (!isfinite(e->x0) || !isfinite(e->y0) || !isfinite(e->x1) || !isfinite(e->y1)) {
+        return;
+    }
     if (e->x1 <= e->x0 || e->y1 <= e->y0) {
         return;
     }
@@ -187,6 +201,11 @@ static void add_border_edge(const SrIrRequest* req, const BorderStyle* style, co
     cmd->corner_colors = style->color;
     cmd->mask = style->base_mask;
     cmd->global_alpha = req->global_alpha;
+}
+
+static bool border_widths_valid(const FlCmdBorder* b) {
+    return isfinite(b->w_l) && isfinite(b->w_r) && isfinite(b->w_t) && isfinite(b->w_b) && b->w_l >= 0.0f
+           && b->w_r >= 0.0f && b->w_t >= 0.0f && b->w_b >= 0.0f;
 }
 
 static bool border_has_no_width(const FlCmdBorder* b) {
@@ -239,7 +258,10 @@ static void add_border_corners(const SrIrRequest* req, const BorderStyle* style,
 
 // b->stroke is ignored: every border is drawn solid.
 static void emit_border(const SrIrRequest* req, const FlCmdBorder* b) {
-    if (border_has_no_width(b)) {
+    if (!rect_aabb_is_finite(b->rect)) {
+        return;
+    }
+    if (!border_widths_valid(b) || border_has_no_width(b)) {
         return;
     }
 
@@ -273,8 +295,12 @@ static void emit_border(const SrIrRequest* req, const FlCmdBorder* b) {
 
 // TextRun: look up each pre-positioned glyph by its index in the run's font and emit it.
 
-static void emit_text_run(const SrIrRequest* req, const FlCmdTextRun* tr) {
+static void emit_text_run(const SrIrRequest* req, const FlCmdTextRun* tr, size_t body_size) {
     if (req->glyph_cache == nullptr) {
+        return;
+    }
+    size_t max_glyphs = (body_size - sizeof(FlCmdTextRun)) / sizeof(FlGlyph);
+    if ((size_t)tr->glyph_count > max_glyphs) {
         return;
     }
     const FlGlyph* glyphs = (const FlGlyph*)(tr + 1);
@@ -299,26 +325,70 @@ static bool image_dst_valid(FlRect dst) {
     return dst.w >= 1.0f && dst.h > 0.0f && dst.w <= 32768.0f && dst.h <= 32768.0f;
 }
 
+static bool resolve_dynamic_stride(const FlCmdImage* im, u32 bpp, u32* out_stride) {
+    if (im->source.kind != FlImageKind_Dynamic || im->source.dynamic.pixels == nullptr) {
+        return false;
+    }
+    u32 w = im->source.dynamic.w;
+    u32 h = im->source.dynamic.h;
+    if (w == 0 || h == 0) {
+        return false;
+    }
+    if (h > (u32)INT32_MAX) {
+        return false;
+    }
+    u64 min_stride = (u64)w * (u64)bpp;
+    if (min_stride > (u64)INT32_MAX) {
+        return false;
+    }
+    u32 stride = im->source.dynamic.stride == 0 ? (u32)min_stride : im->source.dynamic.stride;
+    if ((u64)stride < min_stride || stride > (u32)INT32_MAX / h) {
+        return false;
+    }
+    *out_stride = stride;
+    return true;
+}
+
+// Copies an alpha-coverage buffer tightly into state_arena with 8 trailing zero guard bytes.
+static const u8* copy_alpha_coverage_guarded(FlArena* state_arena, const u8* src, u32 w, u32 h, u32 stride) {
+    u64 total = (u64)w * (u64)h;
+    if (total > (u64)INT32_MAX - 8u) {
+        return nullptr;
+    }
+    u8* dst = arena_alloc_array(state_arena, u8, (size_t)total + 8u);
+    for_count(y, h) {
+        memcpy(dst + (size_t)y * w, src + (size_t)y * stride, w);
+    }
+    memset(dst + total, 0, 8u);
+    return dst;
+}
+
 // A single-channel mask colorized by the tint, the grayscale RenderText path. The source is always a dynamic
 // neutral buffer.
 static void emit_alpha_coverage_image(const SrIrRequest* req, const FlCmdImage* im) {
+    u32 cov_stride = 0;
+    if (!resolve_dynamic_stride(im, 1u, &cov_stride)) {
+        return;
+    }
+    u32 w = im->source.dynamic.w;
+    u32 h = im->source.dynamic.h;
+    const u8* guarded
+        = copy_alpha_coverage_guarded(req->state_arena, (const u8*)im->source.dynamic.pixels, w, h, cov_stride);
+    if (guarded == nullptr) {
+        return;
+    }
     RenderCommand* cmd = sr_alloc_command(req);
     cmd->mask = RenderMask_DrawQuad | RenderMask_Text;
     cmd->global_alpha = req->global_alpha;
     FlRect dst = im->dst;
-    dst.w = min(dst.w, (f32)im->source.dynamic.w);
-    dst.h = min(dst.h, (f32)im->source.dynamic.h);
+    dst.w = min(dst.w, (f32)w);
+    dst.h = min(dst.h, (f32)h);
     cmd->render_text.aabb = sr_rect_to_aabb(dst);
     cmd->render_text.color = sr_color_premul(im->tint, req->global_alpha);
-    cmd->render_text.data_r = (const u8*)im->source.dynamic.pixels;
+    cmd->render_text.data_r = guarded;
     cmd->render_text.data_g = nullptr; // nullptr signals grayscale mode
     cmd->render_text.data_b = nullptr;
-    // stride 0 means tightly packed. Coverage is 1 byte/pixel.
-    u32 cov_stride = im->source.dynamic.stride;
-    if (cov_stride == 0) {
-        cov_stride = im->source.dynamic.w;
-    }
-    cmd->render_text.stride = (int)cov_stride;
+    cmd->render_text.stride = (int)w;
 }
 
 // Resolve a static handle to a planar ImageData the texture sampler can read. Null when the image is not ready or
@@ -335,17 +405,19 @@ static ImageData* resolve_static_image(const SrIrRequest* req, const FlCmdImage*
 
 // Dynamic neutral RGBA buffer: deinterleave to 3-plane RGB.
 static ImageData* resolve_dynamic_image(const SrIrRequest* req, const FlCmdImage* im) {
+    u32 dyn_stride = 0;
+    if (!resolve_dynamic_stride(im, 4u, &dyn_stride)) {
+        return nullptr;
+    }
+    if ((u64)(im->source.dynamic.w + 1u) * (u64)(im->source.dynamic.h + 1u) > (u64)INT32_MAX / 4u) {
+        return nullptr;
+    }
     ImageData wrap = { 0 };
     wrap.data = (u8*)im->source.dynamic.pixels;
     wrap.width = (int)im->source.dynamic.w;
     wrap.height = (int)im->source.dynamic.h;
     wrap.padded_width = wrap.width;
     wrap.padded_height = wrap.height;
-    // stride 0 means tightly packed. RGBA is 4 bytes/pixel.
-    u32 dyn_stride = im->source.dynamic.stride;
-    if (dyn_stride == 0) {
-        dyn_stride = im->source.dynamic.w * 4;
-    }
     wrap.stride = (int)dyn_stride;
     wrap.channels = 4;
     wrap.format = FlImageFormat_RGBA;
@@ -397,8 +469,12 @@ static void emit_image(const SrIrRequest* req, const FlCmdImage* im) {
         return;
     }
 
-    ImageData* src
-        = im->source.kind == FlImageKind_Static ? resolve_static_image(req, im) : resolve_dynamic_image(req, im);
+    ImageData* src = nullptr;
+    if (im->source.kind == FlImageKind_Static) {
+        src = resolve_static_image(req, im);
+    } else if (im->source.kind == FlImageKind_Dynamic) {
+        src = resolve_dynamic_image(req, im);
+    }
     if (src == nullptr) {
         return;
     }
@@ -427,7 +503,8 @@ static void emit_image(const SrIrRequest* req, const FlCmdImage* im) {
 static void emit_clip_push(const SrIrRequest* req, const FlCmdClipPush* clip) {
     RenderCommand* cmd = sr_alloc_command(req);
     cmd->mask = RenderMask_ClipRectBegin;
-    cmd->aabb = sr_rect_to_aabb(clip->rect);
+    FlRect rect = rect_aabb_is_finite(clip->rect) ? clip->rect : (FlRect) { 0.0f, 0.0f, 0.0f, 0.0f };
+    cmd->aabb = sr_rect_to_aabb(rect);
 }
 
 static void emit_clip_pop(const SrIrRequest* req) {
@@ -435,22 +512,32 @@ static void emit_clip_pop(const SrIrRequest* req) {
     cmd->mask = RenderMask_ClipRectEnd;
 }
 
-static void emit_ir_command(const SrIrRequest* req, const FlCmdHeader* header) {
+static void emit_ir_command(const SrIrRequest* req, const FlCmdHeader* header, size_t body_size) {
     switch ((FlCmdKind)header->kind) {
         case FlCmd_FillRect:
-            emit_fill_rect(req, (const FlCmdFillRect*)(header + 1));
+            if (body_size >= sizeof(FlCmdFillRect)) {
+                emit_fill_rect(req, (const FlCmdFillRect*)(header + 1));
+            }
             break;
         case FlCmd_Border:
-            emit_border(req, (const FlCmdBorder*)(header + 1));
+            if (body_size >= sizeof(FlCmdBorder)) {
+                emit_border(req, (const FlCmdBorder*)(header + 1));
+            }
             break;
         case FlCmd_TextRun:
-            emit_text_run(req, (const FlCmdTextRun*)(header + 1));
+            if (body_size >= sizeof(FlCmdTextRun)) {
+                emit_text_run(req, (const FlCmdTextRun*)(header + 1), body_size);
+            }
             break;
         case FlCmd_Image:
-            emit_image(req, (const FlCmdImage*)(header + 1));
+            if (body_size >= sizeof(FlCmdImage)) {
+                emit_image(req, (const FlCmdImage*)(header + 1));
+            }
             break;
         case FlCmd_ClipPush:
-            emit_clip_push(req, (const FlCmdClipPush*)(header + 1));
+            if (body_size >= sizeof(FlCmdClipPush)) {
+                emit_clip_push(req, (const FlCmdClipPush*)(header + 1));
+            }
             break;
         case FlCmd_ClipPop:
             emit_clip_pop(req);
@@ -458,6 +545,74 @@ static void emit_ir_command(const SrIrRequest* req, const FlCmdHeader* header) {
         default:
             break; // optional-tier kinds: a SW backend may ignore them
     }
+}
+
+// Returns the exact unpadded byte size of a core-tier record when it fits in remaining, or 0 for optional-tier
+// or malformed records.
+static size_t ir_core_unpadded_size(const FlCmdHeader* header, size_t remaining) {
+    size_t effect_bytes = (header->flags & FL_HAS_EFFECT) != 0 ? sizeof(FlEffect) : 0u;
+    switch ((FlCmdKind)header->kind) {
+        case FlCmd_FillRect:
+            return sizeof(FlCmdHeader) + sizeof(FlCmdFillRect) + effect_bytes;
+        case FlCmd_Border:
+            return sizeof(FlCmdHeader) + sizeof(FlCmdBorder) + effect_bytes;
+        case FlCmd_Image:
+            return sizeof(FlCmdHeader) + sizeof(FlCmdImage) + effect_bytes;
+        case FlCmd_ClipPush:
+            return sizeof(FlCmdHeader) + sizeof(FlCmdClipPush) + effect_bytes;
+        case FlCmd_ClipPop:
+            return sizeof(FlCmdHeader) + effect_bytes;
+        case FlCmd_TextRun: {
+            size_t base = sizeof(FlCmdHeader) + sizeof(FlCmdTextRun);
+            if (remaining < base) {
+                return 0u;
+            }
+            const FlCmdTextRun* tr = (const FlCmdTextRun*)(header + 1);
+            if ((size_t)tr->glyph_count > (remaining - base) / sizeof(FlGlyph)) {
+                return 0u;
+            }
+            return base + (size_t)tr->glyph_count * sizeof(FlGlyph) + effect_bytes;
+        }
+        default:
+            return 0u;
+    }
+}
+
+static bool ir_tail_pad_valid(const FlCmdHeader* header, size_t remaining) {
+    if ((size_t)header->byte_size - remaining >= 8u) {
+        return false;
+    }
+    size_t unpadded = ir_core_unpadded_size(header, remaining);
+    if (unpadded == 0u) {
+        return header->kind > FlCmd_ClipPop;
+    }
+    return remaining == unpadded && header->byte_size == ((unpadded + 7u) & ~7u);
+}
+
+bool sr_ir_next_record(const u8* p, const u8* end, size_t* out_body_size, size_t* out_step) {
+    if (((uintptr_t)p & 7u) != 0) {
+        return false;
+    }
+    size_t remaining = (size_t)(end - p);
+    if (remaining < sizeof(FlCmdHeader)) {
+        return false;
+    }
+    const FlCmdHeader* header = (const FlCmdHeader*)p;
+    if (header->byte_size < sizeof(FlCmdHeader) || (header->byte_size & 7u) != 0) {
+        return false;
+    }
+    // Accept up to 7 bytes of unallocated 8-byte alignment tail on the final record.
+    if (header->byte_size > remaining) {
+        if (!ir_tail_pad_valid(header, remaining)) {
+            return false;
+        }
+        *out_body_size = remaining - sizeof(FlCmdHeader);
+        *out_step = remaining;
+        return true;
+    }
+    *out_body_size = (size_t)header->byte_size - sizeof(FlCmdHeader);
+    *out_step = (size_t)header->byte_size;
+    return true;
 }
 
 UiRenderCommandsArray sr_ir_to_render_commands(const SrIrRequest* req) {
@@ -470,15 +625,17 @@ UiRenderCommandsArray sr_ir_to_render_commands(const SrIrRequest* req) {
     fl_arena_align(commands_arena, _Alignof(RenderCommand));
     RenderCommand* start = arena_pos_type(commands_arena, RenderCommand);
 
+    if (req->ir_commands == nullptr || req->ir_bytes == 0) {
+        return (UiRenderCommandsArray) { .commands = start, .count = 0 };
+    }
+
     const u8* p = (const u8*)req->ir_commands;
     const u8* end = p + req->ir_bytes;
-    while (p < end) {
-        const FlCmdHeader* header = (const FlCmdHeader*)p;
-        if (header->byte_size == 0) {
-            break;
-        }
-        emit_ir_command(req, header);
-        p += header->byte_size;
+    size_t body_size = 0;
+    size_t step = 0;
+    while (p < end && sr_ir_next_record(p, end, &body_size, &step)) {
+        emit_ir_command(req, (const FlCmdHeader*)p, body_size);
+        p += step;
     }
 
     int count = arena_count(commands_arena, start, RenderCommand);

@@ -583,6 +583,57 @@ UTEST(render_ir, painter_dynamic_image_src_rect_clamp_and_drop) {
     fl_arena_destroy(arena);
 }
 
+UTEST(render_ir, painter_dynamic_image_rejects_invalid_buffers_and_strides) {
+    FlArena* arena = arena_new();
+    Painter* p = test_painter_begin(arena, nullptr, 2.0f, 1.0f);
+
+    u8 pixels[8 * 4 * 4] = { 0 };
+    const FlColor white = ui_color(255, 255, 255, 255);
+
+    FlDynamicImage null_buf = { .user_buffer = nullptr, .width = 8, .height = 4, .user_stride = 32 };
+    FlDynamicImage zero_w = { .user_buffer = pixels, .width = 0, .height = 4, .user_stride = 0 };
+    FlDynamicImage neg_h = { .user_buffer = pixels, .width = 8, .height = -1, .user_stride = 32 };
+    FlDynamicImage neg_stride = { .user_buffer = pixels, .width = 8, .height = 4, .user_stride = -4 };
+    FlDynamicImage short_rgba = { .user_buffer = pixels, .width = 8, .height = 4, .user_stride = 31 };
+    FlDynamicImage short_alpha
+        = { .user_buffer = pixels, .width = 8, .height = 4, .user_stride = 7, .is_alpha_only = true };
+    FlDynamicImage overflow_w = { .user_buffer = pixels, .width = INT32_MAX / 4 + 1, .height = 1, .user_stride = 0 };
+    FlDynamicImage valid_rgba = { .user_buffer = pixels, .width = 8, .height = 4, .user_stride = 32 };
+    FlDynamicImage tight_rgba = { .user_buffer = pixels, .width = 8, .height = 4, .user_stride = 0 };
+    FlDynamicImage valid_alpha
+        = { .user_buffer = pixels, .width = 8, .height = 4, .user_stride = 8, .is_alpha_only = true };
+
+    const struct {
+        const char* what;
+        FlPainterDynamicImage draw;
+    } invalid_cases[] = {
+        { "null image rejected", { .image = nullptr, .color = white } },
+        { "null pixel buffer rejected", { .image = &null_buf, .color = white } },
+        { "zero width rejected", { .image = &zero_w, .color = white } },
+        { "negative height rejected", { .image = &neg_h, .color = white } },
+        { "negative stride rejected", { .image = &neg_stride, .color = white } },
+        { "undersized RGBA stride rejected", { .image = &short_rgba, .color = white } },
+        { "undersized alpha stride rejected", { .image = &short_alpha, .color = white } },
+        { "RGBA width*4 stride overflow rejected", { .image = &overflow_w, .color = white } },
+        { "NaN dst x rejected", { .x = NAN, .image = &valid_rgba, .color = white } },
+        { "Inf dst w rejected", { .w = INFINITY, .image = &valid_rgba, .color = white } },
+        { "scaled dst overflow rejected", { .x = 3e38f, .image = &valid_rgba, .color = white } },
+    };
+
+    for_count(i, sizeof_array(invalid_cases)) {
+        ASSERT_TRUE_MSG(record_single_dynamic_image(p, invalid_cases[i].draw) == nullptr, invalid_cases[i].what);
+    }
+
+    ASSERT_TRUE_MSG(record_single_dynamic_image(p, (FlPainterDynamicImage) { .image = &tight_rgba, .color = white })
+                        != nullptr,
+                    "stride 0 tightly packed RGBA accepted");
+    ASSERT_TRUE_MSG(record_single_dynamic_image(p, (FlPainterDynamicImage) { .image = &valid_alpha, .color = white })
+                        != nullptr,
+                    "exact 1-bpp alpha stride accepted");
+
+    fl_arena_destroy(arena);
+}
+
 typedef struct AspectRectExpect {
     FlRect rect;
     f32 radius;

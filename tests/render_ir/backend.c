@@ -181,8 +181,8 @@ UTEST(render_ir, sw_backend_drops_each_optional_tier) {
 // record is assembled directly, as the painter's annotation path does.
 static IrRange emit_fill_rect_with_effect(FlArena* ir, FlRect rect, FlColor c, const FlEffect* effect) {
     const u8* start = ir_mark(ir);
-    FlCmdHeader* header = ir_header(
-        ir, FlCmd_FillRect, (u32)(sizeof(FlCmdHeader) + sizeof(FlCmdFillRect)) + ir_effect_bytes(effect));
+    FlCmdHeader* header
+        = ir_header(ir, FlCmd_FillRect, (u32)(sizeof(FlCmdHeader) + sizeof(FlCmdFillRect)) + ir_effect_bytes(effect));
     FlCmdFillRect* fr = arena_alloc_zero(ir, FlCmdFillRect);
     fr->rect = rect;
     fr->corner[0] = c;
@@ -244,8 +244,8 @@ static void expect_global_alpha_fold_agrees(int* utest_result, const SwRig* rig)
     u8x16_store_unaligned(sw.commands[0].corner_colors, sw_rgba, 0);
     int sw_alpha = sw_rgba[3]; // premultiply leaves the alpha channel as the folded alpha
 
-    GpuDrawList gpu = gpu_decode_ir(
-        rig->commands, fill, (GpuIrInput) { .global_alpha = 200, .target_width = 200, .target_height = 200 });
+    GpuDrawList gpu = gpu_decode_ir(rig->commands, fill,
+                                    (GpuIrInput) { .global_alpha = 200, .target_width = 200, .target_height = 200 });
     ASSERT_TRUE(gpu.count >= 1);
     int gpu_alpha = (int)((gpu.cmds[0].color[0] >> 24) & 0xFFu); // R low byte, A high byte
 
@@ -428,6 +428,292 @@ UTEST(render_ir, software_translation_stops_at_a_zero_size_record) {
 
     const UiRenderCommandsArray result = sw_translate(rig.commands, rig.state, unsized, sizeof(unsized), 255);
     ASSERT_EQ_MSG((int)result.count, 0, "a record without a size ends the walk, as it does for the GPU backend");
+
+    sw_rig_destroy(&rig);
+}
+
+static bool aabb_all_finite(f32x4 aabb) {
+    return isfinite(f32x4_extract(aabb, 0)) && isfinite(f32x4_extract(aabb, 1)) && isfinite(f32x4_extract(aabb, 2))
+           && isfinite(f32x4_extract(aabb, 3));
+}
+
+UTEST(render_ir, software_translation_rejects_malformed_ir_streams) {
+    SwRig rig = sw_rig_new();
+
+    _Alignas(8) const FlCmdHeader under_header = { .kind = FlCmd_ClipPop, .byte_size = 4 };
+    _Alignas(8) const FlCmdHeader over_stream = { .kind = FlCmd_ClipPop, .byte_size = 128 };
+    _Alignas(8) const FlCmdHeader huge_size = { .kind = FlCmd_ClipPop, .byte_size = UINT32_MAX };
+    _Alignas(8) const FlCmdHeader short_fill = { .kind = FlCmd_FillRect, .byte_size = sizeof(FlCmdHeader) };
+    _Alignas(8) const FlCmdHeader short_border = { .kind = FlCmd_Border, .byte_size = sizeof(FlCmdHeader) };
+    _Alignas(8) const FlCmdHeader short_image = { .kind = FlCmd_Image, .byte_size = sizeof(FlCmdHeader) };
+    _Alignas(8) const FlCmdHeader short_clip = { .kind = FlCmd_ClipPush, .byte_size = sizeof(FlCmdHeader) };
+    _Alignas(8) const FlCmdHeader near_end_clip_pop[2] = {
+        { .kind = FlCmd_ClipPop, .byte_size = 16 },
+        { .kind = FlCmd_ClipPop, .byte_size = 8 },
+    };
+    _Alignas(8) const FlCmdHeader unaligned_pair[4] = {
+        { .kind = FlCmd_ClipPop, .byte_size = 12 },
+        { .kind = FlCmd_ClipPop, .byte_size = 8 },
+    };
+    _Alignas(8) const u8 misaligned_buf[16] = { 0 };
+
+    const struct {
+        const char* what;
+        const void* data;
+        size_t bytes;
+    } cases[] = {
+        { "null IR buffer with non-zero byte count", nullptr, 32 },
+        { "misaligned IR stream start pointer", misaligned_buf + 4, 8 },
+        { "truncated header (< sizeof(FlCmdHeader))", &under_header, 4 },
+        { "byte_size smaller than FlCmdHeader", &under_header, sizeof(under_header) },
+        { "unaligned byte_size in multi-record stream", unaligned_pair, sizeof(unaligned_pair) },
+        { "near-end ClipPop overclaiming 16 bytes with 12 remaining", near_end_clip_pop, 12 },
+        { "byte_size past end of stream", &over_stream, sizeof(over_stream) },
+        { "UINT32_MAX byte_size", &huge_size, sizeof(huge_size) },
+        { "truncated FillRect body", &short_fill, sizeof(short_fill) },
+        { "truncated Border body", &short_border, sizeof(short_border) },
+        { "truncated Image body", &short_image, sizeof(short_image) },
+        { "truncated ClipPush body", &short_clip, sizeof(short_clip) },
+    };
+
+    for_count(i, sizeof_array(cases)) {
+        const UiRenderCommandsArray res = sw_translate(rig.commands, rig.state, cases[i].data, cases[i].bytes, 255);
+        ASSERT_EQ_MSG(res.count, 0, cases[i].what);
+    }
+
+    sw_rig_destroy(&rig);
+}
+
+UTEST(render_ir, software_translation_validates_text_run_with_live_glyph_cache) {
+    SwRig rig = sw_rig_new();
+    FlArena* font_arena = arena_new();
+    FlFontCache* fc = font_cache_new(font_arena);
+    SwGlyphCache* gc = sw_glyph_cache_new(font_arena, fc, FontRenderMode_Grayscale);
+    FlFontId font = font_cache_load_default_font(fc, 2);
+    ASSERT_TRUE_MSG(font != FONT_ID_INVALID, "default font loads");
+    sw_glyph_cache_begin_frame(gc);
+
+    const u8* ok_start = ir_mark(rig.ir);
+    const FlGlyph ok_glyph = { .glyph_index = 'A', .x = 4.0f, .y = 20.0f };
+    ir_text_run(rig.ir, font, font_cache_whole_px_to_q4(16), 1.0f, (FlColor) { 255, 255, 255, 255 }, &ok_glyph, 1);
+    const IrRange ok_range = ir_range_since(rig.ir, ok_start);
+    const UiRenderCommandsArray ok_res = sr_ir_to_render_commands(&(SrIrRequest) { .commands_arena = rig.commands,
+                                                                                   .state_arena = rig.state,
+                                                                                   .glyph_cache = gc,
+                                                                                   .ir_commands = ok_range.start,
+                                                                                   .ir_bytes = ok_range.bytes,
+                                                                                   .global_alpha = 255 });
+    ASSERT_TRUE_MSG(ok_res.count > 0, "valid text run emits with live glyph cache");
+
+    _Alignas(8) const FlCmdHeader short_text = { .kind = FlCmd_TextRun, .byte_size = sizeof(FlCmdHeader) };
+    _Alignas(8) struct {
+        FlCmdHeader header;
+        FlCmdTextRun body;
+        u8 pad[8];
+    } bad_glyph_count = {
+        .header
+        = { .kind = FlCmd_TextRun, .byte_size = (u32)((sizeof(FlCmdHeader) + sizeof(FlCmdTextRun) + 7u) & ~7u) },
+        .body = { .font = font, .size = font_cache_whole_px_to_q4(16), .glyph_count = 64, .scale = 1.0f },
+    };
+
+    const struct {
+        const char* what;
+        const void* data;
+        size_t bytes;
+    } bad_cases[] = {
+        { "truncated TextRun body rejected with live cache", &short_text, sizeof(short_text) },
+        { "TextRun glyph_count exceeding body_size rejected with live cache", &bad_glyph_count,
+          bad_glyph_count.header.byte_size },
+    };
+    for_count(i, sizeof_array(bad_cases)) {
+        const UiRenderCommandsArray res = sr_ir_to_render_commands(&(SrIrRequest) { .commands_arena = rig.commands,
+                                                                                    .state_arena = rig.state,
+                                                                                    .glyph_cache = gc,
+                                                                                    .ir_commands = bad_cases[i].data,
+                                                                                    .ir_bytes = bad_cases[i].bytes,
+                                                                                    .global_alpha = 255 });
+        ASSERT_EQ_MSG(res.count, 0, bad_cases[i].what);
+    }
+
+    sw_glyph_cache_destroy(gc);
+    font_cache_destroy(fc);
+    fl_arena_destroy(font_arena);
+    sw_rig_destroy(&rig);
+}
+
+UTEST(render_ir, software_render_seam_rejects_malformed_ir_streams) {
+    FlArena* arena = arena_new();
+    FlRenderBackend backend = create_software_renderer(arena, nullptr, FontRenderMode_Grayscale);
+    FlSurface* surface = backend.create_surface(backend.user_data, 32, 32);
+    ASSERT_TRUE_MSG(surface != nullptr, "software surface created");
+
+    _Alignas(8) const FlCmdHeader short_image = { .kind = FlCmd_Image, .byte_size = sizeof(FlCmdHeader) };
+    _Alignas(8) const FlCmdHeader over_stream = { .kind = FlCmd_Image, .byte_size = 256 };
+    const struct {
+        const void* data;
+        size_t bytes;
+    } cases[] = {
+        { nullptr, 16 },
+        { &short_image, 4 },
+        { &short_image, sizeof(short_image) },
+        { &over_stream, sizeof(over_stream) },
+    };
+
+    for_count(i, sizeof_array(cases)) {
+        FlRenderFrame frame = { .commands = cases[i].data, .bytes = cases[i].bytes, .global_alpha = 255 };
+        backend.render(backend.user_data, surface, &frame);
+    }
+
+    // Exact-sized 5x1 alpha-coverage buffer must render safely without reading past the 5-byte allocation.
+    u8* exact_mask = (u8*)malloc(5);
+    ASSERT_TRUE_MSG(exact_mask != nullptr, "exact 5-byte alpha buffer allocated");
+    memset(exact_mask, 255, 5);
+    FlArena* ir_arena = arena_new();
+    const u8* start = ir_mark(ir_arena);
+    FlImageSource exact_src = { .kind = FlImageKind_Dynamic, .dynamic = { .pixels = exact_mask, .w = 5, .h = 1 } };
+    ir_image(ir_arena, exact_src, FlImageMode_AlphaCoverage, (FlRect) { 4.0f, 4.0f, 5.0f, 1.0f }, (FlRect) { 0 },
+             (FlColor) { 255, 0, 0, 255 }, FlImageFilter_Linear, nullptr);
+    const IrRange exact_range = ir_range_since(ir_arena, start);
+    FlRenderFrame exact_frame = { .commands = exact_range.start, .bytes = exact_range.bytes, .global_alpha = 255 };
+    backend.render(backend.user_data, surface, &exact_frame);
+    free(exact_mask);
+    fl_arena_destroy(ir_arena);
+
+    FlPixelReadback buf = { 0 };
+    ASSERT_TRUE_MSG(backend.read_pixels(backend.user_data, surface, &buf), "surface remains readable after bad IR");
+    const u8* px = (const u8*)buf.pixels + 4 * buf.stride + 4 * 3u;
+    ASSERT_TRUE_MSG(px[0] > 200 && px[1] == 0 && px[2] == 0, "exact 5x1 alpha-coverage image rendered red pixel");
+    backend.destroy_surface(backend.user_data, surface);
+    backend.destroy(backend.user_data);
+    fl_arena_destroy(arena);
+}
+
+UTEST(render_ir, software_translation_rejects_invalid_dynamic_images) {
+    SwRig rig = sw_rig_new();
+    u8 pixels[16 * 16 * 4] = { 0 };
+    const FlRect dst = { 0.0f, 0.0f, 8.0f, 8.0f };
+    const FlColor white = { 255, 255, 255, 255 };
+
+    const struct {
+        const char* what;
+        FlImageSource source;
+        FlImageMode mode;
+    } cases[] = {
+        { "RGBA dynamic image with null pixels",
+          { .kind = FlImageKind_Dynamic, .dynamic = { .pixels = nullptr, .w = 4, .h = 4, .stride = 16 } },
+          FlImageMode_Color },
+        { "alpha coverage image with null pixels",
+          { .kind = FlImageKind_Dynamic, .dynamic = { .pixels = nullptr, .w = 4, .h = 4, .stride = 4 } },
+          FlImageMode_AlphaCoverage },
+        { "RGBA dynamic image with zero width",
+          { .kind = FlImageKind_Dynamic, .dynamic = { .pixels = pixels, .w = 0, .h = 4, .stride = 16 } },
+          FlImageMode_Color },
+        { "alpha coverage image with zero height",
+          { .kind = FlImageKind_Dynamic, .dynamic = { .pixels = pixels, .w = 4, .h = 0, .stride = 4 } },
+          FlImageMode_AlphaCoverage },
+        { "RGBA dynamic image with undersized stride",
+          { .kind = FlImageKind_Dynamic, .dynamic = { .pixels = pixels, .w = 8, .h = 4, .stride = 31 } },
+          FlImageMode_Color },
+        { "alpha coverage image with undersized stride",
+          { .kind = FlImageKind_Dynamic, .dynamic = { .pixels = pixels, .w = 8, .h = 4, .stride = 7 } },
+          FlImageMode_AlphaCoverage },
+        { "RGBA dynamic image with stride multiplication overflow",
+          { .kind = FlImageKind_Dynamic,
+            .dynamic = { .pixels = pixels, .w = (u32)(INT32_MAX / 4) + 1u, .h = 1, .stride = 0 } },
+          FlImageMode_Color },
+        { "alpha coverage image with stride above INT32_MAX",
+          { .kind = FlImageKind_Dynamic,
+            .dynamic = { .pixels = pixels, .w = 4, .h = 4, .stride = (u32)INT32_MAX + 1u } },
+          FlImageMode_AlphaCoverage },
+        { "RGBA dynamic image with h * stride int overflow",
+          { .kind = FlImageKind_Dynamic, .dynamic = { .pixels = pixels, .w = 4, .h = 4, .stride = (u32)INT32_MAX } },
+          FlImageMode_Color },
+        { "RGBA dynamic image exceeding planar allocation bound",
+          { .kind = FlImageKind_Dynamic,
+            .dynamic = { .pixels = pixels, .w = (u32)(INT32_MAX / 4), .h = 1, .stride = 0 } },
+          FlImageMode_Color },
+        { "unknown image source kind",
+          { .kind = 99, .dynamic = { .pixels = pixels, .w = 4, .h = 4, .stride = 16 } },
+          FlImageMode_Color },
+    };
+
+    for_count(i, sizeof_array(cases)) {
+        const u8* start = ir_mark(rig.ir);
+        ir_image(rig.ir, cases[i].source, cases[i].mode, dst, (FlRect) { 0 }, white, FlImageFilter_Linear, nullptr);
+        const UiRenderCommandsArray res = sw_translate_ir(&rig, ir_range_since(rig.ir, start), 255);
+        ASSERT_EQ_MSG(res.count, 0, cases[i].what);
+    }
+
+    sw_rig_destroy(&rig);
+}
+
+static void expect_non_finite_fills_and_borders_rejected(int* utest_result, const SwRig* rig) {
+    const FlColor red = { 255, 0, 0, 255 };
+    const FlColor corners[4] = { red, red, red, red };
+
+    const FlRect bad_rects[] = {
+        { NAN, 0.0f, 10.0f, 10.0f },
+        { 0.0f, INFINITY, 10.0f, 10.0f },
+        { 0.0f, 0.0f, -INFINITY, 10.0f },
+        { 3e38f, 0.0f, 3e38f, 10.0f },
+    };
+
+    for_count(i, sizeof_array(bad_rects)) {
+        const u8* fill_start = ir_mark(rig->ir);
+        ir_fill_rect(rig->ir, bad_rects[i], (FlCornerRadius) { 0 }, corners, nullptr);
+        ASSERT_EQ_MSG(sw_translate_ir(rig, ir_range_since(rig->ir, fill_start), 255).count, 0,
+                      "non-finite fill rect is rejected");
+
+        const u8* border_start = ir_mark(rig->ir);
+        ir_border(rig->ir, bad_rects[i], 2.0f, 2.0f, 2.0f, 2.0f, (FlCornerRadius) { 0 }, red);
+        ASSERT_EQ_MSG(sw_translate_ir(rig, ir_range_since(rig->ir, border_start), 255).count, 0,
+                      "non-finite border rect is rejected");
+    }
+
+    const f32 bad_widths[] = { NAN, INFINITY, -2.0f };
+    for_count(i, sizeof_array(bad_widths)) {
+        const u8* start = ir_mark(rig->ir);
+        ir_border(rig->ir, (FlRect) { 0.0f, 0.0f, 20.0f, 20.0f }, bad_widths[i], 2.0f, 2.0f, 2.0f,
+                  (FlCornerRadius) { 0 }, red);
+        ASSERT_EQ_MSG(sw_translate_ir(rig, ir_range_since(rig->ir, start), 255).count, 0,
+                      "non-finite or negative border width is rejected");
+    }
+}
+
+static void expect_non_finite_radii_and_clips_clamped(int* utest_result, const SwRig* rig) {
+    const FlColor red = { 255, 0, 0, 255 };
+    const FlColor corners[4] = { red, red, red, red };
+    const FlCornerRadius bad_radius = { .tl = NAN, .tr = INFINITY, .bl = -INFINITY, .br = 4.0f };
+
+    const u8* fill_start = ir_mark(rig->ir);
+    ir_fill_rect(rig->ir, (FlRect) { 0.0f, 0.0f, 20.0f, 20.0f }, bad_radius, corners, nullptr);
+    const UiRenderCommandsArray fill_res = sw_translate_ir(rig, ir_range_since(rig->ir, fill_start), 255);
+    ASSERT_TRUE_MSG(fill_res.count > 0, "fill with non-finite radii still emits after clamping");
+    for_count(i, fill_res.count) {
+        ASSERT_TRUE_MSG(aabb_all_finite(fill_res.commands[i].aabb), "clamped fill AABB is finite");
+    }
+
+    const u8* border_start = ir_mark(rig->ir);
+    ir_border(rig->ir, (FlRect) { 0.0f, 0.0f, 20.0f, 20.0f }, 2.0f, 2.0f, 2.0f, 2.0f, bad_radius, red);
+    const UiRenderCommandsArray border_res = sw_translate_ir(rig, ir_range_since(rig->ir, border_start), 255);
+    ASSERT_TRUE_MSG(border_res.count > 0, "border with non-finite radii still emits after clamping");
+    for_count(i, border_res.count) {
+        ASSERT_TRUE_MSG(aabb_all_finite(border_res.commands[i].aabb), "clamped border AABB is finite");
+    }
+
+    const u8* clip_start = ir_mark(rig->ir);
+    ir_clip_push(rig->ir, (FlRect) { NAN, INFINITY, 10.0f, 10.0f });
+    const UiRenderCommandsArray clip_res = sw_translate_ir(rig, ir_range_since(rig->ir, clip_start), 255);
+    ASSERT_EQ_MSG(clip_res.count, 1, "non-finite clip push stays balanced with an empty finite clip");
+    ASSERT_TRUE_MSG(aabb_all_finite(clip_res.commands[0].aabb), "clamped clip AABB is finite");
+    ASSERT_NEAR_MSG(f32x4_extract(clip_res.commands[0].aabb, 2), 0.0f, 1e-5f, "clamped clip has empty width");
+}
+
+UTEST(render_ir, software_translation_handles_non_finite_geometry_and_radii) {
+    SwRig rig = sw_rig_new();
+
+    IR_EXPECT(expect_non_finite_fills_and_borders_rejected, &rig);
+    IR_EXPECT(expect_non_finite_radii_and_clips_clamped, &rig);
 
     sw_rig_destroy(&rig);
 }
