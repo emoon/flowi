@@ -32,12 +32,13 @@ void ui_scroll_test_force_state_alloc_failure(bool enable) {
     g_force_state_alloc_failure = enable;
 }
 
-static ScrollAreaState* get_or_create_scroll_state(u32 element_id) {
+static ScrollAreaState* get_or_create_scroll_state(u32 element_id, FlLayoutDirection direction) {
     FlUiCtx* ctx = g_ui_ctx;
 
     ScrollAreaState* state = hashmap_get(&ctx->shared->scroll_states, element_id);
     if (state != nullptr) {
-        state->last_frame = ctx->frame_counter;
+        state->direction = direction;
+        state->frame = ctx->shared->item_epoch;
         return state;
     }
 
@@ -50,7 +51,8 @@ static ScrollAreaState* get_or_create_scroll_state(u32 element_id) {
         .scroll_target = { 0, 0 },
         .content_size = { 0, 0 },
         .viewport_size = { 0, 0 },
-        .last_frame = ctx->frame_counter,
+        .direction = direction,
+        .frame = ctx->shared->item_epoch,
     };
 
     hashmap_insert(&ctx->shared->scroll_states, element_id, new_state);
@@ -438,7 +440,7 @@ void fl_scroll_area_begin(FlLayoutId id, FlScrollAreaConfig config) {
     bool owns_wheel = wheel_scope_owns_wheel(ctx, element_id);
     wheel_scope_begin_untracked(ctx, element_id, true);
 
-    ScrollAreaState* state = get_or_create_scroll_state(element_id);
+    ScrollAreaState* state = get_or_create_scroll_state(element_id, config.direction);
     if (state == nullptr) {
         // Fallback: render without scroll. Still push a stack entry with a nullptr state (every stack consumer treats
         // it as "no scroll tracking") so the paired fl_scroll_area_end pops this entry.
@@ -594,98 +596,110 @@ bool ui_is_widget_visible(FlLayoutId widget_id) {
         return true; // Not in a scroll area = always visible
     }
 
-    FlVec2 viewport_pos, viewport_size;
-    if (!get_element_bounds(scroll_area_id, &viewport_pos, &viewport_size)) {
+    FlRect viewport, widget;
+    if (!ui_get_element_layout_rect(scroll_area_id, &viewport)) {
         return true; // Can't determine the viewport; assume visible
     }
-
-    // A widget absent from item_state this frame was culled offscreen or undeclared, which counts as not visible.
-    FlVec2 widget_pos, widget_size;
-    if (!get_element_bounds(id, &widget_pos, &widget_size)) {
+    if (!ui_get_element_layout_rect(id, &widget)) {
         return false;
     }
 
-    // Check if widget bounds intersect visible viewport (in screen space)
-    f32 widget_top = widget_pos.y;
-    f32 widget_bottom = widget_top + widget_size.y;
-    f32 viewport_top = viewport_pos.y;
-    f32 viewport_bottom = viewport_top + viewport_size.y;
-
-    return (widget_bottom > viewport_top && widget_top < viewport_bottom);
+    bool visible_x = (widget.x + widget.w > viewport.x) && (widget.x < viewport.x + viewport.w);
+    bool visible_y = (widget.y + widget.h > viewport.y) && (widget.y < viewport.y + viewport.h);
+    return visible_x && visible_y;
 }
 
 void ui_scroll_to_widget(FlLayoutId widget_id) {
     ui_scroll_to_widget_ex(widget_id, (FlScrollToOptions) { .margin = SCROLL_DEFAULT_MARGIN });
 }
 
-// Vertical extents in content space, plus the scroll position the area is heading for.
+// Single-axis extents in content space, plus the scroll position the area is heading for.
 typedef struct ScrollToGeometry {
-    f32 widget_top;
-    f32 widget_height;
-    f32 widget_screen_y;
-    f32 visible_top; // Current scroll target
-    f32 viewport_height;
+    f32 widget_start;
+    f32 widget_size;
+    f32 widget_screen_start;
+    f32 visible_start; // Current scroll target
+    f32 viewport_size;
     f32 max_scroll;
     f32 current_target;
     f32 margin;
 } ScrollToGeometry;
 
 static f32 scroll_target_for_align(FlScrollAlignment align, ScrollToGeometry g) {
-    f32 widget_bottom = g.widget_top + g.widget_height;
-    f32 visible_bottom = g.visible_top + g.viewport_height;
+    f32 widget_end = g.widget_start + g.widget_size;
+    f32 visible_end = g.visible_start + g.viewport_size;
 
     switch (align) {
         case FlScrollAlign_Nearest:
-            if (g.widget_top - g.margin < g.visible_top) {
-                return g.widget_top - g.margin;
+            if (g.widget_start - g.margin < g.visible_start) {
+                return g.widget_start - g.margin;
             }
-            if (widget_bottom + g.margin > visible_bottom) {
-                return widget_bottom + g.margin - g.viewport_height;
+            if (widget_end + g.margin > visible_end) {
+                return widget_end + g.margin - g.viewport_size;
             }
             break;
         case FlScrollAlign_Top:
-            return g.widget_top - g.margin;
+            return g.widget_start - g.margin;
         case FlScrollAlign_Center:
-            return g.widget_top + g.widget_height / 2.0f - g.viewport_height / 2.0f;
+            return g.widget_start + g.widget_size / 2.0f - g.viewport_size / 2.0f;
         case FlScrollAlign_Bottom:
-            return widget_bottom + g.margin - g.viewport_height;
+            return widget_end + g.margin - g.viewport_size;
     }
     return g.current_target;
 }
 
-static bool scroll_has_focusable_beyond(FlUiCtx* ctx, u32 scroll_area_id, f32 edge_y, bool above) {
+static bool scroll_has_focusable_beyond(FlUiCtx* ctx, u32 scroll_area_id, f32 edge, bool before, bool horizontal) {
     for_count(i, ctx->focus_order_count) {
         u32 id = ctx->focus_order[i];
         FlRect r;
         if (widget_scroll_area_id(ctx, id) != scroll_area_id || !ui_get_element_layout_rect(id, &r)) {
             continue;
         }
-        if (above ? (r.y < edge_y - 1.0f) : (r.y + r.h > edge_y + 1.0f)) {
+        f32 pos = horizontal ? r.x : r.y;
+        f32 len = horizontal ? r.w : r.h;
+        if (before ? (pos < edge - 1.0f) : (pos + len > edge + 1.0f)) {
             return true;
         }
     }
     return false;
 }
 
-// Reveals non-focusable headers above the first focusable item and trailing content below the last.
-static f32 snap_edge_scroll_target(FlUiCtx* ctx, u32 scroll_area_id, ScrollToGeometry g, f32 target_y) {
-    bool fits_top = target_y > 0.0f && g.widget_top + g.widget_height + g.margin <= g.viewport_height;
-    if (fits_top && !scroll_has_focusable_beyond(ctx, scroll_area_id, g.widget_screen_y, true)) {
+// Reveals non-focusable headers before the first focusable item and trailing content after the last.
+static f32 snap_edge_scroll_target(FlUiCtx* ctx, u32 scroll_area_id, ScrollToGeometry g, f32 target, bool horizontal) {
+    bool fits_start = target > 0.0f && g.widget_start + g.widget_size + g.margin <= g.viewport_size;
+    if (fits_start && !scroll_has_focusable_beyond(ctx, scroll_area_id, g.widget_screen_start, true, horizontal)) {
         return 0.0f;
     }
-    bool fits_bottom = target_y < g.max_scroll && g.widget_top - g.margin >= g.max_scroll;
-    if (fits_bottom && !scroll_has_focusable_beyond(ctx, scroll_area_id, g.widget_screen_y + g.widget_height, false)) {
+    bool fits_end = target < g.max_scroll && g.widget_start - g.margin >= g.max_scroll;
+    if (fits_end
+        && !scroll_has_focusable_beyond(ctx, scroll_area_id, g.widget_screen_start + g.widget_size, false,
+                                        horizontal)) {
         return g.max_scroll;
     }
-    return target_y;
+    return target;
 }
 
-static f32 scroll_content_height(const ScrollAreaState* scroll, u32 scroll_area_id) {
-    if (scroll->content_size.y > 0.0f) {
-        return scroll->content_size.y;
-    }
+static f32 scroll_content_extent(const ScrollAreaState* scroll, u32 scroll_area_id, bool horizontal) {
     FlScrollContainerExtent extent = ui_get_scroll_container_extent(scroll_area_id);
-    return extent.found ? extent.content_extent.y : 0.0f;
+    if (extent.found) {
+        f32 live = vec2_along(extent.content_extent, !horizontal);
+        if (live > 0.0f) {
+            return live;
+        }
+    }
+    return vec2_along(scroll->content_size, !horizontal);
+}
+
+static f32 rect_axis_pos(FlRect r, bool horizontal) {
+    return horizontal ? r.x : r.y;
+}
+
+static f32 rect_axis_size(FlRect r, bool horizontal) {
+    return horizontal ? r.w : r.h;
+}
+
+static f32* vec2_axis_ptr(FlVec2* v, bool horizontal) {
+    return horizontal ? &v->x : &v->y;
 }
 
 // Takes the raw Clay id; used by ui_scroll_auto_to_focused.
@@ -706,26 +720,33 @@ static void scroll_to_widget_internal(u32 widget_clay_id, FlScrollToOptions opts
         return;
     }
 
-    f32 max_scroll_y = max(0.0f, scroll_content_height(scroll, scroll_area_id) - viewport.h);
-    ScrollToGeometry geometry = {
-        .widget_top = (widget.y - viewport.y) + scroll->scroll_offset.y,
-        .widget_height = widget.h,
-        .widget_screen_y = widget.y,
-        .visible_top = scroll->scroll_target.y,
-        .viewport_height = viewport.h,
-        .max_scroll = max_scroll_y,
-        .current_target = scroll->scroll_target.y,
-        .margin = positive_or(opts.margin, SCROLL_DEFAULT_MARGIN) * scroll_axis_scale(ctx, true),
-    };
-    f32 new_scroll_y = scroll_target_for_align(opts.align, geometry);
-    if (opts.align == FlScrollAlign_Nearest) {
-        new_scroll_y = snap_edge_scroll_target(ctx, scroll_area_id, geometry, new_scroll_y);
-    }
-    new_scroll_y = clamp(new_scroll_y, 0.0f, max_scroll_y);
+    bool horizontal = (scroll->direction == FlLayoutDirection_LeftToRight);
+    f32 widget_pos = rect_axis_pos(widget, horizontal);
+    f32 vp_pos = rect_axis_pos(viewport, horizontal);
+    f32 vp_len = rect_axis_size(viewport, horizontal);
+    f32* offset_axis = vec2_axis_ptr(&scroll->scroll_offset, horizontal);
+    f32* target_axis = vec2_axis_ptr(&scroll->scroll_target, horizontal);
 
-    scroll->scroll_target.y = new_scroll_y;
+    f32 max_scroll = max(0.0f, scroll_content_extent(scroll, scroll_area_id, horizontal) - vp_len);
+    ScrollToGeometry geometry = {
+        .widget_start = (widget_pos - vp_pos) + *offset_axis,
+        .widget_size = rect_axis_size(widget, horizontal),
+        .widget_screen_start = widget_pos,
+        .visible_start = *target_axis,
+        .viewport_size = vp_len,
+        .max_scroll = max_scroll,
+        .current_target = *target_axis,
+        .margin = positive_or(opts.margin, SCROLL_DEFAULT_MARGIN) * scroll_axis_scale(ctx, !horizontal),
+    };
+    f32 new_scroll = scroll_target_for_align(opts.align, geometry);
+    if (opts.align == FlScrollAlign_Nearest) {
+        new_scroll = snap_edge_scroll_target(ctx, scroll_area_id, geometry, new_scroll, horizontal);
+    }
+    new_scroll = clamp(new_scroll, 0.0f, max_scroll);
+
+    *target_axis = new_scroll;
     if (opts.immediate) {
-        scroll->scroll_offset.y = new_scroll_y;
+        *offset_axis = new_scroll;
     }
 }
 
@@ -737,8 +758,7 @@ void ui_scroll_to_widget_ex(FlLayoutId widget_id, FlScrollToOptions opts) {
 void ui_scroll_auto_to_focused(void) {
     FlUiCtx* ctx = g_ui_ctx;
 
-    // Only scroll if focus changed this frame via navigation (keyboard/gamepad, not mouse click)
-    // The should_scroll_to_focused flag is set by ui_navigate_tab_order and spatial navigation
+    // Only scroll when focus changed via navigation or programmatic focus (fl_set_focus / fl_set_focus_id).
     if (!ctx->should_scroll_to_focused) {
         return;
     }

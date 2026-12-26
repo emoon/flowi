@@ -1034,21 +1034,31 @@ void ui_spacer_h(float width_logical) {
 }
 // clang-format on
 
+#define RETIRE_STALE_MAP(map_ptr, epoch, scratch_arena)                    \
+    do {                                                                   \
+        u64 _count = hashmap_count(map_ptr);                               \
+        if (_count > 0) {                                                  \
+            u32* _stale = arena_alloc_array((scratch_arena), u32, _count); \
+            u64 _remove_count = 0;                                         \
+            for_each_hashmap((map_ptr), _key, _value) {                    \
+                if (_value->frame != (epoch)) {                            \
+                    _stale[_remove_count++] = *_key;                       \
+                }                                                          \
+            }                                                              \
+            for_count(_i, _remove_count) {                                 \
+                hashmap_remove((map_ptr), _stale[_i]);                     \
+            }                                                              \
+        }                                                                  \
+    } while (0)
+
 static void retire_stale_items(UiShared* shared) {
     arena_scratch_auto(scratch);
 
-    u32* ids = arena_alloc_array(scratch.arena, u32, hashmap_count(&shared->item_state));
-    int remove_count = 0;
-
-    for_each_hashmap(&shared->item_state, key, value) {
-        if (value->frame != shared->item_epoch) {
-            ids[remove_count++] = *key;
-        }
-    }
-
-    for_count(i, remove_count) {
-        hashmap_remove(&shared->item_state, *ids++);
-    }
+    const u64 epoch = shared->item_epoch;
+    RETIRE_STALE_MAP(&shared->item_state, epoch, scratch.arena);
+    RETIRE_STALE_MAP(&shared->scroll_states, epoch, scratch.arena);
+    RETIRE_STALE_MAP(&shared->widget_scroll_map, epoch, scratch.arena);
+    RETIRE_STALE_MAP(&shared->wheel_scopes, epoch, scratch.arena);
 
     shared->item_epoch++;
 }
@@ -1063,18 +1073,17 @@ ItemState* get_or_create_key(FlUiCtx* self, u32 id) {
 
     if (item == nullptr) {
         ItemState new_item = { 0 };
-        new_item.popup_scope_id = self->current_popup_scope_id;
-        new_item.in_active_popup = self->rendering_popup;
         item = hashmap_insert(&self->shared->item_state, id, new_item);
-    } else {
-        // Re-scope an existing item into the current popup.
-        if (self->current_popup_scope_id != 0) {
-            item->popup_scope_id = self->current_popup_scope_id;
-        }
-        item->in_active_popup = self->rendering_popup;
+        FL_ASSERT(item != nullptr);
     }
 
-    FL_ASSERT(item != nullptr);
+    if (self->current_popup_scope_id != 0) {
+        item->popup_scope_id = self->current_popup_scope_id;
+    }
+    item->in_active_popup = self->rendering_popup;
+    item->wheel_scope_id = self->wheel_scope_id;
+    item->frame = self->shared->item_epoch;
+
     return item;
 }
 
@@ -1139,8 +1148,6 @@ void ui_update_end(FlUiCtx* self, float dt) {
     ui_capture_render_commands(self, &commands);
 #endif
 
-    self->should_scroll_to_focused = false;
-
     ui_hit_test_frame(self, commands, dt);
 
     update_active_id(self);
@@ -1154,6 +1161,7 @@ void ui_update_end(FlUiCtx* self, float dt) {
     ui_navigation_update(self);
 
     ui_scroll_auto_to_focused();
+    self->should_scroll_to_focused = false;
 
     if (!self->shared->item_epoch_app_owned) {
         retire_stale_items(self->shared);

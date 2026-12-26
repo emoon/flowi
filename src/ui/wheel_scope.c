@@ -11,7 +11,7 @@ static u32 wheel_scope_parent(const FlUiCtx* ctx, u32 element_id) {
 }
 
 void wheel_scope_begin_untracked(FlUiCtx* ctx, u32 element_id, bool scrolls) {
-    WheelScope entry = { .parent_id = ctx->wheel_scope_id, .scrolls = scrolls };
+    WheelScope entry = { .parent_id = ctx->wheel_scope_id, .scrolls = scrolls, .frame = ctx->shared->item_epoch };
     WheelScope* scope = hashmap_get(&ctx->shared->wheel_scopes, element_id);
     if (scope != nullptr) {
         *scope = entry;
@@ -73,6 +73,22 @@ static bool wheel_scope_has_hovered_descendant(const FlUiCtx* ctx, u32 element_i
     return false;
 }
 
+static bool wheel_scope_contains_target(const FlUiCtx* ctx, u32 element_id) {
+    u32 target_id = ctx->hot_scroll_target_id;
+    if (target_id == 0 || target_id == element_id) {
+        return false;
+    }
+    const ItemState* target = hashmap_get(&ctx->shared->item_state, target_id);
+    if (target == nullptr || target->wheel_scope_id == 0) {
+        return false;
+    }
+    if (ctx->popup_focus_scope_id != 0 && target->popup_scope_id != ctx->popup_focus_scope_id) {
+        return false;
+    }
+    return target->wheel_scope_id == element_id || wheel_scope_is_ancestor(ctx, element_id, target->wheel_scope_id);
+}
+
 bool wheel_scope_owns_wheel(const FlUiCtx* ctx, u32 element_id) {
-    return wheel_scope_hovered(ctx, element_id) && !wheel_scope_has_hovered_descendant(ctx, element_id);
+    return wheel_scope_hovered(ctx, element_id) && !wheel_scope_has_hovered_descendant(ctx, element_id)
+           && !wheel_scope_contains_target(ctx, element_id);
 }

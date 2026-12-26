@@ -877,3 +877,85 @@ UTEST(list_scroll, scroll_to_row_align_clamps_and_defers_fractional_positions) {
     ControlledUniformFrame f_nan = controlled_uniform_frame(ctx, id, total, opts);
     ASSERT_TRUE_MSG(fabs(f_nan.result.scroll_offset - 500.0 * 26.0) < 1e-6, "NaN align defaults to Top");
 }
+
+static void run_slider_in_list_uniform_frame(FlUiCtx* ctx, FlString list_id, FlVec2 mouse, f32 wheel_y, float* value) {
+    ui_input_set_mouse_position(ctx, mouse.x, mouse.y);
+    ui_input_update(ctx, 1.0f / 60.0f);
+    ctx->input_state.mouse.wheel_x_cached = 0.0f;
+    ctx->input_state.mouse.wheel_y_cached = wheel_y;
+
+    ui_update_begin(ctx);
+    ui_layout_area(.sizing = { sizing_fixed(300), sizing_fixed(200) }, .direction = FlLayoutDirection_TopToBottom) {
+        FlListUniformRange r
+            = list_uniform_begin(ctx->list_uniform_ctx, list_id, 50u,
+                                 (FlListUniformOpts) { .height_hint = 56.0f, .gap = 4.0f, .immediate_scroll = true });
+        for (u32 i = r.start; i < r.end; i++) {
+            list_uniform_item_begin(ctx->list_uniform_ctx, i);
+            if (i == 0) {
+                ui_slider_float(FL_S("lu_row0_slider"), value, 0.0f, 100.0f, .step = 5.0f);
+            } else {
+                ui_layout_area(.sizing = { sizing_grow(), sizing_fixed(56) }) {}
+            }
+            list_uniform_item_end(ctx->list_uniform_ctx);
+        }
+        list_uniform_end(ctx->list_uniform_ctx);
+    }
+    ui_update_end(ctx, 1.0f / 60.0f);
+}
+
+UTEST(list_scroll, wheel_over_scroll_target_inside_list_uniform_does_not_scroll_list) {
+    FlUiCtx* ctx = wheel_list_fixture();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+
+    const FlString list_id = FL_S("lu_slider_wheel");
+    const FlVec2 off = { -10.0f, -10.0f };
+    float value = 50.0f;
+    run_slider_in_list_uniform_frame(ctx, list_id, off, 0.0f, &value);
+    run_slider_in_list_uniform_frame(ctx, list_id, off, 0.0f, &value);
+
+    const FlElementState slider = ui_get_element_state(ID("lu_row0_slider"));
+    ASSERT_TRUE_MSG(slider.found, "slider inside ListUniform row was laid out");
+    const FlVec2 center = { slider.pos.x + slider.size.x * 0.5f, slider.pos.y + slider.size.y * 0.5f };
+
+    run_slider_in_list_uniform_frame(ctx, list_id, center, 0.0f, &value);
+    run_slider_in_list_uniform_frame(ctx, list_id, center, 0.0f, &value);
+    run_slider_in_list_uniform_frame(ctx, list_id, center, -1.0f, &value);
+
+    ASSERT_NEAR_MSG((double)value, 45.0, 0.01, "wheel over slider inside ListUniform adjusts slider");
+    ASSERT_NEAR_MSG(list_uniform_scroll_offset(ctx->list_uniform_ctx, list_id), 0.0, 0.01,
+                    "enclosing ListUniform must not also scroll when wheeling over a child scroll_target");
+}
+
+UTEST(list_scroll, ensure_visible_uses_current_offset_and_shrink_clamps_vertical_target) {
+    FlUiCtx* ctx = wheel_list_fixture();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    const FlString id = FL_S("uniform_shrink_and_ensure");
+    const FlListUniformOpts opts = { .height_hint = 24.0f, .gap = 2.0f };
+
+    // Measure viewport (240px tall, 26px stride).
+    controlled_uniform_frame(ctx, id, 200u, opts);
+    controlled_uniform_frame(ctx, id, 200u, opts);
+
+    // Start smooth-scrolling toward row 100 so scroll_target is far ahead of scroll_offset.
+    FlListUniformOpts ease_opts = opts;
+    ease_opts.scroll_to = 100u;
+    ControlledUniformFrame easing = controlled_uniform_frame(ctx, id, 200u, ease_opts);
+    ASSERT_TRUE_MSG(easing.result.scroll_offset < 1000.0, "smooth scroll_offset is still well above row 99");
+
+    // ensure_visible for row 99 must compare against current scroll_offset (not scroll_target) and snap it into view.
+    fl_list_uniform_ensure_visible(id, 99u, 0.0f);
+    ControlledUniformFrame snapped = controlled_uniform_frame(ctx, id, 200u, opts);
+    const f64 row99_top = 99.0 * 26.0;
+    const f64 row99_bottom = row99_top + 24.0;
+    ASSERT_TRUE_MSG(snapped.result.scroll_offset + 240.0 >= row99_bottom - 1e-3,
+                    "ensure_visible snapped offset so row 99 is actually visible");
+
+    // Shrink the list to 10 rows (content = 260px, max_scroll = 20px) and settle one frame, then grow back to 200.
+    // Vertical scroll_target must have been clamped on shrink so growing back does not jump toward the stale target.
+    ControlledUniformFrame shrunk = controlled_uniform_frame(ctx, id, 10u, opts);
+    ASSERT_NEAR_MSG(shrunk.result.scroll_offset, 20.0, 0.1, "offset clamps to shrunk max_scroll");
+    ControlledUniformFrame regrown = controlled_uniform_frame(ctx, id, 200u, opts);
+    ASSERT_NEAR_MSG(
+        regrown.result.scroll_offset, 20.0, 0.1,
+        "vertical scroll_target was clamped on shrink so regrowing does not pull offset toward stale target");
+}

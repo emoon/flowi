@@ -28,7 +28,8 @@ typedef struct ScrollAreaState {
     FlVec2 scroll_target; // Target for smooth scrolling
     FlVec2 content_size;
     FlVec2 viewport_size;
-    u64 last_frame; // Frame when last updated (for cleanup)
+    FlLayoutDirection direction;
+    u64 frame; // UiShared.item_epoch when last updated
 } ScrollAreaState;
 
 typedef enum FlScrollAlignment {
@@ -62,6 +63,7 @@ typedef struct WidgetScrollInfo {
     u32 scroll_area_id;    // Containing scroll area (0 if none)
     FlVec2 pos_in_content; // Position relative to scroll content origin
     FlVec2 size;
+    u64 frame; // UiShared.item_epoch when last registered
 } WidgetScrollInfo;
 
 // Returns true if the widget is not in a scroll area, or if it is visible in the viewport.

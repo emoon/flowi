@@ -169,11 +169,12 @@ static void slider_model_commit(SliderModel* m) {
     m->value = isfinite(new_value) ? clamp(new_value, m->min, m->max) : m->min;
 }
 
+static bool slider_can_nudge(const SliderModel* m, double step_multiplier) {
+    return m->range_kind == SliderRange_Valid && isfinite(step_multiplier) && step_multiplier != 0.0;
+}
+
 static void slider_model_nudge(SliderModel* m, double step_multiplier) {
-    if (m->range_kind != SliderRange_Valid || !isfinite(step_multiplier)) {
-        return;
-    }
-    if (step_multiplier == 0.0) {
+    if (!slider_can_nudge(m, step_multiplier)) {
         return;
     }
     if (m->logarithmic) {
@@ -274,36 +275,93 @@ static void slider_apply_keys(SliderModel* m, FlUiCtx* self, bool vertical) {
     }
 }
 
+static bool slider_analog_needs_reseed(const SliderModel* m, const ItemState* item) {
+    int current_int = slider_round_to_int(m->value, INT_MIN, INT_MAX);
+    bool mapping_changed
+        = item->analog_log != m->logarithmic || item->analog_min != m->min || item->analog_max != m->max;
+    return !item->analog_active || m->edit != SliderEdit_None || current_int != item->analog_last_int
+           || mapping_changed;
+}
+
+static void slider_seed_int_analog(const SliderModel* m, ItemState* item) {
+    item->analog_pos = m->logarithmic ? m->normalized : m->value;
+    item->analog_min = m->min;
+    item->analog_max = m->max;
+    item->analog_log = m->logarithmic;
+    item->analog_active = true;
+}
+
+static void slider_advance_int_linear(SliderModel* m, ItemState* item, double step_mult) {
+    double next = item->analog_pos + m->step * step_mult;
+    if (!isfinite(next)) {
+        next = step_mult > 0.0 ? m->max : m->min;
+    }
+    item->analog_pos = clamp(next, m->min, m->max);
+    m->value = item->analog_pos;
+    m->normalized = clamp(inv_lerp_d(m->min, m->max, m->value), 0.0, 1.0);
+    m->edit = SliderEdit_Value;
+}
+
+static void slider_apply_int_analog(SliderModel* m, ItemState* item, double step_mult) {
+    if (!slider_can_nudge(m, step_mult)) {
+        return;
+    }
+    if (m->edit == SliderEdit_Normalized) {
+        slider_model_commit(m);
+    }
+    if (slider_analog_needs_reseed(m, item)) {
+        slider_seed_int_analog(m, item);
+    }
+    if (m->logarithmic) {
+        item->analog_pos = clamp(item->analog_pos + m->normalized_step * step_mult, 0.0, 1.0);
+        slider_model_set_normalized(m, item->analog_pos);
+        return;
+    }
+    slider_advance_int_linear(m, item, step_mult);
+}
+
+static void slider_clear_axis_nav(FlNavFrame* nav, bool vertical) {
+    if (vertical) {
+        nav->nav_up = false;
+        nav->nav_down = false;
+    } else {
+        nav->nav_left = false;
+        nav->nav_right = false;
+    }
+}
+
+static double slider_positive_dt(float dt) {
+    return (isfinite(dt) && dt > 0.0f) ? (double)dt : 0.0;
+}
+
 // Analog stick only; the D-pad is already handled by the nav keys.
-static void slider_apply_gamepad(SliderModel* m, FlUiCtx* self, bool vertical) {
+static void slider_apply_gamepad(SliderModel* m, FlUiCtx* self, ItemState* item, bool vertical, bool is_int) {
     const GamepadState* gamepad = &self->input_state.gamepads[0];
     if (!gamepad->connected) {
+        item->analog_active = false;
         return;
     }
 
     // Stick up = positive = increase value, so the Y axis is inverted.
     double axis = vertical ? -gamepad->axes[FlGamepadAxis_Left_Y] : gamepad->axes[FlGamepadAxis_Left_X];
     if (!(fabs(axis) > gamepad->dead_zone)) {
+        item->analog_active = false;
         return;
     }
 
-    if (vertical) {
-        self->nav_frame.nav_up = false;
-        self->nav_frame.nav_down = false;
-    } else {
-        self->nav_frame.nav_left = false;
-        self->nav_frame.nav_right = false;
+    slider_clear_axis_nav(&self->nav_frame, vertical);
+    double step_mult = axis * (double)UI_SLIDER_ANALOG_SENSITIVITY * slider_positive_dt(self->delta_time);
+    if (is_int) {
+        slider_apply_int_analog(m, item, step_mult);
+        return;
     }
-
-    double step_mult = axis * (double)UI_SLIDER_ANALOG_SENSITIVITY;
-    if (step_mult != 0.0) {
-        slider_model_nudge(m, step_mult);
-    }
+    item->analog_active = false;
+    slider_model_nudge(m, step_mult);
 }
 
-static void slider_apply_focused_input(SliderModel* m, FlUiCtx* self, bool vertical) {
+static void slider_apply_focused_input(SliderModel* m, FlUiCtx* self, ItemState* item, bool vertical, bool is_int) {
     slider_apply_keys(m, self, vertical);
-    slider_apply_gamepad(m, self, vertical);
+    slider_apply_gamepad(m, self, item, vertical, is_int);
 }
 
 static void slider_header(FlString label, FlString value_str, FlColor text_color) {
@@ -362,9 +420,14 @@ static FlSignal slider_impl(FlString label, SliderModel* m, FlSliderConfig cfg, 
     slider_apply_pointer(m, w.signal, w.item, geometry);
     slider_apply_wheel(m, w.signal);
     if (w.signal.focused) {
-        slider_apply_focused_input(m, self, cfg.vertical);
+        slider_apply_focused_input(m, self, w.item, cfg.vertical, is_int);
+    } else {
+        w.item->analog_active = false;
     }
     slider_model_commit(m);
+    if (is_int && w.item->analog_active) {
+        w.item->analog_last_int = slider_round_to_int(m->value, INT_MIN, INT_MAX);
+    }
 
     FlString value_str = ui_slider_format_value(self->render_frame_allocator, cfg.format, m->value, is_int);
     FlColor text_color = cfg.widget.text_color.a > 0 ? cfg.widget.text_color : w.theme.text.primary;

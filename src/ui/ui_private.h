@@ -35,7 +35,7 @@
 #define UI_SLIDER_THUMB_WIDTH ((float)FlSpacing_LG) // Width of slider thumb (24px, matches checkbox)
 #define UI_SLIDER_TRACK_HEIGHT 8.0f                 // Thickness of the slider's filled/unfilled track bar
 #define UI_SLIDER_LOG_EPSILON 0.001f                // Safety offset for logarithmic calculations
-#define UI_SLIDER_ANALOG_SENSITIVITY 3.0f           // Gamepad analog stick sensitivity multiplier
+#define UI_SLIDER_ANALOG_SENSITIVITY 180.0f         // Gamepad analog stick steps per second at full deflection
 
 // Max depth of the theme-color override stack (scoped subtree overrides; see FlUiCtx).
 #define UI_THEME_OVERRIDE_MAX 16
@@ -170,10 +170,41 @@ typedef struct FlInputState {
 // mirror: the opt-in click-vs-drag disambiguation bit. When set, signal.dragging latches only after the cursor
 // crosses UI_MOUSE_DRAG_THRESHOLD from the press point, so a press-and-release under the threshold reads as a
 // click. Sliders and scrollbars omit it because they want the thumb to follow the cursor
-// immediately. It lives above the generated bits (max scroll_target = 1 << 8).
+// immediately. It lives well above the generated FlItemFlags bits.
 enum {
-    FlItem_DragThreshold = (1 << 9),
+    FlItem_DragThreshold = (1 << 30),
 };
+
+// Single list of every public FlItemFlags enumerator. Both the exhaustive switch (which fails -Werror,-Wswitch
+// if api_gen adds a new flag) and the disjointness _Static_assert derive from this list.
+#define UI_PUBLIC_ITEM_FLAGS(X) \
+    X(clickable)                \
+    X(draggable)                \
+    X(focusable)                \
+    X(double_click)             \
+    X(right_click)              \
+    X(hot_animation)            \
+    X(active_animation)         \
+    X(focus_animation)          \
+    X(scroll_target)            \
+    X(auto_focus)
+
+#define UI_ITEM_FLAG_OR(name) | FlItemFlags_##name
+#define UI_ITEM_FLAG_CASE(name) case FlItemFlags_##name:
+
+_Static_assert((FlItem_DragThreshold & (0 UI_PUBLIC_ITEM_FLAGS(UI_ITEM_FLAG_OR))) == 0,
+               "FlItem_DragThreshold must not collide with generated FlItemFlags bits");
+
+static inline bool ui_item_flags_exhaustive_guard(FlItemFlags flag) {
+    switch (flag) {
+        UI_PUBLIC_ITEM_FLAGS(UI_ITEM_FLAG_CASE)
+        return true;
+    }
+    return false;
+}
+
+#undef UI_ITEM_FLAG_OR
+#undef UI_ITEM_FLAG_CASE
 
 typedef struct ItemState {
     // Public widget state (returned by ui_get_element_state)
@@ -197,6 +228,12 @@ typedef struct ItemState {
     Vec2 drag_start_mouse;
     bool is_dragging;
     f32 drag_grab_fraction;
+    f64 analog_pos;      // Continuous position in the slider's movement domain (value or normalized) for int sliders
+    f64 analog_min;      // Slider min bound when analog_pos was seeded
+    f64 analog_max;      // Slider max bound when analog_pos was seeded
+    i32 analog_last_int; // Last rounded int value written by analog stick; detects external value edits
+    bool analog_log;     // Slider logarithmic mode when analog_pos was seeded
+    bool analog_active;
 
     // Double-click tracking (valid if FlItemFlags_double_click flag set)
     u32 click_count;
@@ -211,6 +248,7 @@ typedef struct ItemState {
     // Popup scope tracking
     u32 popup_scope_id;   // 0 = main UI, non-zero = belongs to popup
     bool in_active_popup; // True if rendered inside currently active popup (frame-local)
+    u32 wheel_scope_id;   // Enclosing wheel scope when declared (0 = none)
 
     // Last signal returned by ui_item_behavior (for test inspection)
     FlSignal last_signal;
@@ -385,10 +423,11 @@ typedef struct UiShared {
     // fl_localization_init brings it up; a nullptr one leaves every string rendering exactly as given.
     struct Localization* localization;
 
-    // Retirement epoch for item_state. Every window stamps the records it refreshes with the current epoch; the
-    // records left unstamped are retired once the whole pass has run, then the epoch advances. An FlApp owns the
-    // pass boundary (ui_app_frame_begin/_end) so one window's cleanup never drops another live window's records;
-    // standalone callers leave item_epoch_app_owned false and ui_update_end retires per context.
+    // Retirement epoch for item_state, scroll_states, widget_scroll_map, and wheel_scopes. Every window stamps the
+    // records it refreshes with the current epoch; the records left unstamped are retired once the whole pass has run,
+    // then the epoch advances. An FlApp owns the pass boundary (ui_app_frame_begin/_end) so one window's cleanup never
+    // drops another live window's records; standalone callers leave item_epoch_app_owned false and ui_update_end
+    // retires per context.
     u64 item_epoch;
     u64 hit_test_pass; // Incremented once per ui_hit_test_frame; ItemState.hit_pass tags the pass that updated it
     bool item_epoch_app_owned;
@@ -609,7 +648,7 @@ typedef struct FlUiCtx {
     FlNavFrame nav_frame;
 
     // Auto-scroll support
-    bool should_scroll_to_focused; // Track if focus changed via navigation (keyboard/gamepad) this frame
+    bool should_scroll_to_focused; // True when focus changed via navigation or programmatic focus this frame
 
     // Scroll area stack (for tracking widget containment). The per-frame emission stack stays per-window; the
     // resolved widget->scroll-area map it feeds is persistent and lives in ctx->shared->widget_scroll_map.

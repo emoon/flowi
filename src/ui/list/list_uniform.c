@@ -218,7 +218,7 @@ static f64 scroll_target_for_row(ListRowGeometry rows, u32 row, f32 align_fracti
 
 static bool scroll_target_ensure_visible(const ListUniformFrame* f, u32 row, f64 max_scroll, f64 margin_px,
                                          f64* out_target) {
-    f64 current = clamp(f->current_state->scroll_target, 0.0, max_scroll);
+    f64 current = clamp(f->current_state->scroll_offset, 0.0, max_scroll);
     f64 viewport = (f64)f->viewport_height;
     f64 row_top = list_geometry_row_top(f->current_rows, row);
     f64 row_height = (f64)f->current_rows.row_px;
@@ -455,15 +455,12 @@ void list_uniform_begin_update(FlListUniformContext* self) {
 
 static f64 resolve_axis_step_max(bool measured, f64 max_scroll, f64 unmeasured_limit, f64* target,
                                  bool* pending_clamp) {
-    if (!*pending_clamp) {
+    if (measured) {
+        *target = clamp(*target, 0.0, max_scroll);
+        *pending_clamp = false;
         return max_scroll;
     }
-    if (!measured) {
-        return unmeasured_limit;
-    }
-    *target = clamp(*target, 0.0, max_scroll);
-    *pending_clamp = false;
-    return max_scroll;
+    return *pending_clamp ? unmeasured_limit : max_scroll;
 }
 
 static ListUniformBarLayout resolve_unmeasured_bar_layout(const ListUniformFrame* f, ListRowGeometry rows,
@@ -565,9 +562,6 @@ static void step_scroll_offsets(FlListUniformContext* self, const ListUniformBar
     f64 unmeasured_x = f->content_width_px > 0.0 ? f->content_width_px : state->scroll_target_x;
     f64 step_max_x = resolve_axis_step_max(measured, bars->max_scroll_x, unmeasured_x, &state->scroll_target_x,
                                            &state->pending_clamp_target_x);
-    if (measured) {
-        state->scroll_target_x = clamp(state->scroll_target_x, 0.0, bars->max_scroll_x);
-    }
     state->scroll_offset_x = scroll_smooth_step(state->scroll_offset_x, state->scroll_target_x, step_max_x,
                                                 LIST_UNIFORM_SCROLL_SPEED, self->ui_ctx->delta_time);
 }

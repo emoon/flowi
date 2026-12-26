@@ -7,6 +7,7 @@ typedef struct FlUiCtx FlUiCtx;
 typedef struct WheelScope {
     u32 parent_id;
     bool scrolls;
+    u64 frame; // UiShared.item_epoch when last begun
 } WheelScope;
 
 void wheel_scope_begin(FlUiCtx* ctx, u32 element_id, bool scrolls);

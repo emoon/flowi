@@ -977,6 +977,134 @@ UTEST(ui_scrollbar, a_press_on_the_thumb_keeps_the_grabbed_point_under_the_mouse
     fl_app_destroy(app);
 }
 
+static void slider_gamepad_frame(FlUiCtx* ctx, FlString label, float* value, float axis_x, float dt) {
+    ctx->delta_time = dt;
+    ctx->input_state.gamepads[0].connected = true;
+    ctx->input_state.gamepads[0].dead_zone = UI_INPUT_GAMEPAD_DEFAULT_DEAD_ZONE;
+    ctx->input_state.gamepads[0].axes[FlGamepadAxis_Left_X] = axis_x;
+    slider_focus_label(ctx, label);
+
+    ui_update_begin(ctx);
+    ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {
+        ui_slider_float(label, value, 0.0f, 100.0f, .step = 1.0f);
+    }
+    ui_update_end(ctx, dt);
+}
+
+UTEST(ui_slider, analog_stick_stepping_scales_with_delta_time) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    ctx->layout_width = 400.0f;
+    ctx->layout_height = 400.0f;
+    ui_set_scale(1.0f, 1.0f);
+
+    const FlString label = FL_S("slider_gp_dt");
+    float v_60 = 20.0f;
+    slider_gamepad_frame(ctx, label, &v_60, 0.0f, 1.0f / 60.0f);
+    slider_gamepad_frame(ctx, label, &v_60, 0.5f, 1.0f / 60.0f);
+
+    float v_120 = 20.0f;
+    slider_gamepad_frame(ctx, label, &v_120, 0.5f, 1.0f / 120.0f);
+    slider_gamepad_frame(ctx, label, &v_120, 0.5f, 1.0f / 120.0f);
+
+    ctx->input_state.gamepads[0].axes[FlGamepadAxis_Left_X] = 0.0f;
+    ctx->input_state.gamepads[0].connected = false;
+    ctx->focused_id = 0;
+
+    ASSERT_GT_MSG((double)v_60, 20.0, "deflected analog stick moves focused slider");
+    ASSERT_NEAR_MSG((double)v_120, (double)v_60, 1e-4,
+                    "two frames at 120Hz advance the same distance as one frame at 60Hz");
+}
+
+static void slider_int_gamepad_frame(FlUiCtx* ctx, IntSliderTest* t, float axis_x, float dt) {
+    ctx->delta_time = dt;
+    ctx->input_state.gamepads[0].connected = true;
+    ctx->input_state.gamepads[0].dead_zone = UI_INPUT_GAMEPAD_DEFAULT_DEAD_ZONE;
+    ctx->input_state.gamepads[0].axes[FlGamepadAxis_Left_X] = axis_x;
+    slider_focus_label(ctx, t->label);
+
+    ui_update_begin(ctx);
+    ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {
+        ui_slider_int_impl(t->label, &t->value, t->min, t->max, t->cfg);
+    }
+    ui_update_end(ctx, dt);
+}
+
+static int run_int_slider_gamepad_duration(FlUiCtx* ctx, IntSliderTest t, float axis_x, u32 frames, float dt) {
+    slider_int_gamepad_frame(ctx, &t, 0.0f, dt);
+    for_count(i, frames) {
+        slider_int_gamepad_frame(ctx, &t, axis_x, dt);
+    }
+    slider_int_gamepad_frame(ctx, &t, 0.0f, dt);
+    return t.value;
+}
+
+UTEST(ui_slider, int_slider_analog_stick_accumulates_fractional_steps_across_frame_rates) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    ctx->layout_width = 400.0f;
+    ctx->layout_height = 400.0f;
+    ui_set_scale(1.0f, 1.0f);
+
+    const FlSliderConfig step1 = { .step = 1.0f };
+    int partial_60 = run_int_slider_gamepad_duration(
+        ctx, (IntSliderTest) { FL_S("slider_int_gp_p60"), 100, 0, 1000, step1 }, 0.25f, 30u, 1.0f / 60.0f);
+    int partial_144 = run_int_slider_gamepad_duration(
+        ctx, (IntSliderTest) { FL_S("slider_int_gp_p144"), 100, 0, 1000, step1 }, 0.25f, 72u, 1.0f / 144.0f);
+    int full_60 = run_int_slider_gamepad_duration(
+        ctx, (IntSliderTest) { FL_S("slider_int_gp_f60"), 100, 0, 1000, step1 }, 1.0f, 30u, 1.0f / 60.0f);
+    int full_144 = run_int_slider_gamepad_duration(
+        ctx, (IntSliderTest) { FL_S("slider_int_gp_f144"), 100, 0, 1000, step1 }, 1.0f, 72u, 1.0f / 144.0f);
+
+    // Fractional linear step (1.5) over 0.5s: 60Hz and 144Hz must arrive at the same value (235).
+    const FlSliderConfig step_frac = { .step = 1.5f };
+    int frac_60 = run_int_slider_gamepad_duration(
+        ctx, (IntSliderTest) { FL_S("slider_int_gp_frac60"), 100, 0, 1000, step_frac }, 1.0f, 30u, 1.0f / 60.0f);
+    int frac_144 = run_int_slider_gamepad_duration(
+        ctx, (IntSliderTest) { FL_S("slider_int_gp_frac144"), 100, 0, 1000, step_frac }, 1.0f, 72u, 1.0f / 144.0f);
+
+    // Logarithmic int slider (1..100, step 4) over 0.1s: must advance without stalling at 1 at 144Hz.
+    const FlSliderConfig log_cfg = { .step = 4.0f, .logarithmic = true };
+    int log_60 = run_int_slider_gamepad_duration(
+        ctx, (IntSliderTest) { FL_S("slider_int_gp_log60"), 1, 1, 100, log_cfg }, 0.5f, 6u, 1.0f / 60.0f);
+    int log_144 = run_int_slider_gamepad_duration(
+        ctx, (IntSliderTest) { FL_S("slider_int_gp_log144"), 1, 1, 100, log_cfg }, 0.5f, 14u, 1.0f / 144.0f);
+
+    ctx->input_state.gamepads[0].axes[FlGamepadAxis_Left_X] = 0.0f;
+    ctx->input_state.gamepads[0].connected = false;
+    ctx->focused_id = 0;
+
+    ASSERT_GT_MSG(partial_60, 100, "partial deflection advances int slider at 60Hz");
+    ASSERT_GT_MSG(partial_144, 100, "partial deflection advances int slider at 144Hz without stalling");
+    ASSERT_LE_MSG(abs(partial_60 - partial_144), 1, "partial deflection travels equal distance across 60Hz and 144Hz");
+
+    ASSERT_GT_MSG(full_60, partial_60, "full deflection moves faster than partial deflection");
+    ASSERT_LE_MSG(abs(full_60 - full_144), 1, "full deflection travels equal distance across 60Hz and 144Hz");
+
+    ASSERT_EQ_MSG(frac_60, 235, "fractional step 1.5 over 0.5s reaches 235 at 60Hz");
+    ASSERT_EQ_MSG(frac_144, 235, "fractional step 1.5 over 0.5s reaches 235 at 144Hz");
+
+    ASSERT_GT_MSG(log_60, 1, "logarithmic int slider advances at 60Hz");
+    ASSERT_GT_MSG(log_144, 1, "logarithmic int slider advances at 144Hz without stalling");
+    ASSERT_LE_MSG(abs(log_60 - log_144), 1, "logarithmic int slider travels equal distance across 60Hz and 144Hz");
+
+    // Holding stick while pressing End commits the normalized jump; switching log->linear reseeds from current value.
+    IntSliderTest combo = { FL_S("slider_int_gp_reseed"), 10, 1, 100, log_cfg };
+    slider_int_gamepad_frame(ctx, &combo, 0.5f, 1.0f / 60.0f);
+    int after_log = combo.value;
+    combo.cfg = step1;
+    slider_int_gamepad_frame(ctx, &combo, 0.5f, 1.0f / 60.0f);
+    ASSERT_GE_MSG(combo.value, after_log, "switching log to linear while holding stick reseeds without jumping down");
+
+    slider_set_key(ctx, FlKey_End, true);
+    slider_int_gamepad_frame(ctx, &combo, 0.5f, 1.0f / 60.0f);
+    slider_clear_keys(ctx);
+    ctx->input_state.gamepads[0].axes[FlGamepadAxis_Left_X] = 0.0f;
+    ctx->input_state.gamepads[0].connected = false;
+    ctx->focused_id = 0;
+    ASSERT_EQ_MSG(combo.value, 100, "End key while holding stick commits normalized max instead of discarding it");
+}
+
 UTEST(ui_scrollbar, a_press_on_the_track_centres_the_thumb_on_the_mouse) {
     FlAppSettings settings = { .window_title = FL_S("scrollbar_track"), .width = 400, .height = 400, .headless = true };
     FlApp* app = fl_app_create(&settings);

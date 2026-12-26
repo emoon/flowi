@@ -226,13 +226,29 @@ static HitClip hit_clip_from_info(const Clay_ElementHitInfo* info) {
     };
 }
 
+static void clear_offscreen_item(const FlUiCtx* self, ItemState* item, u32 id, HitAnimRates rates) {
+    item->state.found = 0;
+    item->state.visible = 0;
+    item->state.hot = 0;
+    item->state.active = (self->active_id == id) ? 1 : 0;
+    item->was_focused = item->state.focused;
+    item->state.focused = (self->focused_id == id) ? 1 : 0;
+    item->hit_min = (Vec2) { 1.0f, 1.0f };
+    item->hit_max = (Vec2) { 0.0f, 0.0f };
+    update_item_animations(item, rates);
+}
+
 static void update_unemitted_items(FlUiCtx* self, HitPassState* state) {
     for_each_hashmap(&self->shared->item_state, key, item) {
         if (item->hit_pass == state->pass) {
             continue;
         }
         const Clay_ElementHitInfo info = Clay_GetElementHitInfo(*key);
-        if (!info.found || info.offscreen) {
+        if (!info.found) {
+            continue;
+        }
+        if (info.offscreen) {
+            clear_offscreen_item(self, item, *key, state->rates);
             continue;
         }
         const HitItemTarget target = {

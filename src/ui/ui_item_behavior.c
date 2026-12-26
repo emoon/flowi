@@ -45,6 +45,7 @@ static void register_in_scroll_area(const ItemInput* in) {
         .scroll_area_id = current_scroll->scroll_area_id,
         .pos_in_content = { 0, 0 }, // queried via Clay_GetElementData when needed
         .size = { 0, 0 },
+        .frame = self->shared->item_epoch,
     };
     hashmap_insert(&self->shared->widget_scroll_map, in->widget_id, info);
 }

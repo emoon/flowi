@@ -1155,3 +1155,190 @@ UTEST(render, floating_clip_to_attached_parent_clips_paint_and_hit) {
 
     clear_float_frame_input(ctx);
 }
+
+typedef struct FocusScrollSpec {
+    FlLayoutId area_id;
+    FlLayoutDirection dir;
+    const char* prefix;
+    FlLayoutId focus_target;
+} FocusScrollSpec;
+
+static void run_programmatic_focus_scroll_frame(FlUiCtx* ctx, const FocusScrollSpec* spec, bool do_focus) {
+    ctx->delta_time = 1.0f / 60.0f;
+    ui_update_begin(ctx);
+    fl_scroll_area_id(spec->area_id, .sizing = { sizing_fixed(200), sizing_fixed(120) }, .direction = spec->dir,
+                      .smooth_scroll = true) {
+        for_count(i, 8) {
+            FlLayoutId item_id = { .name = fl_sprintf_arena(ctx->render_frame_allocator, "%s_%u", spec->prefix, i) };
+            ui_layout_area_id(item_id, .sizing = { sizing_fixed(80), sizing_fixed(40) },
+                              .color = ui_color(50, 70, 90, 255)) {
+                fl_item_behavior(item_id, FlItemFlags_focusable);
+            }
+        }
+        if (do_focus) {
+            fl_set_focus(spec->focus_target);
+        }
+    }
+    ui_update_end(ctx, 1.0f / 60.0f);
+}
+
+UTEST(render, programmatic_focus_scrolls_vertical_and_horizontal_areas) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    render_set_layout(ctx, 320.0f, 240.0f);
+
+    // Vertical scroll area: fl_set_focus during frame must survive until ui_scroll_auto_to_focused runs.
+    const FocusScrollSpec v_spec = {
+        .area_id = FL_ID("pf_v_area"),
+        .dir = FlLayoutDirection_TopToBottom,
+        .prefix = "pfv",
+        .focus_target = ID("pfv_7"),
+    };
+    reset_scroll_state(ctx, v_spec.area_id);
+    run_programmatic_focus_scroll_frame(ctx, &v_spec, false);
+    ASSERT_FALSE_MSG(ui_is_widget_visible(v_spec.focus_target), "last vertical item starts offscreen");
+
+    run_programmatic_focus_scroll_frame(ctx, &v_spec, true);
+    ScrollAreaState* v_state = hashmap_get(&ctx->shared->scroll_states, ui_layout_id_to_clay_id(v_spec.area_id));
+    ASSERT_TRUE_MSG(v_state != nullptr && v_state->scroll_target.y > 0.0f,
+                    "fl_set_focus must set vertical scroll_target");
+    for_count(i, 60) {
+        run_programmatic_focus_scroll_frame(ctx, &v_spec, false);
+    }
+    ASSERT_TRUE_MSG(ui_is_widget_visible(v_spec.focus_target),
+                    "vertical offscreen target becomes visible after fl_set_focus");
+
+    // Horizontal scroll area: ui_is_widget_visible and scroll_to_widget handle LeftToRight areas.
+    const FocusScrollSpec h_spec = {
+        .area_id = FL_ID("pf_h_area"),
+        .dir = FlLayoutDirection_LeftToRight,
+        .prefix = "pfh",
+        .focus_target = ID("pfh_7"),
+    };
+    const FlLayoutId h_first = ID("pfh_0");
+    reset_scroll_state(ctx, h_spec.area_id);
+    run_programmatic_focus_scroll_frame(ctx, &h_spec, false);
+    ASSERT_TRUE_MSG(ui_is_widget_visible(h_first), "first horizontal item starts visible");
+    ASSERT_FALSE_MSG(ui_is_widget_visible(h_spec.focus_target), "last horizontal item starts offscreen");
+
+    run_programmatic_focus_scroll_frame(ctx, &h_spec, true);
+    ScrollAreaState* h_state = hashmap_get(&ctx->shared->scroll_states, ui_layout_id_to_clay_id(h_spec.area_id));
+    ASSERT_TRUE_MSG(h_state != nullptr && h_state->scroll_target.x > 0.0f,
+                    "fl_set_focus must set horizontal scroll_target");
+    for_count(i, 60) {
+        run_programmatic_focus_scroll_frame(ctx, &h_spec, false);
+    }
+    ASSERT_TRUE_MSG(ui_is_widget_visible(h_spec.focus_target),
+                    "horizontal offscreen target becomes visible after fl_set_focus");
+    ASSERT_FALSE_MSG(ui_is_widget_visible(h_first), "first horizontal item scrolls offscreen");
+}
+
+static void run_slider_in_scroll_area_frame(FlUiCtx* ctx, f32 mx, f32 my, f32 wheel_y, float* value) {
+    ui_input_set_mouse_position(ctx, mx, my);
+    ui_input_update(ctx, 1.0f / 60.0f);
+    ctx->input_state.mouse.wheel_x_cached = 0.0f;
+    ctx->input_state.mouse.wheel_y_cached = wheel_y;
+
+    ui_update_begin(ctx);
+    fl_scroll_area_id(FL_ID("ws_slider_area"), .sizing = { sizing_fixed(300), sizing_fixed(180) },
+                      .direction = FlLayoutDirection_TopToBottom) {
+        ui_slider_float(FL_S("ws_inner_slider"), value, 0.0f, 100.0f, .step = 5.0f);
+        ui_layout_area(.sizing = { sizing_fixed(260), sizing_fixed(600) }) {}
+    }
+    ui_update_end(ctx, 1.0f / 60.0f);
+}
+
+UTEST(render, wheel_over_scroll_target_inside_scroll_area_does_not_scroll_container) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    render_set_layout(ctx, 320.0f, 240.0f);
+    render_use_default_font(ctx, 1);
+
+    reset_scroll_state(ctx, FL_ID("ws_slider_area"));
+    float value = 50.0f;
+    run_slider_in_scroll_area_frame(ctx, -10.0f, -10.0f, 0.0f, &value);
+    run_slider_in_scroll_area_frame(ctx, -10.0f, -10.0f, 0.0f, &value);
+
+    const FlElementState slider_state = ui_get_element_state(ID("ws_inner_slider"));
+    ASSERT_TRUE_MSG(slider_state.found, "slider inside scroll area was laid out");
+    const f32 sx = slider_state.pos.x + slider_state.size.x * 0.5f;
+    const f32 sy = slider_state.pos.y + slider_state.size.y * 0.5f;
+
+    run_slider_in_scroll_area_frame(ctx, sx, sy, 0.0f, &value);
+    run_slider_in_scroll_area_frame(ctx, sx, sy, 0.0f, &value);
+    run_slider_in_scroll_area_frame(ctx, sx, sy, -1.0f, &value);
+
+    ASSERT_NEAR_MSG((double)value, 45.0, 0.01, "wheel over slider adjusts slider value");
+    ASSERT_NEAR_MSG((double)scroll_offset_of(ctx, FL_ID("ws_slider_area")), 0.0, 0.01,
+                    "enclosing scroll area must not scroll when wheeling over a child scroll_target");
+    clear_float_frame_input(ctx);
+}
+
+UTEST(render, dynamic_scroll_and_widget_ids_are_pruned_each_epoch) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    render_set_layout(ctx, 320.0f, 240.0f);
+
+    for_count(i, 40) {
+        ui_update_begin(ctx);
+        FlLayoutId sa_id = { .name = fl_sprintf_arena(ctx->render_frame_allocator, "dyn_sa_%u", i) };
+        FlLayoutId w_id = { .name = fl_sprintf_arena(ctx->render_frame_allocator, "dyn_w_%u", i) };
+        fl_scroll_area_id(sa_id, .sizing = { sizing_fixed(200), sizing_fixed(100) },
+                          .direction = FlLayoutDirection_TopToBottom) {
+            ui_layout_area_id(w_id, .sizing = { sizing_fixed(100), sizing_fixed(40) },
+                              .color = ui_color(40, 80, 120, 255)) {
+                fl_item_behavior(w_id, FlItemFlags_clickable);
+            }
+        }
+        ui_update_end(ctx, 1.0f / 60.0f);
+    }
+
+    ASSERT_LE_MSG(hashmap_count(&ctx->shared->scroll_states), (u64)2, "stale scroll_states entries are pruned");
+    ASSERT_LE_MSG(hashmap_count(&ctx->shared->widget_scroll_map), (u64)2, "stale widget_scroll_map entries are pruned");
+    ASSERT_LE_MSG(hashmap_count(&ctx->shared->wheel_scopes), (u64)2, "stale wheel_scopes entries are pruned");
+}
+
+static void run_growing_scroll_focus_frame(FlUiCtx* ctx, FlLayoutId area_id, u32 count, FlLayoutId focus_target,
+                                           bool do_focus) {
+    ctx->delta_time = 1.0f / 60.0f;
+    ui_update_begin(ctx);
+    fl_scroll_area_id(area_id, .sizing = { sizing_fixed(200), sizing_fixed(120) },
+                      .direction = FlLayoutDirection_TopToBottom, .smooth_scroll = true) {
+        for_count(i, count) {
+            FlLayoutId item_id = { .name = fl_sprintf_arena(ctx->render_frame_allocator, "grow_item_%u", i) };
+            ui_layout_area_id(item_id, .sizing = { sizing_fixed(160), sizing_fixed(40) },
+                              .color = ui_color(50, 70, 90, 255)) {
+                fl_item_behavior(item_id, FlItemFlags_focusable);
+            }
+        }
+        if (do_focus) {
+            fl_set_focus(focus_target);
+        }
+    }
+    ui_update_end(ctx, 1.0f / 60.0f);
+}
+
+UTEST(render, programmatic_focus_scrolls_to_newly_appended_item_in_same_frame) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    render_set_layout(ctx, 320.0f, 240.0f);
+
+    const FlLayoutId area = FL_ID("grow_focus_area");
+    const FlLayoutId appended = ID("grow_item_9");
+    reset_scroll_state(ctx, area);
+
+    // Frame 1-2: area fits 3 items (120px content in 120px viewport, cached max_scroll == 0).
+    run_growing_scroll_focus_frame(ctx, area, 3u, appended, false);
+    run_growing_scroll_focus_frame(ctx, area, 3u, appended, false);
+
+    // Frame 3: grow to 10 items (400px content) and focus the new last item on the same frame.
+    run_growing_scroll_focus_frame(ctx, area, 10u, appended, true);
+    ScrollAreaState* st = hashmap_get(&ctx->shared->scroll_states, ui_layout_id_to_clay_id(area));
+    ASSERT_TRUE_MSG(st != nullptr && st->scroll_target.y > 200.0f,
+                    "focusing a newly appended item uses the current frame's resolved content extent");
+
+    for_count(i, 60) {
+        run_growing_scroll_focus_frame(ctx, area, 10u, appended, false);
+    }
+    ASSERT_TRUE_MSG(ui_is_widget_visible(appended), "newly appended focused item becomes visible");
+}

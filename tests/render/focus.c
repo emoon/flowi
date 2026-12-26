@@ -674,3 +674,47 @@ UTEST(render, focusable_default_keeps_tab_bar_arrow_nav) {
     ctx->nav_frame.nav_right = false;
     ctx->nav_frame.nav_left = false;
 }
+
+static void run_offscreen_auto_focus_frame(FlUiCtx* ctx, FlLayoutId top_id, FlLayoutId offscreen_id) {
+    ui_update_begin(ctx);
+    fl_scroll_area_id(FL_ID("af_offscreen_scroll"), .sizing = { sizing_fixed(200), sizing_fixed(100) },
+                      .direction = FlLayoutDirection_TopToBottom) {
+        ui_layout_area_id(top_id, .sizing = { sizing_fixed(160), sizing_fixed(40) },
+                          .color = ui_color(40, 40, 60, 255)) {
+            fl_item_behavior(top_id, FlItemFlags_focusable);
+        }
+        ui_layout_area(.sizing = { sizing_fixed(160), sizing_fixed(300) }) {}
+        ui_layout_area_id(offscreen_id, .sizing = { sizing_fixed(160), sizing_fixed(40) },
+                          .color = ui_color(60, 40, 40, 255)) {
+            fl_item_behavior(offscreen_id, FlItemFlags_focusable | FlItemFlags_auto_focus);
+        }
+    }
+    ui_update_end(ctx, 1.0f / 60.0f);
+}
+
+// An offscreen auto_focus item stays stamped in item_state so its one-shot latch survives and never re-steals focus.
+UTEST(render, offscreen_auto_focus_claims_focus_once) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    render_set_layout(ctx, 320.0f, 240.0f);
+
+    ctx->focused_id = 0;
+    ctx->last_focused_id = 0;
+
+    const FlLayoutId top_id = ID("af_off_top");
+    const FlLayoutId offscreen_id = ID("af_off_bottom");
+    const u32 top_clay = ui_layout_id_to_clay_id(top_id);
+    const u32 offscreen_clay = ui_layout_id_to_clay_id(offscreen_id);
+
+    run_offscreen_auto_focus_frame(ctx, top_id, offscreen_id);
+    ASSERT_EQ_MSG(fl_focused_id(), offscreen_clay, "offscreen auto_focus claims focus on its first frame");
+
+    fl_set_focus(top_id);
+    for_count(i, 4) {
+        run_offscreen_auto_focus_frame(ctx, top_id, offscreen_id);
+        ASSERT_EQ_MSG(fl_focused_id(), top_clay, "offscreen auto_focus must not re-steal focus on subsequent frames");
+    }
+
+    ctx->focused_id = 0;
+    ctx->last_focused_id = 0;
+}

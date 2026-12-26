@@ -306,15 +306,17 @@ typedef struct DragGesture {
     FlSignal release; // signal from the release frame
 } DragGesture;
 
-static void drag_threshold_frame(FlUiCtx* ctx, PointerFrame pointer, FlSignal* out_sig) {
+static void drag_item_frame(FlUiCtx* ctx, FlLayoutId id, FlItemFlags flags, PointerFrame pointer, FlSignal* out_sig) {
     pointer_frame_apply(ctx, pointer);
 
     FlSignal sig = { 0 };
     ui_update_begin(ctx);
-    ui_layout_area_id(ID("drag_item"), .sizing = { sizing_fixed(200), sizing_fixed(200) },
-                      .color = ui_color(40, 200, 120, 255)) {
-        sig = ui_item_behavior(ID("drag_item"), FlItemFlags_clickable | FlItemFlags_draggable | FlItem_DragThreshold,
-                               (FlWidgetConfig) { 0 });
+    ui_layout_area_id(id, .sizing = { sizing_fixed(200), sizing_fixed(200) }, .color = ui_color(40, 200, 120, 255)) {
+        if ((flags & FlItem_DragThreshold) != 0) {
+            sig = ui_item_behavior(id, flags, (FlWidgetConfig) { 0 });
+        } else {
+            sig = fl_item_behavior(id, flags);
+        }
     }
     ui_update_end(ctx, 1.0f / 60.0f);
     if (out_sig != nullptr) {
@@ -323,20 +325,21 @@ static void drag_threshold_frame(FlUiCtx* ctx, PointerFrame pointer, FlSignal* o
 }
 
 // Presses at the item centre (100,100), moves by move_dx while held, then releases.
-static DragGesture drag_threshold_run(FlUiCtx* ctx, float move_dx) {
+static DragGesture drag_item_run(FlUiCtx* ctx, FlLayoutId id, FlItemFlags flags, float move_dx) {
     const PointerFrame centre = { .x = 100.0f, .y = 100.0f };
     const PointerFrame moved = { .x = 100.0f + move_dx, .y = 100.0f };
 
     // Two warm-up frames: the item becomes hot_id at the end of frame 1 and its state.hot is set on frame 2. A
     // press needs signal.hovered, which reads state.hot.
-    drag_threshold_frame(ctx, centre, nullptr);
-    drag_threshold_frame(ctx, centre, nullptr);
+    drag_item_frame(ctx, id, flags, centre, nullptr);
+    drag_item_frame(ctx, id, flags, centre, nullptr);
     // Press in place. active_id is set at the end of the frame, so dragging cannot fire on the press frame.
-    drag_threshold_frame(ctx, (PointerFrame) { .x = centre.x, .y = centre.y, .held = true, .pressed = true }, nullptr);
+    drag_item_frame(ctx, id, flags, (PointerFrame) { .x = centre.x, .y = centre.y, .held = true, .pressed = true },
+                    nullptr);
 
     DragGesture g = { 0 };
-    drag_threshold_frame(ctx, (PointerFrame) { .x = moved.x, .y = moved.y, .held = true }, &g.move);
-    drag_threshold_frame(ctx, (PointerFrame) { .x = moved.x, .y = moved.y, .released = true }, &g.release);
+    drag_item_frame(ctx, id, flags, (PointerFrame) { .x = moved.x, .y = moved.y, .held = true }, &g.move);
+    drag_item_frame(ctx, id, flags, (PointerFrame) { .x = moved.x, .y = moved.y, .released = true }, &g.release);
     return g;
 }
 
@@ -352,17 +355,43 @@ UTEST(drag_threshold, click_vs_drag) {
     ctx->layout_height = 400.0f;
     Clay_SetLayoutDimensions((Clay_Dimensions) { .width = 400.0f, .height = 400.0f });
 
+    const FlItemFlags flags = FlItemFlags_clickable | FlItemFlags_draggable | FlItem_DragThreshold;
+
     // 2px of travel is under UI_MOUSE_DRAG_THRESHOLD (4px), so the gesture stays a click.
-    DragGesture click = drag_threshold_run(ctx, 2.0f);
+    DragGesture click = drag_item_run(ctx, ID("drag_item"), flags, 2.0f);
     ASSERT_FALSE_MSG(click.move.dragging, "a sub-threshold move must not latch dragging");
     ASSERT_NEAR_MSG(0.0, (double)click.move.drag_delta.x, 0.001, "no drag means no drag_delta");
     ASSERT_FALSE_MSG(click.release.dragging, "a sub-threshold release still must not drag");
     ASSERT_TRUE_MSG(click.release.clicked, "a press-and-release under the threshold reads as a click");
 
     // 10px of travel is well past the threshold.
-    DragGesture drag = drag_threshold_run(ctx, 10.0f);
+    DragGesture drag = drag_item_run(ctx, ID("drag_item"), flags, 10.0f);
     ASSERT_TRUE_MSG(drag.move.dragging, "a move past the threshold latches dragging");
     ASSERT_NEAR_MSG(10.0, (double)drag.move.drag_delta.x, 0.001, "drag_delta tracks movement from the press point");
+
+    fl_app_destroy(app);
+}
+
+// FlItemFlags_auto_focus must not alias FlItem_DragThreshold: an auto-focus draggable item without
+// FlItem_DragThreshold latches dragging immediately on sub-threshold movement.
+UTEST(drag_threshold, auto_focus_does_not_enable_drag_threshold) {
+    ASSERT_EQ_MSG(0u, (u32)(FlItem_DragThreshold & FlItemFlags_auto_focus),
+                  "FlItem_DragThreshold and FlItemFlags_auto_focus must be disjoint bits");
+
+    FlAppSettings settings = { .window_title = FL_S("af_drag"), .width = 400, .height = 400, .headless = true };
+    FlApp* app = fl_app_create(&settings);
+    ASSERT_TRUE_MSG(app != nullptr, "fl_app_create(headless) failed");
+    FlUiCtx* ctx = g_ui_ctx;
+    ctx->ui_scale = 1.0f;
+    ctx->layout_width = 400.0f;
+    ctx->layout_height = 400.0f;
+    Clay_SetLayoutDimensions((Clay_Dimensions) { .width = 400.0f, .height = 400.0f });
+
+    const FlItemFlags flags
+        = FlItemFlags_clickable | FlItemFlags_draggable | FlItemFlags_focusable | FlItemFlags_auto_focus;
+    DragGesture gesture = drag_item_run(ctx, ID("af_drag_item"), flags, 2.0f);
+    ASSERT_TRUE_MSG(gesture.move.dragging, "auto_focus draggable item must drag immediately without threshold");
+    ASSERT_NEAR_MSG(2.0, (double)gesture.move.drag_delta.x, 0.001, "drag_delta reports the 2px movement");
 
     fl_app_destroy(app);
 }
