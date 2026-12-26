@@ -17,6 +17,7 @@
 #include <ui/image/image_cache.h>
 #include <ui/image/image_decode.h>
 #include <ui/render_backend.h>
+#include <ui/render_ir.h>
 #include <assert.h>
 #include <math.h>
 #include <string.h>
@@ -405,14 +406,47 @@ static SwGlyphCache* ensure_glyph_cache(RenderData* self) {
     return self->glyph_cache;
 }
 
+// Collects all static image handles referenced by frame (IR commands and background) into frame_arena.
+static u32 collect_frame_image_handles(FlArena* arena, const FlRenderFrame* frame, ImageHandle** out_handles) {
+    fl_arena_align(arena, _Alignof(ImageHandle));
+    ImageHandle* start = arena_pos_type(arena, ImageHandle);
+
+    if (frame->background.current != FL_IMAGE_HANDLE_INVALID) {
+        *arena_alloc(arena, ImageHandle) = (ImageHandle)frame->background.current;
+    }
+    if (frame->background.prev != FL_IMAGE_HANDLE_INVALID) {
+        *arena_alloc(arena, ImageHandle) = (ImageHandle)frame->background.prev;
+    }
+
+    const u8* p = (const u8*)frame->commands;
+    const u8* end = p + frame->bytes;
+    while (p < end) {
+        const FlCmdHeader* header = (const FlCmdHeader*)p;
+        if (header->byte_size == 0) {
+            break;
+        }
+        if ((FlCmdKind)header->kind == FlCmd_Image) {
+            const FlCmdImage* im = (const FlCmdImage*)(header + 1);
+            if (im->source.kind == FlImageKind_Static && im->source.handle != FL_IMAGE_HANDLE_INVALID) {
+                *arena_alloc(arena, ImageHandle) = (ImageHandle)im->source.handle;
+            }
+        }
+        p += header->byte_size;
+    }
+
+    *out_handles = start;
+    return (u32)arena_count(arena, start, ImageHandle);
+}
+
 static void render(void* user_data, FlSurface* surface_handle, const FlRenderFrame* frame) {
     perf_scope("sr_render");
     RenderData* self = user_data;
     SwSurface* surface = (SwSurface*)surface_handle;
 
-    // Advance the SW pixel pool's frame clock: drives eviction LRU timestamps and the periodic
-    // evicted-metadata cleanup.
-    image_cache_update(self->image_cache, self->image_cache_frame++);
+    // Advance the SW pixel pool's frame clock, drain deferred frees, and pin this frame's visible images atomically.
+    ImageHandle* visible_handles = nullptr;
+    const u32 visible_count = collect_frame_image_handles(self->frame_arena, frame, &visible_handles);
+    image_cache_begin_frame(self->image_cache, self->image_cache_frame++, visible_handles, visible_count);
 
     self->background = background_from_frame(&frame->background);
 

@@ -59,6 +59,10 @@ FlJobHandle fl_vfs_mount_get_job_handle(FlVfsMount* mount);
 // Process-unique id of the mount instance; never reused, even after the mount closes.
 u64 vfs_mount_get_id(const FlVfsMount* mount);
 
+// Acquires a reference to an open (non-closing) mount by its process-unique id, or nullptr if closed/absent.
+FlVfsMount* vfs_mount_acquire_by_id(u64 mount_id);
+void vfs_mount_release_ref(FlVfsMount* mount);
+
 typedef struct VfsReadOptions {
     FlVfsReadCallback callback;
     void* user_data;

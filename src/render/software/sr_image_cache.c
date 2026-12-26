@@ -5,18 +5,23 @@
 #include <core/hashmap.h>
 #include <core/jobsys.h>
 #include <core/log.h>
+#include <core/math.h>
 #include <core/pool_allocator.h>
 #include <core/sprintf.h>
 #include <core/stats.h>
 #include <core/string_allocator.h>
 #include <tlsf/tlsf.h>
+#include <ui/image/image_decode.h>
 #include <ui/image/image_private.h>
+#include <ui/image/image_registry.h>
 #include "sr_image_convert.h"
 #include <core/memory.h>
 #include <core/os/os.h>
 #include <assert.h>
+#include <stdint.h>
 
 #define IMAGE_CACHE_MEMORY_SIZE_MB 512
+#define IMAGE_CACHE_MAX_POOL_BYTES GB(1)
 #define IMAGE_CACHE_EVICTED_BUCKETS 256
 
 // Atomic: written by main thread (cache_new/cache_destroy), read by worker threads (alloc_entry, mark_finished)
@@ -44,31 +49,28 @@ static void image_cache_register_stats(StatsRegistry* stats, ImageCacheStats* id
     ids->eviction_cleanup_runs = stats_register_counter(stats, FL_S("eviction_cleanup_runs"), FL_S("image_cache"));
 }
 
-typedef struct InternalImage {
-    ImageData public;
-    ImageCacheEntry* cache_entry;
-} InternalImage;
-
 struct ImageCache {
     CACHE_ALIGNED _Atomic u64 current_frame;
+    u64 render_epoch;
     FlArena* arena;
 
     void* memory_pool;
+    size_t max_alloc_size;
     tlsf_t tlsf;
 
     StringAllocator* string_allocator;
     hashmap(ImageHandle, ImageCacheEntry*) handle_lookup;
+    hashmap(u64, ImageCacheEntry*) data_lookup;
     hashmap(ImageHandle, EvictedImageEntry*) evicted_lookup;
 
+    pool(ImageCacheEntry) entry_pool;
     pool(EvictedImageEntry) evicted_pool;
 
     Mutex mutex;
     ImageCacheConfig config;
 
-    // Deferred-free list: blocks evicted or freed on a job thread (under the mutex) that the render thread may
-    // still be reading. image_cache_update returns them to TLSF at the top of render(). Arena-backed, doubled
-    // on growth; abandoned arrays stay in the per-cache arena.
-    void** pending_free;
+    // Deferred-free list drained at the next frame boundary (image_cache_begin_frame / image_cache_update).
+    ImageCacheEntry** pending_free;
     u32 pending_free_count;
     u32 pending_free_cap;
 
@@ -76,55 +78,162 @@ struct ImageCache {
     ImageCacheStats stat_ids;
 };
 
-static u32 image_format_bytes_per_pixel(InternalImageData* image) {
-    // The channels field always matches the bytes per pixel, deinterleaved included
-    return (u32)image->channels;
-}
-
-// Eviction batch size: one scan collects this many of the oldest entries
 #define EVICTION_BATCH_SIZE 32
 
 typedef struct EvictionBatch {
     ImageCacheEntry* entries[EVICTION_BATCH_SIZE];
-    u64 frames[EVICTION_BATCH_SIZE];
+    u64 epochs[EVICTION_BATCH_SIZE];
     u32 count;
 } EvictionBatch;
 
-// Find the N oldest entries in a single hashmap scan
+static bool image_cache_entry_is_evictable(const ImageCache* self, const ImageCacheEntry* entry) {
+    return entry->mount_id != 0 && atomic_load(&entry->last_access_frame) < self->render_epoch;
+}
 
-static void find_oldest_entries(ImageCache* self, EvictionBatch* batch) {
+static void image_cache_release_entry_now(ImageCache* self, ImageCacheEntry* entry) {
+    if (entry->public_data.data) {
+        tlsf_free(self->tlsf, entry->public_data.data);
+        entry->public_data.data = nullptr;
+    }
+
+    string_allocator_free(self->string_allocator, entry->relative_path);
+    entry->relative_path = string_empty();
+    pool_free(&self->entry_pool, entry);
+}
+
+static void image_cache_defer_free(ImageCache* self, ImageCacheEntry* entry) {
+    if (self->pending_free_count == self->pending_free_cap) {
+        u32 new_cap = self->pending_free_cap ? self->pending_free_cap * 2 : 16;
+        ImageCacheEntry** grown = arena_alloc_array(self->arena, ImageCacheEntry*, new_cap);
+        if (self->pending_free_count > 0) {
+            memcpy(grown, self->pending_free, self->pending_free_count * sizeof(ImageCacheEntry*));
+        }
+        self->pending_free = grown;
+        self->pending_free_cap = new_cap;
+    }
+
+    self->pending_free[self->pending_free_count++] = entry;
+}
+
+static void image_cache_retire_entry_locked(ImageCache* self, ImageCacheEntry* entry) {
+    if (atomic_load(&entry->last_access_frame) >= self->render_epoch) {
+        image_cache_defer_free(self, entry);
+    } else {
+        image_cache_release_entry_now(self, entry);
+    }
+}
+
+static void image_cache_drain_pending_free_locked(ImageCache* self) {
+    for_count(i, self->pending_free_count) {
+        image_cache_release_entry_now(self, self->pending_free[i]);
+    }
+    self->pending_free_count = 0;
+}
+
+// Maintains batch sorted oldest-first (ascending epoch) up to EVICTION_BATCH_SIZE entries.
+static void image_cache_insert_batch_candidate(EvictionBatch* batch, ImageCacheEntry* entry, u64 last_epoch) {
+    if (batch->count == EVICTION_BATCH_SIZE && last_epoch >= batch->epochs[EVICTION_BATCH_SIZE - 1]) {
+        return;
+    }
+
+    u32 pos = batch->count < EVICTION_BATCH_SIZE ? batch->count++ : EVICTION_BATCH_SIZE - 1;
+    while (pos > 0 && batch->epochs[pos - 1] > last_epoch) {
+        batch->entries[pos] = batch->entries[pos - 1];
+        batch->epochs[pos] = batch->epochs[pos - 1];
+        pos--;
+    }
+    batch->entries[pos] = entry;
+    batch->epochs[pos] = last_epoch;
+}
+
+// Collects up to EVICTION_BATCH_SIZE oldest evictable entries (oldest first).
+static void find_oldest_evictable_entries(ImageCache* self, EvictionBatch* batch) {
     batch->count = 0;
 
     for_each_hashmap(&self->handle_lookup, handle, entry) {
         (void)handle;
-
-        // Images without a mount cannot be reloaded and are never evicted.
-        if ((*entry)->mount == nullptr) {
+        ImageCacheEntry* item = *entry;
+        if (!image_cache_entry_is_evictable(self, item)) {
             continue;
         }
-
-        u64 last_frame = atomic_load(&(*entry)->last_access_frame);
-
-        if (batch->count < EVICTION_BATCH_SIZE) {
-            batch->entries[batch->count] = *entry;
-            batch->frames[batch->count] = last_frame;
-            batch->count++;
-        } else {
-            // Find the newest entry in the batch (the one we'd replace)
-            u32 newest_idx = 0;
-            u64 newest_frame = batch->frames[0];
-            for (u32 i = 1; i < EVICTION_BATCH_SIZE; i++) {
-                if (batch->frames[i] > newest_frame) {
-                    newest_frame = batch->frames[i];
-                    newest_idx = i;
-                }
-            }
-            if (last_frame < newest_frame) {
-                batch->entries[newest_idx] = *entry;
-                batch->frames[newest_idx] = last_frame;
-            }
-        }
+        image_cache_insert_batch_candidate(batch, item, atomic_load(&item->last_access_frame));
     }
+}
+
+// Returns the minimum TLSF free-block size that mapping_search() accepts for alloc_size, or 0 if out of range.
+static size_t tlsf_required_block_size(size_t alloc_size) {
+    const size_t align = tlsf_align_size();
+    const size_t min_block = tlsf_block_size_min();
+    const size_t max_block = tlsf_block_size_max();
+
+    if (alloc_size == 0 || alloc_size > max_block - align) {
+        return 0;
+    }
+
+    size_t adjusted = (alloc_size + align - 1) & ~(align - 1);
+    if (adjusted < min_block) {
+        adjusted = min_block;
+    }
+
+    // TLSF SL_INDEX_COUNT = 32 (log2 = 5); SMALL_BLOCK_SIZE = 32 * align.
+    const size_t small_block_size = 32 * align;
+    if (adjusted < small_block_size) {
+        return adjusted;
+    }
+
+    const u32 fl = 63u - (u32)clz_u64((u64)adjusted);
+    const size_t step = (size_t)1 << (fl - 5u);
+    const size_t rounded = (adjusted + step - 1) & ~(step - 1);
+    if (rounded < adjusted || rounded >= max_block) {
+        return 0;
+    }
+    return rounded;
+}
+
+typedef struct ReclaimScan {
+    ImageCache* cache;
+    size_t min_fit;
+    size_t alloc_overhead;
+    size_t run_bytes;
+    u32 run_blocks;
+    bool can_fit;
+} ReclaimScan;
+
+static void tlsf_reclaim_walker(void* ptr, size_t size, int used, void* user) {
+    ReclaimScan* scan = (ReclaimScan*)user;
+    if (scan->can_fit) {
+        return;
+    }
+
+    bool reclaimable = !used;
+    if (used) {
+        ImageCacheEntry** lookup = hashmap_get(&scan->cache->data_lookup, (u64)(uintptr_t)ptr);
+        reclaimable = lookup != nullptr && image_cache_entry_is_evictable(scan->cache, *lookup);
+    }
+
+    if (!reclaimable) {
+        scan->run_bytes = 0;
+        scan->run_blocks = 0;
+        return;
+    }
+
+    scan->run_bytes = scan->run_blocks == 0 ? size : (scan->run_bytes + size + scan->alloc_overhead);
+    scan->run_blocks++;
+    if (scan->run_bytes >= scan->min_fit) {
+        scan->can_fit = true;
+    }
+}
+
+// Walks physical TLSF blocks to verify whether coalescing free and evictable blocks can produce a contiguous
+// block of at least min_fit bytes without touching pinned or current-frame entries.
+static bool image_cache_can_reclaim_contiguous(ImageCache* self, size_t min_fit) {
+    ReclaimScan scan = {
+        .cache = self,
+        .min_fit = min_fit,
+        .alloc_overhead = tlsf_alloc_overhead(),
+    };
+    tlsf_walk_pool(tlsf_get_pool(self->tlsf), tlsf_reclaim_walker, &scan);
+    return scan.can_fit;
 }
 
 FlString image_cache_copy_string(FlString str) {
@@ -143,20 +252,66 @@ FlString image_cache_copy_string(FlString str) {
     return result;
 }
 
-ImageCache* image_cache_new(FlArena* parent_arena, StatsRegistry* stats, ImageCacheConfig config) {
-    // Process-singleton pool: the existing one is shared and never torn down.
-    ImageCache* existing = atomic_load(&s_image_cache);
-    if (existing) {
-        return existing;
+static bool image_cache_init_tlsf(ImageCache* self, size_t pool_size) {
+    const size_t align = tlsf_align_size();
+    const size_t overhead = tlsf_size() + tlsf_pool_overhead();
+    const size_t min_pool_size = overhead + tlsf_block_size_min() + align;
+
+    if (pool_size < min_pool_size || pool_size > IMAGE_CACHE_MAX_POOL_BYTES) {
+        log_error("Invalid image cache pool size: %zu bytes", pool_size);
+        return false;
     }
 
-    // A dedicated arena, so the 512 MB TLSF pool does not bloat the parent arena
+    const size_t pool_bytes = pool_size - tlsf_size();
+    const size_t usable = (pool_size - overhead) & ~(align - 1);
+    const size_t max_block = tlsf_block_size_max();
+
+    self->memory_pool = fl_arena_alloc_raw(self->arena, pool_size, align);
+    self->tlsf = tlsf_create(self->memory_pool);
+    if (!self->tlsf) {
+        log_error("Failed to initialize TLSF control structure");
+        return false;
+    }
+
+    if (!tlsf_add_pool(self->tlsf, (u8*)self->memory_pool + tlsf_size(), pool_bytes)) {
+        log_error("Failed to initialize TLSF memory pool (%zu bytes)", pool_size);
+        tlsf_destroy(self->tlsf);
+        self->tlsf = nullptr;
+        return false;
+    }
+
+    self->max_alloc_size = usable < max_block ? usable : max_block;
+    return true;
+}
+
+static void image_cache_destroy_instance(ImageCache* self) {
+    if (!self) {
+        return;
+    }
+
+    mutex_lock(&self->mutex);
+    image_cache_drain_pending_free_locked(self);
+    mutex_unlock(&self->mutex);
+
+    if (self->tlsf) {
+        tlsf_destroy(self->tlsf);
+        self->tlsf = nullptr;
+    }
+    if (self->string_allocator) {
+        mutex_destroy(&self->string_allocator->lock);
+    }
+    mutex_destroy(&self->mutex);
+    fl_arena_destroy(self->arena);
+}
+
+static ImageCache* image_cache_create_instance(StatsRegistry* stats, ImageCacheConfig config) {
+    const size_t pool_size = config.memory_pool_bytes ? config.memory_pool_bytes : MB(IMAGE_CACHE_MEMORY_SIZE_MB);
+
     FlArena* arena = arena_new();
     ImageCache* self = arena_alloc_zero(arena, ImageCache);
 
     self->arena = arena;
-    (void)parent_arena;
-    self->string_allocator = string_allocator_new(arena);
+    self->render_epoch = 1;
     self->config = config;
     self->stats = stats;
 
@@ -164,25 +319,43 @@ ImageCache* image_cache_new(FlArena* parent_arena, StatsRegistry* stats, ImageCa
 
     if (self->config.max_evicted_entries == 0) {
         self->config.max_evicted_entries = 10000;
-        self->config.evicted_cleanup_frames = 36000;
+        if (self->config.evicted_cleanup_frames == 0) {
+            self->config.evicted_cleanup_frames = 36000;
+        }
         self->config.enable_evicted_cache = true;
     }
 
     mutex_init(&self->mutex);
 
+    self->string_allocator = string_allocator_new(arena);
     hashmap_new(&self->handle_lookup, arena, 64);
-    hashmap_new(&self->evicted_lookup, arena, 256);
-
+    hashmap_new(&self->data_lookup, arena, 64);
+    hashmap_new(&self->evicted_lookup, arena, IMAGE_CACHE_EVICTED_BUCKETS);
+    pool_new(&self->entry_pool, arena);
     pool_new(&self->evicted_pool, arena);
 
-    self->memory_pool = arena_alloc_array(arena, u8, MB(IMAGE_CACHE_MEMORY_SIZE_MB));
-    self->tlsf = tlsf_create_with_pool(self->memory_pool, MB(IMAGE_CACHE_MEMORY_SIZE_MB));
-    if (!self->tlsf) {
-        log_error("Failed to initialize TLSF allocator");
+    if (!image_cache_init_tlsf(self, pool_size)) {
+        image_cache_destroy_instance(self);
         return nullptr;
     }
 
-    log_debug("Image cache initialized with %dMB TLSF pool", IMAGE_CACHE_MEMORY_SIZE_MB);
+    log_debug("Image cache initialized with %zu byte TLSF pool", pool_size);
+    return self;
+}
+
+ImageCache* image_cache_new(FlArena* parent_arena, StatsRegistry* stats, ImageCacheConfig config) {
+    (void)parent_arena;
+
+    // Process-singleton pool: the existing one is shared and never torn down.
+    ImageCache* existing = atomic_load(&s_image_cache);
+    if (existing) {
+        return existing;
+    }
+
+    ImageCache* self = image_cache_create_instance(stats, config);
+    if (!self) {
+        return nullptr;
+    }
 
     // Publish if the slot is still empty. A thread that loses the race destroys its own unpublished pool
     // (no other thread has seen it) and returns the winner's; the slot never goes from a pool back to empty.
@@ -191,10 +364,7 @@ ImageCache* image_cache_new(FlArena* parent_arena, StatsRegistry* stats, ImageCa
         return self;
     }
 
-    tlsf_destroy(self->tlsf);
-    mutex_destroy(&self->mutex);
-    fl_arena_destroy(self->arena);
-
+    image_cache_destroy_instance(self);
     return winner;
 }
 
@@ -205,25 +375,16 @@ void image_cache_destroy(ImageCache* self) {
     (void)self;
 }
 
-// Drain the deferred-free list. Runs on the render thread before this frame's image_cache_get_data calls,
-// so blocks queued by earlier frames are no longer being read.
-static void image_cache_drain_pending_free(ImageCache* self) {
-    mutex_lock(&self->mutex);
-    for (u32 i = 0; i < self->pending_free_count; i++) {
-        tlsf_free(self->tlsf, self->pending_free[i]);
-    }
-    self->pending_free_count = 0;
-    mutex_unlock(&self->mutex);
-}
-
 static bool image_cache_remove_evicted(ImageCache* self, ImageHandle handle) {
     EvictedImageEntry** evicted_ptr = hashmap_get(&self->evicted_lookup, handle);
     if (!evicted_ptr) {
         return false;
     }
 
-    // FlString is managed by string_allocator, no need to free explicitly
-    pool_free(&self->evicted_pool, *evicted_ptr);
+    EvictedImageEntry* evicted = *evicted_ptr;
+    string_allocator_free(self->string_allocator, evicted->relative_path);
+    evicted->relative_path = string_empty();
+    pool_free(&self->evicted_pool, evicted);
     hashmap_remove(&self->evicted_lookup, handle);
     return true;
 }
@@ -245,7 +406,11 @@ static int image_cache_remove_stale_evicted(ImageCache* self) {
 
     // Collect keys to remove (to avoid modifying hashmap during iteration)
     for_each_hashmap(&self->evicted_lookup, handle, evicted_ptr) {
-        if (current - (*evicted_ptr)->eviction_frame > cleanup_threshold) {
+        if (image_registry_is_ready(*handle, nullptr, nullptr)) {
+            continue;
+        }
+        const u64 evicted_at = atomic_load(&(*evicted_ptr)->eviction_frame);
+        if (current >= evicted_at && (current - evicted_at) > cleanup_threshold) {
             fixed_array_add(&to_remove, *handle);
         }
     }
@@ -271,10 +436,24 @@ static void image_cache_cleanup_evicted(ImageCache* self) {
     mutex_unlock(&self->mutex);
 }
 
-void image_cache_update(ImageCache* self, u64 frame_counter) {
+void image_cache_begin_frame(ImageCache* self, u64 frame_counter, const ImageHandle* visible_handles,
+                             u32 visible_count) {
+    if (!self) {
+        return;
+    }
+
     atomic_store(&self->current_frame, frame_counter);
 
-    image_cache_drain_pending_free(self);
+    mutex_lock(&self->mutex);
+    self->render_epoch++;
+    image_cache_drain_pending_free_locked(self);
+    for_count(i, visible_count) {
+        ImageCacheEntry** lookup = hashmap_get(&self->handle_lookup, visible_handles[i]);
+        if (lookup) {
+            atomic_store(&(*lookup)->last_access_frame, self->render_epoch);
+        }
+    }
+    mutex_unlock(&self->mutex);
 
     // Cleanup runs every 600 frames (10 seconds at 60fps)
     if (frame_counter % 600 == 0 && self->config.enable_evicted_cache) {
@@ -282,104 +461,158 @@ void image_cache_update(ImageCache* self, u64 frame_counter) {
     }
 }
 
-static void image_cache_track_eviction(ImageCache* self, ImageCacheEntry* entry, ImageHandle handle) {
-    if (!self->config.enable_evicted_cache)
-        return;
-
-    if (hashmap_count(&self->evicted_lookup) >= self->config.max_evicted_entries) {
-        return;
-    }
-
-    // Synthetic images (no mount) can't be reloaded, so they never enter the evicted cache
-    if (entry->mount == nullptr) {
-        return;
-    }
-
-    // Called with the cache mutex held
-    EvictedImageEntry* evicted = pool_alloc(&self->evicted_pool);
-    evicted->mount = entry->mount;
-    evicted->relative_path = entry->relative_path; // the string already lives in the string allocator
-    evicted->options = entry->options;
-    evicted->eviction_frame = atomic_load(&self->current_frame);
-
-    hashmap_insert(&self->evicted_lookup, handle, evicted);
+void image_cache_update(ImageCache* self, u64 frame_counter) {
+    image_cache_begin_frame(self, frame_counter, nullptr, 0);
 }
 
-// Queue a TLSF block for release at the next frame-boundary drain (image_cache_update). Called under the cache
-// mutex from the job-thread eviction/free paths so we never tlsf_free pixels the render thread may still be
-// reading for the in-flight frame. Growing the list abandons the old array in the arena (pointer-sized, per the
-// struct comment).
-static void image_cache_defer_free(ImageCache* self, void* data) {
-    if (!data) {
-        return;
+static bool image_cache_track_eviction(ImageCache* self, ImageCacheEntry* entry, ImageHandle handle) {
+    if (!self->config.enable_evicted_cache || entry->mount_id == 0) {
+        return false;
     }
 
-    if (self->pending_free_count == self->pending_free_cap) {
-        u32 new_cap = self->pending_free_cap ? self->pending_free_cap * 2 : 16;
-        void** grown = arena_alloc_array(self->arena, void*, new_cap);
-        if (self->pending_free_count > 0) {
-            memcpy(grown, self->pending_free, self->pending_free_count * sizeof(void*));
+    EvictedImageEntry* evicted = nullptr;
+    EvictedImageEntry** existing = hashmap_get(&self->evicted_lookup, handle);
+    if (existing) {
+        evicted = *existing;
+        if (evicted->relative_path.data != entry->relative_path.data) {
+            string_allocator_free(self->string_allocator, evicted->relative_path);
         }
-        self->pending_free = grown;
-        self->pending_free_cap = new_cap;
+    } else {
+        if (hashmap_count(&self->evicted_lookup) >= self->config.max_evicted_entries) {
+            return false;
+        }
+        evicted = pool_alloc(&self->evicted_pool);
+        hashmap_insert(&self->evicted_lookup, handle, evicted);
     }
 
-    self->pending_free[self->pending_free_count++] = data;
+    evicted->mount_id = entry->mount_id;
+    evicted->relative_path = entry->relative_path;
+    evicted->options = entry->options;
+    atomic_store(&evicted->eviction_frame, atomic_load(&self->current_frame));
+    return true;
 }
 
-static void evict_single_entry(ImageCache* self, ImageCacheEntry* entry) {
+static void evict_entry_immediate(ImageCache* self, ImageCacheEntry* entry) {
     ImageHandle handle = entry->handle;
+    bool tracked = false;
     if (handle != IMAGE_HANDLE_INVALID) {
-        image_cache_track_eviction(self, entry, handle);
+        tracked = image_cache_track_eviction(self, entry, handle);
         hashmap_remove(&self->handle_lookup, handle);
+        if (!tracked) {
+            image_registry_remove(handle);
+        }
+    }
+    if (entry->public_data.data) {
+        hashmap_remove(&self->data_lookup, (u64)(uintptr_t)entry->public_data.data);
     }
 
-    image_cache_defer_free(self, entry->public_data.data);
+    if (tracked) {
+        entry->relative_path = string_empty();
+    }
+    image_cache_release_entry_now(self, entry);
     stats_inc(self->stats, self->stat_ids.evictions);
 }
 
-// Evict a batch of oldest entries in one go (single scan + batch free)
-
-static u32 evict_batch(ImageCache* self) {
-    EvictionBatch batch = { 0 };
-    find_oldest_entries(self, &batch);
-
-    for (u32 i = 0; i < batch.count; i++) {
-        evict_single_entry(self, batch.entries[i]);
+static bool image_cache_fits_required_size(const ImageCache* self, size_t required_size, size_t* out_alloc,
+                                           size_t* out_min_fit) {
+    if (required_size == 0 || required_size > SIZE_MAX - SR_SCALE_PLANE_LOAD_GUARD) {
+        return false;
     }
 
-    return batch.count;
+    const size_t alloc_size = required_size + SR_SCALE_PLANE_LOAD_GUARD;
+    const size_t min_fit = tlsf_required_block_size(alloc_size);
+    if (min_fit == 0 || min_fit > self->max_alloc_size) {
+        return false;
+    }
+
+    *out_alloc = alloc_size;
+    *out_min_fit = min_fit;
+    return true;
 }
 
-static bool image_cache_cannot_evict_more(const ImageCache* self, u32 evicted) {
-    return evicted == 0 || hashmap_count(&self->handle_lookup) == 0;
+bool image_cache_can_fit_size(size_t required_size) {
+    ImageCache* self = atomic_load(&s_image_cache);
+    if (!self) {
+        return false;
+    }
+
+    size_t alloc_size = 0;
+    size_t min_fit = 0;
+    return image_cache_fits_required_size(self, required_size, &alloc_size, &min_fit);
+}
+
+static bool image_cache_compute_alloc_size(const ImageCache* self, const InternalImageData* image, size_t* out_required,
+                                           size_t* out_alloc, size_t* out_min_fit) {
+    if (image->width < 0 || image->height < 0 || image->channels <= 0 || image->channels > 4) {
+        return false;
+    }
+
+    size_t required_size = 0;
+    if (!image_checked_pixel_size(image->padded_width, image->padded_height, (size_t)image->channels, &required_size)) {
+        return false;
+    }
+
+    if (!image_cache_fits_required_size(self, required_size, out_alloc, out_min_fit)) {
+        return false;
+    }
+
+    *out_required = required_size;
+    return true;
+}
+
+static void* image_cache_alloc_pixels_locked(ImageCache* self, size_t alloc_size, size_t min_fit) {
+    void* data = tlsf_malloc(self->tlsf, alloc_size);
+    if (data) {
+        return data;
+    }
+
+    if (!image_cache_can_reclaim_contiguous(self, min_fit)) {
+        return nullptr;
+    }
+
+    for (;;) {
+        EvictionBatch batch = { 0 };
+        find_oldest_evictable_entries(self, &batch);
+        if (batch.count == 0) {
+            return nullptr;
+        }
+
+        for_count(i, batch.count) {
+            evict_entry_immediate(self, batch.entries[i]);
+            data = tlsf_malloc(self->tlsf, alloc_size);
+            if (data) {
+                return data;
+            }
+        }
+    }
 }
 
 ImageCacheEntry* image_cache_alloc_entry(InternalImageData* image) {
     ImageCache* self = atomic_load(&s_image_cache);
 
-    FL_VALIDATE_RET(self != nullptr, nullptr);
+    FL_VALIDATE_RET(self != nullptr && image != nullptr, nullptr);
 
-    u32 bytes_per_pixel = image_format_bytes_per_pixel(image);
-    size_t required_size = (size_t)image->padded_width * image->padded_height * bytes_per_pixel;
-    size_t alloc_size = required_size + SR_SCALE_PLANE_LOAD_GUARD;
+    size_t required_size = 0;
+    size_t alloc_size = 0;
+    size_t min_fit = 0;
+    if (!image_cache_compute_alloc_size(self, image, &required_size, &alloc_size, &min_fit)) {
+        log_error("Invalid or overflowing image dimensions (%dx%d, channels=%d)", image->padded_width,
+                  image->padded_height, image->channels);
+        stats_inc(self->stats, self->stat_ids.allocation_failures);
+        return nullptr;
+    }
 
     mutex_lock(&self->mutex);
 
-    void* data = tlsf_malloc(self->tlsf, alloc_size);
-
-    while (!data) {
-        u32 evicted = evict_batch(self);
-        data = tlsf_malloc(self->tlsf, alloc_size);
-        if (!data && image_cache_cannot_evict_more(self, evicted)) {
-            log_error("Failed to allocate %zu bytes even after evicting all entries", alloc_size);
-            stats_inc(self->stats, self->stat_ids.allocation_failures);
-            mutex_unlock(&self->mutex);
-            return nullptr;
-        }
+    void* data = image_cache_alloc_pixels_locked(self, alloc_size, min_fit);
+    if (!data) {
+        log_error("Failed to allocate %zu bytes from image cache", alloc_size);
+        stats_inc(self->stats, self->stat_ids.allocation_failures);
+        mutex_unlock(&self->mutex);
+        return nullptr;
     }
 
-    ImageCacheEntry* entry = arena_alloc_zero(self->arena, ImageCacheEntry);
+    ImageCacheEntry* entry = pool_alloc(&self->entry_pool);
     entry->public_data.data = data;
     entry->public_data.width = image->width;
     entry->public_data.height = image->height;
@@ -392,7 +625,7 @@ ImageCacheEntry* image_cache_alloc_entry(InternalImageData* image) {
 
     stats_inc(self->stats, self->stat_ids.allocations);
 
-    atomic_store(&entry->last_access_frame, atomic_load(&self->current_frame));
+    atomic_store(&entry->last_access_frame, self->render_epoch);
 
     // The entry is not yet in handle_lookup, so the mutex is released before the large copy.
     mutex_unlock(&self->mutex);
@@ -413,33 +646,45 @@ ImageData* image_cache_get_data(ImageHandle handle) {
 
     FL_VALIDATE_RET(self != nullptr, nullptr);
 
-    mutex_lock_auto(&self->mutex);
+    u64 reload_mount_id = 0;
+    FlString reload_path = string_empty();
+    FlImageLoadOptions reload_options = { 0 };
+    bool trigger_reload = false;
+
+    mutex_lock(&self->mutex);
 
     ImageCacheEntry** entry_lookup = hashmap_get(&self->handle_lookup, handle);
     if (entry_lookup) {
         ImageCacheEntry* entry = *entry_lookup;
-        atomic_store(&entry->last_access_frame, self->current_frame);
-        return &entry->public_data;
+        atomic_store(&entry->last_access_frame, self->render_epoch);
+        ImageData* data = &entry->public_data;
+        mutex_unlock(&self->mutex);
+        return data;
     }
 
     EvictedImageEntry** evicted_lookup = hashmap_get(&self->evicted_lookup, handle);
     if (evicted_lookup) {
         EvictedImageEntry* evicted = *evicted_lookup;
-
-        // Trigger an async reload that reuses the same handle
-        ImageHandle reloaded_handle
-            = image_reload_evicted(evicted->mount, evicted->relative_path, evicted->options, handle);
-
-        if (reloaded_handle == handle) {
-            // Remove from the evicted cache since a reload is in progress
-            hashmap_remove(&self->evicted_lookup, handle);
-        }
-
-        // nullptr until the reload completes
-        return nullptr;
+        reload_mount_id = evicted->mount_id;
+        reload_path = evicted->relative_path;
+        reload_options = evicted->options;
+        evicted->relative_path = string_empty();
+        image_cache_remove_evicted(self, handle);
+        trigger_reload = true;
+    } else {
+        stats_inc(self->stats, self->stat_ids.cache_misses);
     }
 
-    stats_inc(self->stats, self->stat_ids.cache_misses);
+    mutex_unlock(&self->mutex);
+
+    if (trigger_reload) {
+        ImageHandle reloaded_handle = image_reload_evicted(reload_mount_id, reload_path, reload_options, handle);
+        string_allocator_free(self->string_allocator, reload_path);
+        if (reloaded_handle != handle) {
+            image_registry_remove(handle);
+        }
+    }
+
     return nullptr;
 }
 
@@ -464,46 +709,44 @@ void image_cache_mark_request_finished(ImageHandle handle, ImageCacheEntry* cach
     }
 
     mutex_lock(&self->mutex);
+    ImageCacheEntry** existing = hashmap_get(&self->handle_lookup, handle);
+    if (existing && *existing != cache_entry) {
+        ImageCacheEntry* old_entry = *existing;
+        if (old_entry->public_data.data) {
+            hashmap_remove(&self->data_lookup, (u64)(uintptr_t)old_entry->public_data.data);
+        }
+        image_cache_retire_entry_locked(self, old_entry);
+    }
+    image_cache_remove_evicted(self, handle);
     cache_entry->handle = handle;
     hashmap_insert(&self->handle_lookup, handle, cache_entry);
+    if (cache_entry->public_data.data) {
+        hashmap_insert(&self->data_lookup, (u64)(uintptr_t)cache_entry->public_data.data, cache_entry);
+    }
     stats_inc(self->stats, self->stat_ids.images_cached);
     mutex_unlock(&self->mutex);
 }
 
 void image_cache_free_handle(ImageHandle handle) {
     ImageCache* self = atomic_load(&s_image_cache);
-    if (!self)
+    if (!self) {
         return;
+    }
 
     mutex_lock(&self->mutex);
 
     ImageCacheEntry** entry_lookup = hashmap_get(&self->handle_lookup, handle);
     if (entry_lookup) {
         ImageCacheEntry* entry = *entry_lookup;
-
-        image_cache_track_eviction(self, entry, handle);
-
         hashmap_remove(&self->handle_lookup, handle);
-        image_cache_defer_free(self, entry->public_data.data);
-
-        mutex_unlock(&self->mutex);
-
-        // No fl_vfs_close() here: image_get_data() already closed the VFS handle after the load, and the
-        // evicted cache still needs the handle to trigger a reload.
-        return;
+        if (entry->public_data.data) {
+            hashmap_remove(&self->data_lookup, (u64)(uintptr_t)entry->public_data.data);
+        }
+        image_cache_retire_entry_locked(self, entry);
     }
 
-    EvictedImageEntry** evicted_ptr = hashmap_get(&self->evicted_lookup, handle);
-    if (evicted_ptr) {
-        // Already evicted, so this is a double free and is ignored. The evicted cache keeps the handle alive
-        // for a potential reload.
-        mutex_unlock(&self->mutex);
-        return;
-    }
-
+    image_cache_remove_evicted(self, handle);
     mutex_unlock(&self->mutex);
-    // Not in either cache: invalid, already freed, or being reloaded after eviction. No fl_vfs_close() in any
-    // of those cases; on a reloading handle it would cancel the reload.
 }
 
 // Pool-residency hooks for tests (see image_cache.h): evict_keep removes an entry from the lookup but keeps its
@@ -520,6 +763,9 @@ void* image_cache_test_evict_keep(ImageHandle handle) {
     ImageCacheEntry* entry = lookup ? *lookup : nullptr;
     if (entry) {
         hashmap_remove(&self->handle_lookup, handle);
+        if (entry->public_data.data) {
+            hashmap_remove(&self->data_lookup, (u64)(uintptr_t)entry->public_data.data);
+        }
         stats_inc(self->stats, self->stat_ids.evictions);
     }
     mutex_unlock(&self->mutex);
@@ -532,8 +778,12 @@ bool image_cache_test_restore(ImageHandle handle, void* entry) {
         return false;
     }
 
+    ImageCacheEntry* restored = (ImageCacheEntry*)entry;
     mutex_lock(&self->mutex);
-    hashmap_insert(&self->handle_lookup, handle, (ImageCacheEntry*)entry);
+    hashmap_insert(&self->handle_lookup, handle, restored);
+    if (restored->public_data.data) {
+        hashmap_insert(&self->data_lookup, (u64)(uintptr_t)restored->public_data.data, restored);
+    }
     mutex_unlock(&self->mutex);
     return true;
 }
@@ -544,7 +794,7 @@ ImageCache* image_cache_get_sys(void) {
     return atomic_load(&s_image_cache);
 }
 
-// Number of blocks queued for the deferred-free drain in image_cache_update.
+// Number of entries queued for the deferred-free drain in image_cache_begin_frame / image_cache_update.
 u32 image_cache_test_pending_free_count(void) {
     ImageCache* self = atomic_load(&s_image_cache);
     if (!self) {
@@ -555,4 +805,34 @@ u32 image_cache_test_pending_free_count(void) {
     u32 count = self->pending_free_count;
     mutex_unlock(&self->mutex);
     return count;
+}
+
+ImageCache* image_cache_test_create(StatsRegistry* stats, ImageCacheConfig config) {
+    return image_cache_create_instance(stats, config);
+}
+
+void image_cache_test_destroy(ImageCache* self) {
+    image_cache_destroy_instance(self);
+}
+
+ImageCache* image_cache_test_swap_singleton(ImageCache* replacement) {
+    return atomic_exchange(&s_image_cache, replacement);
+}
+
+ImageCacheTestStats image_cache_test_stats(const ImageCache* self) {
+    ImageCacheTestStats out = { 0 };
+    if (!self) {
+        return out;
+    }
+
+    ImageCache* cache = (ImageCache*)self;
+    mutex_lock(&cache->mutex);
+    FlArenaStats astats = { 0 };
+    arena_stats(cache->arena, &astats);
+    out.arena_bytes_used = astats.pos;
+    out.resident_count = hashmap_count(&cache->handle_lookup);
+    out.evicted_count = hashmap_count(&cache->evicted_lookup);
+    out.pending_free_count = cache->pending_free_count;
+    mutex_unlock(&cache->mutex);
+    return out;
 }

@@ -29,7 +29,7 @@ typedef struct ImageCacheEntry {
     CACHE_ALIGNED _Atomic u64 last_access_frame;
     ImageData public_data;
     size_t allocated_size;
-    FlVfsMount* mount;
+    u64 mount_id;
     FlString relative_path;
     FlImageLoadOptions options;
     ImageHandle handle;
@@ -37,13 +37,16 @@ typedef struct ImageCacheEntry {
 } ImageCacheEntry;
 
 typedef struct EvictedImageEntry {
-    FlVfsMount* mount;
+    u64 mount_id;
     FlString relative_path; // allocated from the cache's string allocator
     FlImageLoadOptions options;
     _Atomic u64 eviction_frame;
 } EvictedImageEntry;
 
 // SW-cache internal entry points, called from the SW image backend on the job worker thread.
+
+/// Returns true if required_size (+ guard bytes) fits within the image cache's maximum TLSF allocation.
+bool image_cache_can_fit_size(size_t required_size);
 
 /// Allocate an entry in the image cache (copies the planar pixels into the TLSF pool)
 ImageCacheEntry* image_cache_alloc_entry(InternalImageData* image);

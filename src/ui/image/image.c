@@ -1,5 +1,6 @@
 #include "image.h"
 #include <core/arena.h>
+#include <core/jobsys.h>
 #include <core/log.h>
 #include "image_cache.h"
 #include "image_decode.h"
@@ -117,9 +118,14 @@ ImageHandle image_load_async_with_options(FlVfsMount* mount, FlString relative_p
     return (ImageHandle)request_id;
 }
 
-ImageHandle image_reload_evicted(FlVfsMount* mount, FlString relative_path, FlImageLoadOptions options,
+ImageHandle image_reload_evicted(u64 mount_id, FlString relative_path, FlImageLoadOptions options,
                                  ImageHandle old_handle) {
     if (!s_image_system) {
+        return IMAGE_HANDLE_INVALID;
+    }
+
+    FlVfsMount* mount = vfs_mount_acquire_by_id(mount_id);
+    if (!mount) {
         return IMAGE_HANDLE_INVALID;
     }
 
@@ -127,11 +133,17 @@ ImageHandle image_reload_evicted(FlVfsMount* mount, FlString relative_path, FlIm
     ImageThumbnailOptions thumb_opts;
     convert_load_options(&options, &decode_opts, &thumb_opts);
 
+    if (fl_jobs_is_main_thread()) {
+        fl_vfs_wait((FlVfsHandle)old_handle);
+    }
+    fl_vfs_close((FlVfsHandle)old_handle);
+
     image_cache_record_initial_miss();
 
     const ImageLoadSource source
         = { .mount = mount, .relative_path = relative_path, .options = &decode_opts, .thumb_options = &thumb_opts };
     FlImageLoadRequestId request_id = image_system_load(s_image_system, &source, (FlImageLoadRequestId)old_handle);
+    vfs_mount_release_ref(mount);
     return (ImageHandle)request_id;
 }
 

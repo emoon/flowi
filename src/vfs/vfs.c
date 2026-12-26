@@ -1080,3 +1080,29 @@ u64 vfs_mount_get_id(const FlVfsMount* mount) {
     FL_VALIDATE_RET(mount != nullptr, 0);
     return mount->id;
 }
+
+FlVfsMount* vfs_mount_acquire_by_id(u64 mount_id) {
+    VfsState* self = g_vfs_state;
+    if (!self || mount_id == 0) {
+        return nullptr;
+    }
+
+    mutex_lock_auto(&self->handle_lock);
+    for_each_list(m, self->mount_first) {
+        if (m->id != mount_id) {
+            continue;
+        }
+        if (m->closing) {
+            return nullptr;
+        }
+        atomic_fetch_add_explicit(&m->refs, 1, memory_order_relaxed);
+        return m;
+    }
+    return nullptr;
+}
+
+void vfs_mount_release_ref(FlVfsMount* mount) {
+    if (mount) {
+        vfs_mount_release(mount);
+    }
+}
