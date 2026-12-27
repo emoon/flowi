@@ -9,5 +9,5 @@ api CollapsibleHeader {
     /// drawn chevron when the built-in icon is not loaded. Uses `WidgetVariant::Ghost` when `WidgetConfig.variant`
     /// is `WidgetVariant::Solid` (the 0 default); set `WidgetConfig.color` for a filled row. Clicking the row or
     /// activating it with the keyboard sets `Signal.clicked`.
-    [manual] new_impl(label: String, expanded: bool, config: CollapsibleHeaderConfig) -> Signal
+    new_impl(label: String, expanded: bool, config: CollapsibleHeaderConfig) -> Signal
 }

@@ -126,8 +126,9 @@ void ui_scope_push(FlUiCtx* ctx, UiScopeKind kind) {
     ui_scope_push_entry(ctx, (UiScopeEntry) { .kind = (u8)kind });
 }
 
-void ui_scope_push_focus(FlUiCtx* ctx, UiScopeKind kind, UiScopeFocusSnapshot snap) {
-    ui_scope_push_entry(ctx, (UiScopeEntry) { .kind = (u8)kind, .focus = snap });
+void ui_scope_push_focus(FlUiCtx* ctx, UiScopeKind kind, UiScopeFocusSnapshot snap, bool installed_popup_scope) {
+    ui_scope_push_entry(
+        ctx, (UiScopeEntry) { .kind = (u8)kind, .installed_popup_scope = installed_popup_scope, .focus = snap });
 }
 
 void ui_scope_replace_top_focus(FlUiCtx* ctx, UiScopeKind kind, UiScopeFocusSnapshot snap) {
@@ -140,6 +141,123 @@ void ui_scope_replace_top_focus(FlUiCtx* ctx, UiScopeKind kind, UiScopeFocusSnap
     }
 }
 
+static bool ui_scope_checkpoint_target(const FlUiCtx* ctx, FlLayoutCheckpoint checkpoint, u32* out_seq) {
+    if (checkpoint == FL_LAYOUT_CHECKPOINT_INVALID) {
+        return false;
+    }
+    u32 tag = (u32)(checkpoint >> 32);
+    u32 after_seq = (u32)checkpoint;
+    if (tag != ctx->frame_tag || after_seq <= 1u) {
+        return false;
+    }
+    *out_seq = after_seq - 1u;
+    return true;
+}
+
+static bool ui_scope_find_seq(const FlUiCtx* ctx, u32 target_seq, u32* out_idx) {
+    for (u32 i = ctx->scope_stack_depth; i > 0; i--) {
+        u32 idx = i - 1;
+        u32 seq = ctx->scope_stack[idx].seq;
+        if (seq == target_seq) {
+            if (out_idx != nullptr) {
+                *out_idx = idx;
+            }
+            return true;
+        }
+        if (seq < target_seq) {
+            return false;
+        }
+    }
+    return false;
+}
+
+static bool ui_scope_tracks_popup_scope(UiScopeKind kind) {
+    return kind == UiScope_Popup || kind == UiScope_Modal || kind == UiScope_Menubar;
+}
+
+static UiScopeEntry* ui_scope_next_render_entry(FlUiCtx* ctx, u32* cursor) {
+    while (*cursor < ctx->scope_stack_depth) {
+        UiScopeEntry* entry = &ctx->scope_stack[(*cursor)++];
+        if (ui_scope_tracks_popup_scope((UiScopeKind)entry->kind)) {
+            return entry;
+        }
+    }
+    return nullptr;
+}
+
+static void ui_scope_handoff_popup_scope(FlUiCtx* ctx, u32 cursor, u32 restored_scope) {
+    for (UiScopeEntry* above; (above = ui_scope_next_render_entry(ctx, &cursor)) != nullptr;) {
+        above->focus.current_popup_scope_id = restored_scope;
+        if (above->installed_popup_scope) {
+            return;
+        }
+    }
+    ctx->current_popup_scope_id = restored_scope;
+}
+
+static void ui_scope_handoff_rendering_popup(FlUiCtx* ctx, u32 cursor, bool restored_rendering) {
+    for (UiScopeEntry* above; (above = ui_scope_next_render_entry(ctx, &cursor)) != nullptr;) {
+        above->focus.rendering_popup = restored_rendering;
+        if (above->kind == (u8)UiScope_Popup) {
+            return;
+        }
+    }
+    ctx->rendering_popup = restored_rendering;
+}
+
+static void ui_scope_release_render_scope(FlUiCtx* ctx, u32 removed_idx, UiScopeEntry entry) {
+    if (entry.installed_popup_scope) {
+        ui_scope_handoff_popup_scope(ctx, removed_idx, entry.focus.current_popup_scope_id);
+    }
+    if (entry.kind == (u8)UiScope_Popup) {
+        ui_scope_handoff_rendering_popup(ctx, removed_idx, entry.focus.rendering_popup);
+    }
+}
+
+static bool ui_scope_opens_clay_element(UiScopeKind kind) {
+    return kind == UiScope_Layout || kind == UiScope_ScrollArea || kind == UiScope_Popup || kind == UiScope_Submenu;
+}
+
+static bool ui_scope_has_clay_above(const FlUiCtx* ctx, u32 idx) {
+    for (u32 i = idx + 1; i < ctx->scope_stack_depth; i++) {
+        if (ui_scope_opens_clay_element((UiScopeKind)ctx->scope_stack[i].kind)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void ui_scope_remove_at(FlUiCtx* ctx, u32 idx, UiScopeEntry* out) {
+    UiScopeEntry removed = ctx->scope_stack[idx];
+    if (out != nullptr) {
+        *out = removed;
+    }
+    u32 tail = ctx->scope_stack_depth - idx - 1;
+    if (tail > 0) {
+        memmove(&ctx->scope_stack[idx], &ctx->scope_stack[idx + 1], tail * sizeof(UiScopeEntry));
+    }
+    ctx->scope_stack_depth--;
+    ui_scope_release_render_scope(ctx, idx, removed);
+}
+
+void ui_scope_flush_deferred_popups(FlUiCtx* ctx) {
+    for (u32 i = ctx->scope_stack_depth; i > 0; i--) {
+        u32 idx = i - 1;
+        UiScopeKind kind = (UiScopeKind)ctx->scope_stack[idx].kind;
+        if (!ui_scope_opens_clay_element(kind)) {
+            continue;
+        }
+        if (kind != UiScope_Popup) {
+            return;
+        }
+        if (!ctx->scope_stack[idx].pending_close) {
+            return;
+        }
+        ui_scope_remove_at(ctx, idx, nullptr);
+        Clay__CloseElement();
+    }
+}
+
 bool ui_scope_pop(FlUiCtx* ctx, UiScopeKind kind, UiScopeEntry* out) {
     u32 depth = ctx->scope_stack_depth;
     while (depth > 0) {
@@ -147,17 +265,60 @@ bool ui_scope_pop(FlUiCtx* ctx, UiScopeKind kind, UiScopeEntry* out) {
         if (ctx->scope_stack[depth].kind != (u8)kind) {
             continue;
         }
-        if (out != nullptr) {
-            *out = ctx->scope_stack[depth];
+        if (ctx->scope_stack[depth].pending_close) {
+            continue;
         }
-        u32 tail = ctx->scope_stack_depth - depth - 1;
-        if (tail > 0) {
-            memmove(&ctx->scope_stack[depth], &ctx->scope_stack[depth + 1], tail * sizeof(UiScopeEntry));
-        }
-        ctx->scope_stack_depth--;
+        ui_scope_remove_at(ctx, depth, out);
         return true;
     }
     return false;
+}
+
+static bool ui_scope_find_live_entry(const FlUiCtx* ctx, UiScopeKind kind, FlLayoutCheckpoint checkpoint,
+                                     u32* out_idx) {
+    u32 target_seq = 0;
+    if (!ui_scope_checkpoint_target(ctx, checkpoint, &target_seq)) {
+        return false;
+    }
+    u32 idx = 0;
+    if (!ui_scope_find_seq(ctx, target_seq, &idx)) {
+        return false;
+    }
+    if (ctx->scope_stack[idx].kind != (u8)kind) {
+        return false;
+    }
+    if (ctx->scope_stack[idx].pending_close) {
+        return false;
+    }
+    *out_idx = idx;
+    return true;
+}
+
+bool ui_scope_pop_seq(FlUiCtx* ctx, UiScopeKind kind, FlLayoutCheckpoint checkpoint) {
+    u32 idx = 0;
+    if (!ui_scope_find_live_entry(ctx, kind, checkpoint, &idx)) {
+        return false;
+    }
+    ui_scope_remove_at(ctx, idx, nullptr);
+    return true;
+}
+
+void fl_popup_end_scope(FlLayoutCheckpoint checkpoint) {
+    if (!fl_frame_is_open()) {
+        return;
+    }
+    FlUiCtx* ctx = g_ui_ctx;
+    u32 idx = 0;
+    if (!ui_scope_find_live_entry(ctx, UiScope_Popup, checkpoint, &idx)) {
+        return;
+    }
+    if (ui_scope_has_clay_above(ctx, idx)) {
+        ctx->scope_stack[idx].pending_close = true;
+        return;
+    }
+    ui_scope_remove_at(ctx, idx, nullptr);
+    Clay__CloseElement();
+    ui_scope_flush_deferred_popups(ctx);
 }
 
 void ui_layout_open_untracked(FlLayoutId id) {
@@ -228,6 +389,7 @@ void fl_floating_configure(FlFloatingConfig config) {
 void fl_layout_end(void) {
     ui_scope_pop(g_ui_ctx, UiScope_Layout, nullptr);
     ui_layout_close_untracked();
+    ui_scope_flush_deferred_popups(g_ui_ctx);
 }
 
 static void ui_scope_unwind_submenu(FlUiCtx* ctx, UiScopeFocusSnapshot snap) {
@@ -249,7 +411,12 @@ static void ui_scope_unwind_theme(FlUiCtx* ctx) {
 static void ui_scope_unwind_overlay(FlUiCtx* ctx, UiScopeEntry entry) {
     switch ((UiScopeKind)entry.kind) {
         case UiScope_Popup:
-            ui_popup_unwind_top(ctx, entry.focus);
+            if (entry.pending_close) {
+                Clay__CloseElement();
+                ui_scope_release_render_scope(ctx, ctx->scope_stack_depth, entry);
+            } else {
+                ui_popup_unwind_top(ctx, entry.focus);
+            }
             break;
         case UiScope_Modal:
             ui_scope_restore_focus(ctx, entry.focus);
@@ -298,6 +465,21 @@ FlLayoutCheckpoint fl_layout_checkpoint(void) {
     return ((u64)ctx->frame_tag << 32) | (u64)ctx->scope_next_seq;
 }
 
+bool fl_layout_scope_is_open(FlLayoutCheckpoint checkpoint) {
+    if (!fl_frame_is_open()) {
+        return false;
+    }
+    u32 target_seq = 0;
+    if (!ui_scope_checkpoint_target(g_ui_ctx, checkpoint, &target_seq)) {
+        return false;
+    }
+    u32 idx = 0;
+    if (!ui_scope_find_seq(g_ui_ctx, target_seq, &idx)) {
+        return false;
+    }
+    return !g_ui_ctx->scope_stack[idx].pending_close;
+}
+
 void fl_layout_unwind_to(FlLayoutCheckpoint checkpoint) {
     if (!fl_frame_is_open()) {
         return;
@@ -319,6 +501,7 @@ void fl_layout_unwind_to(FlLayoutCheckpoint checkpoint) {
         ctx->scope_stack_depth--;
         ui_scope_unwind_entry(ctx, top);
     }
+    ui_scope_flush_deferred_popups(ctx);
 }
 
 FlVec2 ui_get_scroll_offset(void) {

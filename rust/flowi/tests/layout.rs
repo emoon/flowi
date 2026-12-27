@@ -353,3 +353,71 @@ fn layout_checkpoint_rejects_stale_and_cross_thread_handles() {
     .join()
     .expect("thread 2 should finish cleanly");
 }
+
+#[test]
+fn out_of_order_popup_and_modal_scopes_drop_cleanly() {
+    let _guard = lock_app();
+    let mut app = Application::new(64, 64, true);
+    let root_cfg = config(64.0, 64.0, OUTER, 0, 0);
+    let box_cfg = config(16.0, 16.0, CHILD, 0, 0);
+    let p1_cfg = flowi::PopupConfig {
+        anchor: flowi::PopupAnchor::Point,
+        point: Vec2 { x: 0.0, y: 32.0 },
+        z_index: 10,
+        ..Default::default()
+    };
+    let p2_cfg = flowi::PopupConfig {
+        anchor: flowi::PopupAnchor::Point,
+        point: Vec2 { x: 32.0, y: 32.0 },
+        z_index: 20,
+        ..Default::default()
+    };
+
+    let mut state = ();
+    let ok = app.tick(&mut state, |_: &mut ()| {
+        flowi::Layout::start("ooo-root");
+        flowi::Layout::configure(root_cfg);
+
+        // Out-of-order PopupScope drop defers closing p1 until p2 ends, so children of p2
+        // still render at p2's position (32, 32) rather than inside p1 at (0, 32).
+        let p_outer = flowi::Popup::begin("ooo-p1", p1_cfg);
+        let p_inner = flowi::Popup::begin("ooo-p2", p2_cfg);
+        drop(p_outer);
+        emit_box("ooo-in-p2", box_cfg);
+        drop(p_inner);
+
+        // Out-of-order ModalScope drop closes both modal entries cleanly.
+        let m_outer = flowi::Modal::begin("ooo-m1");
+        let m_inner = flowi::Modal::begin("ooo-m2");
+        drop(m_outer);
+        drop(m_inner);
+        flowi::Modal::close();
+
+        // Modal -> MenuBar -> Menu::open -> Modal::end -> MenuBar::end stays balanced.
+        let m_bar = flowi::Modal::begin("ooo-mbar");
+        flowi::MenuBar::begin("ooo-bar", flowi::MenuBarConfig::default());
+        flowi::Menu::open("ooo-other", Vec2 { x: 4.0, y: 4.0 });
+        flowi::Modal::end(m_bar);
+        flowi::MenuBar::end();
+        flowi::Menu::close("ooo-other");
+        flowi::Modal::close();
+
+        flowi::Layout::end();
+    });
+    assert!(
+        ok,
+        "out-of-order PopupScope and ModalScope drops must leave the frame balanced"
+    );
+
+    let shot = Readback::capture(&mut app);
+    assert!(
+        near(shot.px(40, 40), CHILD),
+        "child emitted inside p2 after dropping p1 must render at p2's (32, 32), got {:?}",
+        shot.px(40, 40)
+    );
+    assert!(
+        near(shot.px(8, 40), OUTER),
+        "p1 at (0, 32) must not receive p2's child, got {:?}",
+        shot.px(8, 40)
+    );
+}

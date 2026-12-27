@@ -164,7 +164,7 @@ struct ListUniformResult {
 ///
 /// Only the rows on screen are drawn. This list only scrolls: for selection, keyboard navigation and row
 /// dragging, use `List::begin`.
-#[manual]
+#[frame_context(open_frame)]
 api ListUniform {
     /// Starts a list of `total_count` rows and returns the range of rows to draw.
     ///
@@ -195,39 +195,39 @@ api ListUniform {
     /// Ends the row started with `ListUniform::item_begin` or `ListUniform::item_begin_split`.
     item_end()
     /// Ends the list.
-    end()
+    [manual] end()
     /// Ends the list and returns the measured viewport, scroll offsets and exact visible row range for this frame.
     end_result() -> ListUniformResult
     /// Returns the vertical scroll offset of list `id`, in logical pixels (0 if the list has no state yet).
-    [borrowed] scroll_offset(id: String) -> f64
+    [frame(live_context)] [borrowed] scroll_offset(id: String) -> f64
     /// Sets the vertical scroll offset of list `id`, in logical pixels.
     ///
     /// Cancels any smooth scroll or pending row scroll command. Negative or non-finite values clamp to 0;
     /// `ListUniform::begin` clamps values past the end of the list once the viewport is measured.
-    [borrowed] set_scroll_offset(id: String, offset: f64)
+    [frame(live_context)] [borrowed] set_scroll_offset(id: String, offset: f64)
     /// Returns the horizontal scroll offset of list `id`, in logical pixels (0 if the list has no state yet).
-    [borrowed] scroll_offset_x(id: String) -> f64
+    [frame(live_context)] [borrowed] scroll_offset_x(id: String) -> f64
     /// Sets the horizontal scroll offset of list `id`, in logical pixels.
     ///
     /// Cancels any smooth horizontal scroll. Negative or non-finite values clamp to 0; `ListUniform::begin` clamps
     /// values past `ListUniformResult.max_scroll_x` once the viewport is measured.
-    [borrowed] set_scroll_offset_x(id: String, offset: f64)
+    [frame(live_context)] [borrowed] set_scroll_offset_x(id: String, offset: f64)
     /// Scrolls list `id` so that the zero-based `row` is placed at `align` inside the viewport.
     ///
     /// If the viewport has not been measured yet, the command is deferred until the first measured frame.
     /// A row past the last row is ignored.
-    [borrowed] scroll_to_row(id: String, row: u32, align: ListUniformAlign)
+    [frame(live_context)] [borrowed] scroll_to_row(id: String, row: u32, align: ListUniformAlign)
     /// Scrolls list `id` so that the zero-based `row` is placed at fractional `align` inside the viewport.
     ///
     /// `align` is clamped to `[0.0, 1.0]` (0.0 places the row at the top edge, 0.5 centers it, 1.0 places it at
     /// the bottom edge; non-finite values default to 0.0). If the viewport has not been measured yet, the command
     /// is deferred until the first measured frame. A row past the last row is ignored.
-    [borrowed] scroll_to_row_align(id: String, row: u32, align: f32)
+    [frame(live_context)] [borrowed] scroll_to_row_align(id: String, row: u32, align: f32)
     /// Scrolls list `id` by the smallest amount needed to keep the zero-based `row` inside the viewport with
     /// `margin` logical pixels of breathing room on top and bottom.
     ///
     /// If the row is already inside the inset viewport, the scroll position and any active smooth scroll are left
     /// alone. If the viewport has not been measured yet, the command is deferred until the first measured frame.
     /// A row past the last row is ignored.
-    [borrowed] ensure_visible(id: String, row: u32, margin: f32)
+    [frame(live_context)] [borrowed] ensure_visible(id: String, row: u32, margin: f32)
 }

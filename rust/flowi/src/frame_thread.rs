@@ -14,68 +14,110 @@
 //! preconditions. Each runs the caller's own conversions first, then takes the guard, then
 //! converts into the C types.
 
-use std::cell::RefCell;
 use std::marker::PhantomData;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread::{self, ThreadId};
 
 use crate::sys;
 
-use crate::generated::drag_int::DragIntConfig;
 use crate::generated::popup::PopupConfig;
-use crate::generated::widget_config::{ButtonConfig, CollapsibleHeaderConfig, TextInputConfig};
-use crate::{Button, Dock, Font, Layout, LayoutId, Popup, TextInput, Theme};
-
-thread_local! {
-    // Per-frame `(frame_tag, [(watermark, before_seq), ...])` ranges unwound via `Layout::unwind_to`
-    // so Rust RAII guards whose scopes were already closed skip their Drop end calls.
-    static UNWIND_RANGES: RefCell<(u32, Vec<(u32, u32)>)> = const { RefCell::new((0, Vec::new())) };
-}
-
-fn record_unwind_range(checkpoint: sys::LayoutCheckpoint, before: sys::LayoutCheckpoint) {
-    let tag = (checkpoint.0 >> 32) as u32;
-    let before_tag = (before.0 >> 32) as u32;
-    let watermark = checkpoint.0 as u32;
-    let before_seq = before.0 as u32;
-    if tag == 0 || tag != before_tag {
-        return;
-    }
-    if watermark >= before_seq {
-        return;
-    }
-    UNWIND_RANGES.with(|cell| {
-        let mut state = cell.borrow_mut();
-        if state.0 != tag {
-            state.0 = tag;
-            state.1.clear();
-        }
-        state.1.push((watermark, before_seq));
-    });
-}
+use crate::generated::widget_config::TextInputConfig;
+use crate::{
+    Dock, Font, Icon, ImageFormat, ImageLoadOptions, Layout, LayoutId, ListUniform, Menu, MenuBar,
+    Mount, Popup, Scroll, TextInput, Theme, ThemeColors, UiMenubarMenu, UiSubmenu,
+};
 
 pub(crate) fn frame_is_open() -> bool {
     // SAFETY: `fl_frame_is_open` reads calling-thread-local state only.
     unsafe { sys::fl_frame_is_open() }
 }
 
-pub(crate) fn guard_checkpoint() -> sys::LayoutCheckpoint {
-    if !frame_is_open() {
-        return sys::LayoutCheckpoint::INVALID;
-    }
-    // SAFETY: `frame_is_open` verified an active UI frame on the calling thread.
+fn guard_checkpoint() -> sys::LayoutCheckpoint {
+    // SAFETY: `fl_layout_checkpoint` checks thread-local `fl_frame_is_open` before reading
+    // `g_ui_ctx` and returns `INVALID` when no frame is open.
     unsafe { sys::fl_layout_checkpoint() }
 }
 
-pub(crate) fn scope_was_unwound(guard_cp: sys::LayoutCheckpoint) -> bool {
+fn scope_is_open(guard_cp: sys::LayoutCheckpoint) -> bool {
     if guard_cp == sys::LayoutCheckpoint::INVALID {
         return false;
     }
-    let tag = (guard_cp.0 >> 32) as u32;
-    let seq = guard_cp.0 as u32;
-    UNWIND_RANGES.with(|cell| {
-        let state = cell.borrow();
-        state.0 == tag && state.1.iter().any(|&(w, b)| w < seq && seq <= b)
-    })
+    // SAFETY: `fl_layout_scope_is_open` verifies `fl_frame_is_open` (thread-local) before reading
+    // the active frame's `scope_stack`.
+    unsafe { sys::fl_layout_scope_is_open(guard_cp) }
+}
+
+/// Defines RAII closers: hidden guards whose drop runs the given end call while the scope they
+/// opened is still on C's `scope_stack`.
+macro_rules! end_guards {
+    ($($(#[$doc:meta])* $name:ident => $end:path;)+) => {
+        $(
+            $(#[$doc])*
+            #[doc(hidden)]
+            pub struct $name(crate::sys::LayoutCheckpoint);
+
+            impl $name {
+                #[allow(clippy::new_without_default)]
+                pub fn new() -> $name {
+                    $name(guard_checkpoint())
+                }
+            }
+
+            impl Drop for $name {
+                fn drop(&mut self) {
+                    if scope_is_open(self.0) {
+                        $end();
+                    }
+                }
+            }
+        )+
+    };
+}
+
+end_guards! {
+    /// RAII closer emitted by the layout-container macros ([`crate::layout!`], [`crate::row!`],
+    /// [`crate::col!`], [`crate::placed!`], [`crate::floating!`]): [`Layout::end`] runs on drop, so
+    /// the container closes even when the body panics or returns early.
+    LayoutEndGuard => Layout::end;
+
+    /// RAII closer emitted by [`crate::scroll!`]: [`Scroll::area_end`] runs on drop. See
+    /// [`LayoutEndGuard`].
+    ScrollEndGuard => Scroll::area_end;
+
+    /// RAII closer emitted by [`crate::menu!`]: [`Menu::end`] runs on drop. See [`LayoutEndGuard`].
+    MenuEndGuard => Menu::end;
+
+    /// RAII closer emitted by [`crate::menu_region!`]: [`Menu::region_end`] runs on drop. See
+    /// [`LayoutEndGuard`].
+    MenuRegionEndGuard => Menu::region_end;
+
+    /// RAII closer emitted by [`crate::menubar!`]: [`MenuBar::end`] runs on drop. See
+    /// [`LayoutEndGuard`].
+    MenuBarEndGuard => MenuBar::end;
+
+    /// RAII closer emitted by [`crate::submenu!`]: [`UiSubmenu::end`] runs on drop. See
+    /// [`LayoutEndGuard`].
+    SubmenuEndGuard => UiSubmenu::end;
+
+    /// RAII closer emitted by [`crate::menubar_menu!`]: [`UiMenubarMenu::end`] runs on drop. See
+    /// [`LayoutEndGuard`].
+    MenubarMenuEndGuard => UiMenubarMenu::end;
+
+    /// RAII closer emitted by [`crate::dock_panel!`]: [`Dock::panel_end`] runs on drop. See
+    /// [`LayoutEndGuard`].
+    DockPanelEndGuard => Dock::panel_end;
+}
+
+/// Run a mount-relative resource loader under `ui_context_or_open_frame_guard`.
+fn with_mount_loader<M, R>(
+    entry_point: &str,
+    mount: &Mount,
+    relative_path: impl AsRef<str>,
+    f: impl FnOnce(*mut M, sys::RawStr) -> R,
+) -> R {
+    let relative_path = relative_path.as_ref();
+    let _frame = ui_context_or_open_frame_guard(entry_point);
+    f(mount.as_raw().cast(), sys::RawStr::borrow(relative_path))
 }
 
 /// The thread of the live application and whether it owns a UI context.
@@ -193,143 +235,7 @@ pub(crate) fn ui_context_or_open_frame_guard(
     owner
 }
 
-/// A scrolling list of same-height rows, addressed by index.
-///
-/// Each frame, call [`ListUniform::begin`] with the number of rows. For plain rows, call
-/// [`ListUniform::item_begin`], draw the row, and call [`ListUniform::item_end`] for each index in
-/// the range.
-///
-/// For a pinned left gutter and horizontally scrollable body with split-zone hit testing, call
-/// [`ListUniform::item_begin_split`], draw the gutter between [`ListUniform::item_gutter_begin`]
-/// and [`ListUniform::item_gutter_end`], draw the body between [`ListUniform::item_body_begin`]
-/// and [`ListUniform::item_body_end`], and call [`ListUniform::item_end`]. Finish the list with
-/// [`ListUniform::end`] to inspect the measured viewport, scroll offsets, and exact visible range.
-pub struct ListUniform;
-
 impl ListUniform {
-    /// Starts a list of `total_count` rows and returns the range of rows to draw.
-    ///
-    /// # Panics
-    /// Panics unless an active UI frame is open on the calling thread.
-    #[inline]
-    pub fn begin(
-        id: impl AsRef<str>,
-        total_count: u32,
-        opts: sys::ListUniformOpts,
-    ) -> sys::ListUniformRange {
-        let id = id.as_ref();
-        let _frame = open_frame_guard("ListUniform::begin");
-        // SAFETY: `_frame` verified an active native UI frame on this thread; `fl_frame_str`
-        // copies `id` into the frame arena for the duration of the list scope.
-        unsafe {
-            sys::fl_list_uniform_begin(
-                sys::fl_frame_str(id.as_ptr().cast(), id.len()),
-                total_count,
-                opts,
-            )
-        }
-    }
-
-    /// Returns the measured viewport, scroll offsets and exact visible row range for the active
-    /// list opened by [`ListUniform::begin`].
-    ///
-    /// Call this after [`ListUniform::begin`] and before emitting rows. Returns a zeroed
-    /// [`ListUniformBeginInfo`](crate::ListUniformBeginInfo) when no list is active.
-    ///
-    /// # Panics
-    /// Panics unless an active UI frame is open on the calling thread.
-    #[inline]
-    pub fn begin_info() -> sys::ListUniformBeginInfo {
-        let _frame = open_frame_guard("ListUniform::begin_info");
-        // SAFETY: `_frame` verified an active native UI frame on this thread.
-        unsafe { sys::fl_list_uniform_begin_info() }
-    }
-
-    /// Starts the row at `index`.
-    ///
-    /// # Panics
-    /// Panics unless an active UI frame is open on the calling thread.
-    #[inline]
-    pub fn item_begin(index: u32) {
-        let _frame = open_frame_guard("ListUniform::item_begin");
-        // SAFETY: `_frame` verified an active native UI frame on this thread.
-        unsafe { sys::fl_list_uniform_item_begin(index) }
-    }
-
-    /// Starts the row at `index` for split gutter/body layout and returns its split-zone
-    /// interaction signals.
-    ///
-    /// Inside the row, draw the pinned gutter between [`ListUniform::item_gutter_begin`] and
-    /// [`ListUniform::item_gutter_end`] and the scrollable body between
-    /// [`ListUniform::item_body_begin`] and [`ListUniform::item_body_end`], then close the row
-    /// with [`ListUniform::item_end`].
-    ///
-    /// # Panics
-    /// Panics unless an active UI frame is open on the calling thread.
-    #[inline]
-    pub fn item_begin_split(index: u32) -> sys::ListUniformRowSignal {
-        let _frame = open_frame_guard("ListUniform::item_begin_split");
-        // SAFETY: `_frame` verified an active native UI frame on this thread.
-        unsafe { sys::fl_list_uniform_item_begin_split(index) }
-    }
-
-    /// Starts the stationary pinned left gutter cell of the current row started with
-    /// [`ListUniform::item_begin_split`].
-    ///
-    /// # Panics
-    /// Panics unless an active UI frame is open on the calling thread.
-    #[inline]
-    pub fn item_gutter_begin() {
-        let _frame = open_frame_guard("ListUniform::item_gutter_begin");
-        // SAFETY: `_frame` verified an active native UI frame on this thread.
-        unsafe { sys::fl_list_uniform_item_gutter_begin() }
-    }
-
-    /// Ends the pinned left gutter cell started with [`ListUniform::item_gutter_begin`].
-    ///
-    /// # Panics
-    /// Panics unless an active UI frame is open on the calling thread.
-    #[inline]
-    pub fn item_gutter_end() {
-        let _frame = open_frame_guard("ListUniform::item_gutter_end");
-        // SAFETY: `_frame` verified an active native UI frame on this thread.
-        unsafe { sys::fl_list_uniform_item_gutter_end() }
-    }
-
-    /// Starts the horizontally scrollable body cell of the current row started with
-    /// [`ListUniform::item_begin_split`].
-    ///
-    /// # Panics
-    /// Panics unless an active UI frame is open on the calling thread.
-    #[inline]
-    pub fn item_body_begin() {
-        let _frame = open_frame_guard("ListUniform::item_body_begin");
-        // SAFETY: `_frame` verified an active native UI frame on this thread.
-        unsafe { sys::fl_list_uniform_item_body_begin() }
-    }
-
-    /// Ends the scrollable body cell started with [`ListUniform::item_body_begin`].
-    ///
-    /// # Panics
-    /// Panics unless an active UI frame is open on the calling thread.
-    #[inline]
-    pub fn item_body_end() {
-        let _frame = open_frame_guard("ListUniform::item_body_end");
-        // SAFETY: `_frame` verified an active native UI frame on this thread.
-        unsafe { sys::fl_list_uniform_item_body_end() }
-    }
-
-    /// Ends the row started with [`ListUniform::item_begin`] or [`ListUniform::item_begin_split`].
-    ///
-    /// # Panics
-    /// Panics unless an active UI frame is open on the calling thread.
-    #[inline]
-    pub fn item_end() {
-        let _frame = open_frame_guard("ListUniform::item_end");
-        // SAFETY: `_frame` verified an active native UI frame on this thread.
-        unsafe { sys::fl_list_uniform_item_end() }
-    }
-
     /// Ends the list and returns the measured viewport, scroll offsets and exact visible row range
     /// for this frame.
     ///
@@ -337,247 +243,7 @@ impl ListUniform {
     /// Panics unless an active UI frame is open on the calling thread.
     #[inline]
     pub fn end() -> sys::ListUniformResult {
-        let _frame = open_frame_guard("ListUniform::end");
-        // SAFETY: `_frame` verified an active native UI frame on this thread.
-        unsafe { sys::fl_list_uniform_end_result() }
-    }
-
-    /// Returns the vertical scroll offset of list `id`, in logical pixels (0 if the list has no
-    /// state yet).
-    ///
-    /// # Panics
-    /// Panics unless a live [`Application`](crate::Application) with a UI context or an active UI
-    /// frame owns the calling thread.
-    #[inline]
-    pub fn scroll_offset(id: impl AsRef<str>) -> f64 {
-        let id = id.as_ref();
-        let _frame = ui_context_or_open_frame_guard("ListUniform::scroll_offset");
-        // SAFETY: `_frame` verified a live UI context on this thread; `RawStr::borrow` is valid
-        // for the synchronous hashmap lookup.
-        unsafe { sys::fl_list_uniform_scroll_offset(sys::RawStr::borrow(id)) }
-    }
-
-    /// Sets the vertical scroll offset of list `id`, in logical pixels.
-    ///
-    /// Cancels any smooth scroll or pending row scroll command. Negative or non-finite values
-    /// clamp to 0; [`ListUniform::begin`] clamps values past the end of the list once the
-    /// viewport is measured.
-    ///
-    /// # Panics
-    /// Panics unless a live [`Application`](crate::Application) with a UI context or an active UI
-    /// frame owns the calling thread.
-    #[inline]
-    pub fn set_scroll_offset(id: impl AsRef<str>, offset: f64) {
-        let id = id.as_ref();
-        let _frame = ui_context_or_open_frame_guard("ListUniform::set_scroll_offset");
-        // SAFETY: `_frame` verified a live UI context on this thread; `RawStr::borrow` is valid
-        // for the synchronous call and the C hashmap copies the key bytes into its arena.
-        unsafe { sys::fl_list_uniform_set_scroll_offset(sys::RawStr::borrow(id), offset) }
-    }
-
-    /// Returns the horizontal scroll offset of list `id`, in logical pixels (0 if the list has no
-    /// state yet).
-    ///
-    /// # Panics
-    /// Panics unless a live [`Application`](crate::Application) with a UI context or an active UI
-    /// frame owns the calling thread.
-    #[inline]
-    pub fn scroll_offset_x(id: impl AsRef<str>) -> f64 {
-        let id = id.as_ref();
-        let _frame = ui_context_or_open_frame_guard("ListUniform::scroll_offset_x");
-        // SAFETY: `_frame` verified a live UI context on this thread; `RawStr::borrow` is valid
-        // for the synchronous hashmap lookup.
-        unsafe { sys::fl_list_uniform_scroll_offset_x(sys::RawStr::borrow(id)) }
-    }
-
-    /// Sets the horizontal scroll offset of list `id`, in logical pixels.
-    ///
-    /// Cancels any smooth horizontal scroll. Negative or non-finite values clamp to 0;
-    /// [`ListUniform::begin`] clamps values past [`ListUniformResult::max_scroll_x`](crate::ListUniformResult#structfield.max_scroll_x)
-    /// once the viewport is measured.
-    ///
-    /// # Panics
-    /// Panics unless a live [`Application`](crate::Application) with a UI context or an active UI
-    /// frame owns the calling thread.
-    #[inline]
-    pub fn set_scroll_offset_x(id: impl AsRef<str>, offset: f64) {
-        let id = id.as_ref();
-        let _frame = ui_context_or_open_frame_guard("ListUniform::set_scroll_offset_x");
-        // SAFETY: `_frame` verified a live UI context on this thread; `RawStr::borrow` is valid
-        // for the synchronous call and the C hashmap copies the key bytes into its arena.
-        unsafe { sys::fl_list_uniform_set_scroll_offset_x(sys::RawStr::borrow(id), offset) }
-    }
-
-    /// Scrolls list `id` so that the zero-based `row` is placed at `align` inside the viewport.
-    ///
-    /// If the viewport has not been measured yet, the command is deferred until the first measured
-    /// frame. A row past the last row is ignored.
-    ///
-    /// # Panics
-    /// Panics unless a live [`Application`](crate::Application) with a UI context or an active UI
-    /// frame owns the calling thread.
-    #[inline]
-    pub fn scroll_to_row(id: impl AsRef<str>, row: u32, align: sys::ListUniformAlign) {
-        let id = id.as_ref();
-        let _frame = ui_context_or_open_frame_guard("ListUniform::scroll_to_row");
-        // SAFETY: `_frame` verified a live UI context on this thread; `RawStr::borrow` is valid
-        // for the synchronous call and the C hashmap copies the key bytes into its arena.
-        unsafe { sys::fl_list_uniform_scroll_to_row(sys::RawStr::borrow(id), row, align) }
-    }
-
-    /// Scrolls list `id` so that the zero-based `row` is placed at fractional `align` inside the
-    /// viewport.
-    ///
-    /// `align` is clamped to `[0.0, 1.0]` (`0.0` places the row at the top edge, `0.5` centers it,
-    /// `1.0` places it at the bottom edge; non-finite values default to `0.0`). If the viewport
-    /// has not been measured yet, the command is deferred until the first measured frame. A row
-    /// past the last row is ignored.
-    ///
-    /// # Panics
-    /// Panics unless a live [`Application`](crate::Application) with a UI context or an active UI
-    /// frame owns the calling thread.
-    #[inline]
-    pub fn scroll_to_row_align(id: impl AsRef<str>, row: u32, align: f32) {
-        let id = id.as_ref();
-        let _frame = ui_context_or_open_frame_guard("ListUniform::scroll_to_row_align");
-        // SAFETY: `_frame` verified a live UI context on this thread; `RawStr::borrow` is valid
-        // for the synchronous call and the C hashmap copies the key bytes into its arena.
-        unsafe { sys::fl_list_uniform_scroll_to_row_align(sys::RawStr::borrow(id), row, align) }
-    }
-
-    /// Scrolls list `id` by the smallest amount needed to keep the zero-based `row` inside the
-    /// viewport with `margin` logical pixels of breathing room on top and bottom.
-    ///
-    /// If the row is already inside the inset viewport, the scroll position and any active smooth
-    /// scroll are left alone. If the viewport has not been measured yet, the command is deferred
-    /// until the first measured frame. A row past the last row is ignored.
-    ///
-    /// # Panics
-    /// Panics unless a live [`Application`](crate::Application) with a UI context or an active UI
-    /// frame owns the calling thread.
-    #[inline]
-    pub fn ensure_visible(id: impl AsRef<str>, row: u32, margin: f32) {
-        let id = id.as_ref();
-        let _frame = ui_context_or_open_frame_guard("ListUniform::ensure_visible");
-        // SAFETY: `_frame` verified a live UI context on this thread; `RawStr::borrow` is valid
-        // for the synchronous call and the C hashmap copies the key bytes into its arena.
-        unsafe { sys::fl_list_uniform_ensure_visible(sys::RawStr::borrow(id), row, margin) }
-    }
-}
-
-/// An integer scrub field with horizontal drag, hover steppers, keyboard stepping, and inline text
-/// editing.
-///
-/// Call it inside a frame callback. Drag horizontally to scrub the value (hold Shift for scaled
-/// scrubbing), click the hover `<` or `>` steppers or press Up and Down while focused to step, or
-/// click the field to type a value inline (Up and Down step the draft value, Enter commits, and
-/// Escape reverts).
-pub struct DragInt;
-
-impl DragInt {
-    /// Draws an integer scrub field bound to `value` in `[min, max]` and returns its
-    /// [`DragIntResult`](crate::DragIntResult).
-    ///
-    /// When [`DragIntConfig::disabled`](crate::DragIntConfig#structfield.disabled) is true, the
-    /// field renders dimmed, `value` is left untouched, and a zeroed `DragIntResult` is returned.
-    /// Otherwise, when `min <= max`, `value` is clamped to `[min, max]` and snapped to
-    /// [`DragIntConfig::step`](crate::DragIntConfig#structfield.step) (multiples from 0, midpoints
-    /// away from zero) on edits.
-    ///
-    /// # Panics
-    /// Panics unless an active UI frame is open on the calling thread.
-    // Immediate-mode widget constructor matching `Button::new` / `CollapsibleHeader::new`,
-    // returning the per-frame `DragIntResult` rather than an owned `Self`.
-    #[allow(clippy::new_ret_no_self)]
-    #[inline]
-    pub fn new(
-        label: impl AsRef<str>,
-        value: &mut i32,
-        min: i32,
-        max: i32,
-        config: DragIntConfig<'_>,
-    ) -> sys::DragIntResult {
-        let label = label.as_ref();
-        let _frame = open_frame_guard("DragInt::new");
-        let sys_cfg = config.to_sys();
-        // SAFETY: `_frame` verified an active native UI context and open frame on this thread;
-        // `fl_frame_str` copies `label` into the frame arena, `value` is a live `&mut i32`,
-        // and `sys_cfg` holds frame-arena strings and a borrowed theme override valid for this call.
-        unsafe {
-            sys::fl_drag_int_impl(
-                sys::fl_frame_str(label.as_ptr().cast(), label.len()),
-                value,
-                min,
-                max,
-                sys_cfg,
-            )
-        }
-    }
-}
-
-/// A disclosure header row with a chevron and label for expanding or collapsing a section.
-///
-/// Call it inside a frame callback. Read [`Signal::clicked`](crate::Signal#structfield.clicked) on
-/// the returned [`Signal`](crate::Signal) to toggle your expanded state.
-pub struct CollapsibleHeader;
-
-impl CollapsibleHeader {
-    /// Draws a collapsible header row with a chevron reflecting `expanded` and returns its
-    /// [`Signal`](crate::Signal).
-    ///
-    /// Shows [`Icon::ChevronDown`](crate::abi::Icon::ChevronDown) when `expanded` is true and
-    /// [`Icon::ChevronRight`](crate::abi::Icon::ChevronRight) when false, falling back to a drawn
-    /// chevron when the built-in icon is not loaded. Uses
-    /// [`WidgetVariant::Ghost`](crate::WidgetVariant::Ghost) when
-    /// [`WidgetConfig::variant`](crate::WidgetConfig#structfield.variant) is
-    /// [`WidgetVariant::Solid`](crate::WidgetVariant::Solid) (the 0 default); set
-    /// [`WidgetConfig::color`](crate::WidgetConfig#structfield.color) for a filled row.
-    ///
-    /// # Panics
-    /// Panics unless an active UI frame is open on the calling thread.
-    #[allow(clippy::new_ret_no_self)]
-    #[inline]
-    pub fn new(
-        label: impl AsRef<str>,
-        expanded: bool,
-        config: CollapsibleHeaderConfig<'_>,
-    ) -> sys::Signal {
-        let label = label.as_ref();
-        let _frame = open_frame_guard("CollapsibleHeader::new");
-        let sys_cfg = config.to_sys();
-        // SAFETY: `_frame` verified an active native UI context and open frame on this thread;
-        // `fl_frame_str` copies `label` into the frame arena and `sys_cfg` holds frame-arena
-        // strings and a borrowed theme override valid for this call.
-        unsafe {
-            sys::fl_collapsible_header_impl(
-                sys::fl_frame_str(label.as_ptr().cast(), label.len()),
-                expanded,
-                sys_cfg,
-            )
-        }
-    }
-}
-
-impl Button {
-    /// Draws a styled button with optional compact dimensions, toggle selection, disabled state,
-    /// and accent dot.
-    ///
-    /// # Panics
-    /// Panics unless an active UI frame is open on the calling thread.
-    #[inline]
-    pub fn styled(label: impl AsRef<str>, config: ButtonConfig<'_>) -> sys::Signal {
-        let label = label.as_ref();
-        let _frame = open_frame_guard("Button::styled");
-        let sys_cfg = config.to_sys();
-        // SAFETY: `_frame` verified an active native UI context and open frame on this thread;
-        // `fl_frame_str` copies `label` into the frame arena and `sys_cfg` holds frame-arena
-        // strings and a borrowed theme override valid for this call.
-        unsafe {
-            sys::fl_button_styled_impl(
-                sys::fl_frame_str(label.as_ptr().cast(), label.len()),
-                sys_cfg,
-            )
-        }
+        Self::end_result()
     }
 }
 
@@ -591,60 +257,6 @@ impl Dock {
         let _frame = live_frame_guard("Dock::is_dragging");
         // SAFETY: _frame guarantees a live Application with a UI context owns the global context on this thread.
         unsafe { sys::fl_dock_is_dragging() }
-    }
-}
-
-impl Layout {
-    /// Captures the current open-scope watermark within the active frame and returns a
-    /// [`LayoutCheckpoint`](crate::LayoutCheckpoint).
-    ///
-    /// Pass the returned handle to [`Layout::unwind_to`] to close any scopes opened after this
-    /// point. Returns [`LayoutCheckpoint::INVALID`](crate::LayoutCheckpoint::INVALID) if called
-    /// outside an active frame.
-    ///
-    /// # Panics
-    /// Panics when called off the thread that owns the live [`Application`](crate::Application).
-    #[inline]
-    pub fn checkpoint() -> sys::LayoutCheckpoint {
-        let _frame = frame_thread_guard("Layout::checkpoint");
-        // SAFETY: `fl_frame_is_open` reads calling-thread-local state only.
-        if !unsafe { sys::fl_frame_is_open() } {
-            return sys::LayoutCheckpoint::INVALID;
-        }
-        // SAFETY: `_frame` holds the frame thread guard and `fl_frame_is_open` verified an active
-        // UI frame on the calling thread.
-        unsafe { sys::fl_layout_checkpoint() }
-    }
-
-    /// Closes every scope opened after `checkpoint` that is still open.
-    ///
-    /// Covers [`Layout::start`], [`Layout::start_auto`], [`Floating::start`](crate::Floating::start),
-    /// [`Scroll::area_begin`](crate::Scroll::area_begin), [`Popup::begin`], [`Modal::begin`],
-    /// [`Theme::push`], menus, menu bars, and dock panels. Does not cover
-    /// [`Viewport3d::begin`](crate::Viewport3d::begin).
-    ///
-    /// Does nothing if no scopes opened after `checkpoint` remain open, if `checkpoint` is
-    /// invalid, if it belongs to a different frame, or if called outside an active frame.
-    ///
-    /// # Panics
-    /// Panics when called off the thread that owns the live [`Application`](crate::Application).
-    #[inline]
-    pub fn unwind_to(checkpoint: sys::LayoutCheckpoint) {
-        let _frame = frame_thread_guard("Layout::unwind_to");
-        // SAFETY: `fl_frame_is_open` reads calling-thread-local state only.
-        if !unsafe { sys::fl_frame_is_open() } {
-            return;
-        }
-        if checkpoint == sys::LayoutCheckpoint::INVALID {
-            return;
-        }
-        // SAFETY: `_frame` holds the frame thread guard and `fl_frame_is_open` verified an active
-        // UI frame on the calling thread.
-        let before = unsafe { sys::fl_layout_checkpoint() };
-        record_unwind_range(checkpoint, before);
-        // SAFETY: `_frame` holds the frame thread guard and `fl_frame_is_open` verified an active
-        // UI frame on the calling thread.
-        unsafe { sys::fl_layout_unwind_to(checkpoint) }
     }
 }
 
@@ -710,6 +322,58 @@ impl Font {
         let _frame = live_frame_guard("Font::is_fixed_pitch");
         // SAFETY: _frame guarantees a live Application with a UI context owns the global context on this thread.
         unsafe { sys::fl_font_is_fixed_pitch(font) }
+    }
+
+    /// Mount-relative font loading, over the same [`Mount`] handle the VFS operations borrow. A host
+    /// that serves its assets out of its own data mount uses these instead of [`Font::load`] and
+    /// [`Icon::get`], which resolve against flowi's hidden working-directory asset mount.
+    ///
+    /// Start loading a TTF from relative_path within mount at default_size (unscaled px; 0 selects a
+    /// built-in default). Returns the font id to poll with [`Font::is_loaded`], or a zero (invalid) handle.
+    ///
+    /// # Panics
+    /// Panics unless a live [`Application`](crate::Application) with a UI context or an active UI
+    /// frame owns the calling thread.
+    #[inline]
+    pub fn load_mount(
+        mount: &Mount,
+        relative_path: impl AsRef<str>,
+        default_size: u16,
+    ) -> sys::FontId {
+        with_mount_loader("Font::load_mount", mount, relative_path, |m, p| {
+            // SAFETY: `with_mount_loader` holds the UI-context guard and borrows `mount` and `path`.
+            unsafe { sys::fl_font_load_mount(m, p, default_size) }
+        })
+    }
+
+    /// Register the face at relative_path within mount as the fallback flowi draws glyphs from when the
+    /// primary font lacks them (typically Noto Sans, for full Latin Extended coverage). False on failure.
+    ///
+    /// # Panics
+    /// Panics unless a live [`Application`](crate::Application) with a UI context or an active UI
+    /// frame owns the calling thread.
+    #[inline]
+    pub fn load_fallback(mount: &Mount, relative_path: impl AsRef<str>) -> bool {
+        with_mount_loader("Font::load_fallback", mount, relative_path, |m, p| {
+            // SAFETY: `with_mount_loader` holds the UI-context guard and borrows `mount` and `path`.
+            unsafe { sys::fl_font_load_fallback(m, p) }
+        })
+    }
+}
+
+impl Icon {
+    /// Load the standard toolkit icon set (checkmark, chevron, warning) from mount, so flowi's own chrome
+    /// has images to draw. Fetch an individual one afterwards with [`Icon::get`].
+    ///
+    /// # Panics
+    /// Panics unless a live [`Application`](crate::Application) with a UI context or an active UI
+    /// frame owns the calling thread.
+    #[inline]
+    pub fn load(mount: &Mount) {
+        let _frame = ui_context_or_open_frame_guard("Icon::load");
+        // SAFETY: `_frame` verified a live UI context on this thread; the opaque FlVfsMount pointer
+        // cast borrows a live mount for the call.
+        unsafe { sys::fl_icon_load(mount.as_raw().cast()) };
     }
 }
 
@@ -793,6 +457,76 @@ impl Image {
         let _frame = ui_context_or_open_frame_guard("Image::set_load_priority");
         // SAFETY: `_frame` verified a live UI context on this thread.
         unsafe { sys::fl_image_set_load_priority(handle, priority) }
+    }
+
+    /// Mount-relative image loading, over the same [`Mount`] handle the VFS operations borrow.
+    ///
+    /// Start an asynchronous image load of relative_path within mount, applying options. Returns the
+    /// image handle to poll with [`Image::status`], or 0 when the request could not be started. The load
+    /// keeps reading through mount after this returns, so keep the mount open until the load completes.
+    ///
+    /// # Panics
+    /// Panics unless a live [`Application`](crate::Application) with a UI context or an active UI
+    /// frame owns the calling thread.
+    #[inline]
+    pub fn load_mount(
+        mount: &Mount,
+        relative_path: impl AsRef<str>,
+        options: ImageLoadOptions,
+    ) -> sys::ImageHandle {
+        with_mount_loader("Image::load_mount", mount, relative_path, |m, p| {
+            // SAFETY: `with_mount_loader` holds the UI-context guard and borrows `mount` and `path`.
+            unsafe { sys::fl_image_load_mount(m, p, options) }
+        })
+    }
+
+    /// Upload pixels as a static image and return a handle that is ready immediately. Use it for an
+    /// image a program generates (a rendered waveform, a plotted curve, a procedural texture), which has no
+    /// file to [`Image::load`]. The buffer is copied during the call, so the caller may drop it on return.
+    ///
+    /// pixels must hold exactly width × height pixels tightly packed, at the byte width format implies:
+    /// 1 for [`ImageFormat::Alpha`], 3 for [`ImageFormat::RGB`], 4 for [`ImageFormat::RGBA`] and
+    /// [`ImageFormat::XRGB`]. There is no stride parameter: a buffer with padded rows must be repacked first.
+    ///
+    /// # Panics
+    ///
+    /// When `pixels.len()` is not that exact size, when `width` or `height` is negative, when
+    /// `format` is one the raw upload path does not accept ([`ImageFormat::Default`],
+    /// [`ImageFormat::Deinterleaved`]), or when no live [`Application`](crate::Application) with a
+    /// UI context or active UI frame owns the calling thread.
+    pub fn from_pixels(
+        pixels: &[u8],
+        width: i32,
+        height: i32,
+        format: ImageFormat,
+    ) -> sys::ImageHandle {
+        let bytes_per_pixel = match format {
+            ImageFormat::Alpha => 1usize,
+            ImageFormat::RGB => 3,
+            ImageFormat::RGBA | ImageFormat::XRGB => 4,
+            ImageFormat::Default | ImageFormat::Deinterleaved => {
+                panic!(
+                    "Image::from_pixels does not accept {format:?}; use Alpha, RGB, RGBA or XRGB"
+                )
+            }
+        };
+        assert!(
+            width >= 0 && height >= 0,
+            "Image::from_pixels got a negative size ({width}x{height})"
+        );
+        let expected = (width as usize) * (height as usize) * bytes_per_pixel;
+        assert!(
+            pixels.len() == expected,
+            "Image::from_pixels got {} bytes for a {width}x{height} {format:?} image, expected {expected}",
+            pixels.len()
+        );
+        let _frame = ui_context_or_open_frame_guard("Image::from_pixels");
+
+        // SAFETY: `_frame` verified a live UI context on this thread and serializes access to the
+        // image system; the pointer addresses expected initialised bytes, which the assert above
+        // established is exactly the extent the C side reads for this size and format, and the
+        // image system copies them out before returning.
+        unsafe { sys::fl_image_create_from_pixels(pixels.as_ptr().cast(), width, height, format) }
     }
 }
 
@@ -930,10 +664,24 @@ impl Theme {
         // also reads the palette while painting.
         unsafe { sys::fl_theme_update(stored) }
     }
+
+    /// The active theme palette flowi is painting with. The read counterpart of [`Theme::update`]: a widget
+    /// deriving its own colors (a selection tint, a perceptually adjusted hover) starts from these.
+    ///
+    /// # Panics
+    /// Panics when called off the thread that owns the live [`Application`](crate::Application).
+    #[inline]
+    pub fn colors() -> ThemeColors {
+        let _frame = frame_thread_guard("Theme::colors");
+        // SAFETY: flowi always has a resolved palette, so fl_theme_colors returns a valid, aligned pointer
+        // to it; the read copies the Copy struct out and the pointer does not escape. _frame keeps
+        // Theme::update from overwriting the palette during the read.
+        unsafe { sys::fl_theme_colors().read() }
+    }
 }
 
 /// RAII scope guard returned by [`Popup::begin`]. The scope it opens closes when this guard drops
-/// (running `fl_popup_end` unless the scope was already unwound by [`Layout::unwind_to`]); bind it
+/// (running `fl_popup_end_scope` if the scope is still open on C's `scope_stack`); bind it
 /// (`let _guard = Popup::begin(...)`) so it lives for the duration of the scoped content. Close it
 /// explicitly instead by handing it to [`Popup::end`].
 #[must_use = "the scope closes when this guard drops; bind it for the duration of the scoped content"]
@@ -945,17 +693,17 @@ pub struct PopupScope {
 impl Drop for PopupScope {
     fn drop(&mut self) {
         let _frame = frame_thread_guard("Popup::end");
-        if self.frame_epoch != 0 {
-            // SAFETY: `fl_frame_epoch` reads calling-thread-local state only.
-            if unsafe { sys::fl_frame_epoch() } != self.frame_epoch {
-                return;
-            }
-        }
-        if scope_was_unwound(self.guard_cp) {
+        if self.frame_epoch == 0 {
             return;
         }
-        // SAFETY: `_frame` holds the frame thread guard and this scope has not been unwound.
-        unsafe { sys::fl_popup_end() };
+        // SAFETY: `fl_frame_epoch` reads calling-thread-local state only.
+        if unsafe { sys::fl_frame_epoch() } != self.frame_epoch {
+            return;
+        }
+        // SAFETY: `_frame` holds the frame thread guard and `fl_frame_epoch()` confirmed the
+        // opening frame is still active; `fl_popup_end_scope` closes this scope (or defers its
+        // Clay close until nested Clay scopes finish).
+        unsafe { sys::fl_popup_end_scope(self.guard_cp) };
     }
 }
 
@@ -1001,8 +749,7 @@ impl Popup {
     pub fn close_scope<'a>(anchor_id: impl Into<LayoutId<'a>>) {
         let anchor_id = anchor_id.into();
         let owner = frame_thread_guard("Popup::close_scope");
-        // SAFETY: `fl_frame_is_open` reads only a thread-local pointer with no preconditions.
-        let has_ctx = owner.is_some_and(|o| o.has_ui_ctx) || unsafe { sys::fl_frame_is_open() };
+        let has_ctx = owner.is_some_and(|o| o.has_ui_ctx) || frame_is_open();
         if !has_ctx {
             return;
         }
@@ -1019,9 +766,9 @@ impl Popup {
 }
 
 /// RAII scope guard returned by [`Modal::begin`]. The modal content scope closes when this guard
-/// drops (running `fl_modal_end` if the guard is armed and still in the opening frame); bind it
-/// (`let _guard = Modal::begin(...)`) so it lives for the duration of the modal content. Close it
-/// explicitly instead by passing it to [`Modal::end`].
+/// drops (running `fl_modal_end_scope` if the guard is armed and its scope is still open in the
+/// opening frame); bind it (`let _guard = Modal::begin(...)`) so it lives for the duration of the
+/// modal content. Close it explicitly instead by passing it to [`Modal::end`].
 #[must_use = "the scope closes when this guard drops; bind it for the duration of the scoped content"]
 pub struct ModalScope {
     frame_epoch: u64,
@@ -1040,16 +787,10 @@ impl Drop for ModalScope {
             return;
         }
         let _frame = frame_thread_guard("Modal::end");
-        // SAFETY: `fl_frame_epoch` reads calling-thread-local state only.
-        if unsafe { sys::fl_frame_epoch() } != self.frame_epoch {
-            return;
-        }
-        if scope_was_unwound(self.guard_cp) {
-            return;
-        }
         // SAFETY: `_frame` holds the frame lock and `fl_frame_epoch()` confirmed the same native
-        // UI frame that opened this scope is still open on this thread.
-        unsafe { sys::fl_modal_end() };
+        // UI frame that opened this scope is still open on this thread; `fl_modal_end_scope`
+        // closes only the matching scope entry if it is still open.
+        unsafe { sys::fl_modal_end_scope(self.guard_cp) };
     }
 }
 
@@ -1149,8 +890,7 @@ impl Modal {
     #[inline]
     pub fn close() {
         let owner = frame_thread_guard("Modal::close");
-        // SAFETY: `fl_frame_is_open` reads calling-thread-local state only.
-        let has_ctx = owner.is_some_and(|o| o.has_ui_ctx) || unsafe { sys::fl_frame_is_open() };
+        let has_ctx = owner.is_some_and(|o| o.has_ui_ctx) || frame_is_open();
         if !has_ctx {
             return;
         }

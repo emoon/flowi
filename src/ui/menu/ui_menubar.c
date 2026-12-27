@@ -234,7 +234,7 @@ void fl_menubar_begin_impl(FlLayoutId bar_id, FlMenuBarConfig config) {
         menu_arm_focus_scope(ctx, scope);
         ctx->current_popup_scope_id = scope;
     }
-    ui_scope_push_focus(ctx, UiScope_Menubar, snap);
+    ui_scope_push_focus(ctx, UiScope_Menubar, snap, owned);
 
     const FlThemeColors* theme = ui_get_theme_colors(ctx);
     fl_layout_start(bar_id);
@@ -348,14 +348,15 @@ void fl_menubar_end(void) {
     FlUiCtx* ctx = g_ui_ctx;
     UiMenuFrame* mf = &ctx->menu_frame;
 
-    UiScopeEntry entry = { 0 };
-    bool found = ui_scope_pop(ctx, UiScope_Menubar, &entry);
+    bool found = ui_scope_pop(ctx, UiScope_Menubar, nullptr);
     if (ctx->frame_open && !found) {
         return;
     }
     fl_layout_end();
 
-    ctx->current_popup_scope_id = found ? entry.focus.current_popup_scope_id : 0;
+    if (!found) {
+        ctx->current_popup_scope_id = 0;
+    }
 
     if (mf->close_requested) {
         menu_close_internal(ctx);

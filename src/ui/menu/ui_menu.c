@@ -258,7 +258,7 @@ static void submenu_panel_begin(FlUiCtx* ctx, u32 parent_item_id, int parent_lev
                       .pointerCaptureMode = CLAY_POINTER_CAPTURE_MODE_CAPTURE },
     };
     Clay__ConfigureOpenElement(decl);
-    ui_scope_push_focus(ctx, UiScope_Submenu, snap);
+    ui_scope_push_focus(ctx, UiScope_Submenu, snap, false);
 
     fl_layout_start_auto();
     menu_configure_panel(ctx, child_level, min_width);
@@ -567,6 +567,7 @@ void fl_submenu_end(void) {
     }
     fl_layout_end();
     Clay__CloseElement();
+    ui_scope_flush_deferred_popups(ctx);
 
     if (mf->build_level > 0) {
         mf->build_level--;

@@ -889,17 +889,25 @@ void fl_modal_begin(FlLayoutId scope_id) {
 
     // Plus the current popup scope, so widgets rendered inside the modal are scoped to it.
     g_ui_ctx->current_popup_scope_id = id;
-    ui_scope_push_focus(g_ui_ctx, UiScope_Modal, snap);
+    ui_scope_push_focus(g_ui_ctx, UiScope_Modal, snap, true);
 }
 
 void fl_modal_end(void) {
-    UiScopeEntry entry = { 0 };
-    bool found = ui_scope_pop(g_ui_ctx, UiScope_Modal, &entry);
+    bool found = ui_scope_pop(g_ui_ctx, UiScope_Modal, nullptr);
     if (g_ui_ctx->frame_open && !found) {
         return;
     }
     // The focus scope stays active until the modal closes.
-    g_ui_ctx->current_popup_scope_id = found ? entry.focus.current_popup_scope_id : 0;
+    if (!found) {
+        g_ui_ctx->current_popup_scope_id = 0;
+    }
+}
+
+void fl_modal_end_scope(FlLayoutCheckpoint checkpoint) {
+    if (!fl_frame_is_open()) {
+        return;
+    }
+    (void)ui_scope_pop_seq(g_ui_ctx, UiScope_Modal, checkpoint);
 }
 
 void fl_modal_close(void) {

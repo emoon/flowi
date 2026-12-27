@@ -933,3 +933,153 @@ UTEST(render, layout_checkpoint_focus_restore_modal_close_and_context_menu) {
     ctx->shared->menu.active = false;
     ctx->shared->menu.depth = 0;
 }
+
+UTEST(render, scope_is_open_and_out_of_order_end_scope) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    ctx->clay_error_count = 0;
+
+    ASSERT_FALSE_MSG(fl_layout_scope_is_open(FL_LAYOUT_CHECKPOINT_INVALID), "INVALID is never open");
+    ASSERT_FALSE_MSG(fl_layout_scope_is_open(1u), "closed frame reports not open");
+
+    // 1. Open, normal close, unwind, replacement, and stale frame tag.
+    ui_update_begin(ctx);
+    const FlLayoutCheckpoint before_root = fl_layout_checkpoint();
+    ASSERT_FALSE_MSG(fl_layout_scope_is_open(before_root), "empty stack checkpoint is not open");
+
+    fl_layout_start(ID("so_a"));
+    fl_layout_configure((FlLayoutConfig) { .sizing = { sizing_fixed(10), sizing_fixed(10) } });
+    const FlLayoutCheckpoint cp_a = fl_layout_checkpoint();
+    ASSERT_TRUE_MSG(fl_layout_scope_is_open(cp_a), "open layout scope reports open");
+    fl_layout_end();
+    ASSERT_FALSE_MSG(fl_layout_scope_is_open(cp_a), "closed layout scope reports not open");
+
+    const FlLayoutCheckpoint cp_unwind = fl_layout_checkpoint();
+    fl_layout_start(ID("so_b"));
+    fl_layout_configure((FlLayoutConfig) { .sizing = { sizing_fixed(10), sizing_fixed(10) } });
+    const FlLayoutCheckpoint cp_b = fl_layout_checkpoint();
+    fl_layout_unwind_to(cp_unwind);
+    fl_layout_start(ID("so_c"));
+    fl_layout_configure((FlLayoutConfig) { .sizing = { sizing_fixed(10), sizing_fixed(10) } });
+    const FlLayoutCheckpoint cp_c = fl_layout_checkpoint();
+    const bool repl_state = !fl_layout_scope_is_open(cp_b) && fl_layout_scope_is_open(cp_c);
+    ASSERT_TRUE_MSG(repl_state, "unwound scope stays closed after replacement opens");
+    fl_layout_end();
+    ui_update_end(ctx, 1.0f / 60.0f);
+
+    // 2. Out-of-order nested popups and modals keep both scopes balanced and restore state.
+    ui_update_begin(ctx);
+    ASSERT_FALSE_MSG(fl_layout_scope_is_open(cp_c), "prior-frame checkpoint reports not open");
+
+    const FlPopupConfig pop_cfg_1 = { .anchor = FlPopupAnchor_Point, .point = { 0.0f, 0.0f } };
+    const FlPopupConfig pop_cfg_2 = { .anchor = FlPopupAnchor_Point, .point = { 120.0f, 40.0f } };
+    fl_popup_begin(ID("so_p1"), pop_cfg_1);
+    const FlLayoutCheckpoint cp_p1 = fl_layout_checkpoint();
+    fl_popup_begin(ID("so_p2"), pop_cfg_2);
+    const FlLayoutCheckpoint cp_p2 = fl_layout_checkpoint();
+    fl_popup_end_scope(cp_p1);
+    const bool p2_live = !fl_layout_scope_is_open(cp_p1) && fl_layout_scope_is_open(cp_p2) && ctx->rendering_popup;
+    ASSERT_TRUE_MSG(p2_live, "ending outer popup out of order defers its close while inner popup stays open");
+    fl_layout_start(ID("so_in_p2"));
+    fl_layout_configure((FlLayoutConfig) { .sizing = { sizing_fixed(20), sizing_fixed(20) } });
+    fl_layout_end();
+    fl_popup_end_scope(cp_p2);
+    const bool popups_done = !ctx->rendering_popup && ctx->current_popup_scope_id == 0 && ctx->scope_stack_depth == 0;
+    ASSERT_TRUE_MSG(popups_done, "ending inner popup flushes deferred outer popup and restores state");
+
+    const FlLayoutId m1_id = ID("so_m1");
+    const FlLayoutId m2_id = ID("so_m2");
+    const u32 m2_scope = fl_input_hashed_id(m2_id);
+    fl_modal_begin(m1_id);
+    const FlLayoutCheckpoint cp_m1 = fl_layout_checkpoint();
+    fl_modal_begin(m2_id);
+    const FlLayoutCheckpoint cp_m2 = fl_layout_checkpoint();
+    fl_modal_end_scope(cp_m1);
+    ASSERT_EQ_MSG(ctx->current_popup_scope_id, m2_scope, "ending outer modal keeps inner modal scope");
+    fl_modal_end_scope(cp_m2);
+    ASSERT_EQ_MSG(ctx->current_popup_scope_id, 0u, "ending inner modal restores outer scope to 0");
+    fl_modal_close();
+    ui_update_end(ctx, 1.0f / 60.0f);
+    ASSERT_EQ_MSG(ctx->clay_error_count, 0u, "out-of-order popup and modal end_scope leaves frame clean");
+    FlRect in_p2_rect = { 0 };
+    ASSERT_TRUE_MSG(ui_get_element_layout_rect(fl_input_hashed_id(ID("so_in_p2")), &in_p2_rect),
+                    "child emitted inside inner popup has layout bounds");
+    ASSERT_TRUE_MSG(in_p2_rect.x >= 100.0f && in_p2_rect.y >= 30.0f,
+                    "child emitted after outer popup close renders inside inner popup at (120, 40)");
+}
+
+UTEST(render, deferred_popup_unwind_preserves_focus_and_panels) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    ctx->clay_error_count = 0;
+
+    // Unwinding past a popup whose guard already ended (pending_close) completes its normal close
+    // without rolling back the active focus scope or panel registration.
+    ui_update_begin(ctx);
+    const FlLayoutId pending_anchor = ID("so_pending_pop");
+    const u32 pending_scope = fl_input_hashed_id(pending_anchor);
+    const FlLayoutCheckpoint cp_before_pending = fl_layout_checkpoint();
+    fl_popup_begin(pending_anchor, (FlPopupConfig) { .anchor = FlPopupAnchor_Point });
+    const FlLayoutCheckpoint cp_pending = fl_layout_checkpoint();
+    fl_layout_start(ID("so_pending_child"));
+    fl_layout_configure((FlLayoutConfig) { .sizing = { sizing_fixed(10), sizing_fixed(10) } });
+    fl_popup_end_scope(cp_pending);
+    ASSERT_FALSE_MSG(fl_layout_scope_is_open(cp_pending), "deferred popup reports closed before unwind");
+    fl_layout_unwind_to(cp_before_pending);
+    const bool pending_preserved = ctx->popup_focus_scope_id == pending_scope && ctx->next_popup_panel_count == 1u
+                                   && ctx->popup_stack_count == 1u && ctx->current_popup_scope_id == 0u
+                                   && !ctx->rendering_popup && ctx->scope_stack_depth == 0u;
+    ASSERT_TRUE_MSG(pending_preserved, "unwind completes deferred popup close without rolling back focus or panels");
+    ui_update_end(ctx, 1.0f / 60.0f);
+    ASSERT_EQ_MSG(ctx->clay_error_count, 0u, "unwind of deferred popup leaves frame balanced");
+    fl_popup_close_scope(pending_anchor);
+}
+
+UTEST(render, modal_end_scope_with_active_and_inactive_menubar) {
+    FlUiCtx* ctx = render_fixture_get();
+    ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
+    ctx->clay_error_count = 0;
+
+    // 1. Modal -> active MenuBar -> Menu::open(other) -> Modal::end -> MenuBar::end.
+    // Menu::open mutates owner_scope_id without changing the active bar's live render scope,
+    // so ending the outer modal must preserve the bar's current_popup_scope_id until MenuBar::end.
+    const FlLayoutId bar_id = ID("mb_active_bar");
+    const u32 bar_scope = fl_input_hashed_id(bar_id);
+    ctx->shared->menu.active = true;
+    ctx->shared->menu.owner_scope_id = bar_scope;
+    ctx->shared->menu.depth = 1;
+
+    ui_update_begin(ctx);
+    fl_modal_begin(ID("mb_outer_modal"));
+    const FlLayoutCheckpoint cp_modal = fl_layout_checkpoint();
+    fl_menubar_begin_impl(bar_id, (FlMenuBarConfig) { 0 });
+    ASSERT_EQ_MSG(ctx->current_popup_scope_id, bar_scope, "active menubar installs its render scope");
+    fl_menu_open(ID("mb_other_menu"), (FlVec2) { 10.0f, 10.0f });
+    fl_modal_end_scope(cp_modal);
+    ASSERT_EQ_MSG(ctx->current_popup_scope_id, bar_scope,
+                  "ending outer modal preserves active menubar scope even after Menu::open");
+    fl_menubar_end();
+    ASSERT_EQ_MSG(ctx->current_popup_scope_id, 0u, "ending menubar restores pre-modal scope (0)");
+    fl_modal_close();
+    ui_update_end(ctx, 1.0f / 60.0f);
+    fl_menu_close(ID("mb_other_menu"));
+
+    // 2. Modal -> inactive MenuBar -> Modal::end -> MenuBar::end.
+    // The inactive bar did not install a render scope, so ending the outer modal restores 0 immediately.
+    const FlLayoutId idle_bar_id = ID("mb_idle_bar");
+    const FlLayoutId idle_modal_id = ID("mb_idle_modal");
+    const u32 idle_modal_scope = fl_input_hashed_id(idle_modal_id);
+
+    ui_update_begin(ctx);
+    fl_modal_begin(idle_modal_id);
+    const FlLayoutCheckpoint cp_idle_modal = fl_layout_checkpoint();
+    fl_menubar_begin_impl(idle_bar_id, (FlMenuBarConfig) { 0 });
+    ASSERT_EQ_MSG(ctx->current_popup_scope_id, idle_modal_scope, "inactive menubar keeps modal scope");
+    fl_modal_end_scope(cp_idle_modal);
+    ASSERT_EQ_MSG(ctx->current_popup_scope_id, 0u, "ending outer modal under inactive menubar restores 0");
+    fl_menubar_end();
+    ASSERT_EQ_MSG(ctx->current_popup_scope_id, 0u, "ending inactive menubar keeps restored scope 0");
+    fl_modal_close();
+    ui_update_end(ctx, 1.0f / 60.0f);
+    ASSERT_EQ_MSG(ctx->clay_error_count, 0u, "modal + menubar end_scope leaves frame balanced");
+}

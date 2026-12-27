@@ -74,36 +74,6 @@ pub use crate::sys::StrokeStyle;
 /// cap ([`StrokeCap`]). [`Stroke::new`] gives the solid common case.
 pub use crate::sys::{Stroke, StrokeCap};
 
-impl Stroke {
-    /// A solid stroke of `width` logical px in `color`. Its cap is [`StrokeCap::Butt`], which only
-    /// [`Painter::arc`] reads: lines and polylines always have round caps.
-    pub const fn new(width: f32, color: Color) -> Self {
-        Self {
-            width,
-            color,
-            dash: StrokeStyle {
-                dash_len: 0.0,
-                gap_len: 0.0,
-            },
-            cap: StrokeCap::Butt,
-        }
-    }
-
-    /// The same stroke dashed, both lengths in logical px. Only the rect and circle outlines draw dashes,
-    /// and only on the GPU backend.
-    pub const fn with_dash(self, dash_len: f32, gap_len: f32) -> Self {
-        Self {
-            dash: StrokeStyle { dash_len, gap_len },
-            ..self
-        }
-    }
-
-    /// The same stroke with `cap` at its ends. Only [`Painter::arc`] reads the cap.
-    pub const fn with_cap(self, cap: StrokeCap) -> Self {
-        Self { cap, ..self }
-    }
-}
-
 /// The fill styling one [`Painter::rect_styled`] draw takes: per-corner radius ([`CornerRadius`]) plus
 /// per-corner colors. This is the only way to draw a rounded gradient rect: [`Painter::rect_rounded`]
 /// is solid-only, [`Painter::gradient_rect`] is square-only, and the per-element scissor is a plain rect,
@@ -427,7 +397,8 @@ pub use crate::sys::DockSide;
 /// The fill/close flags [`Painter::polyline`] takes.
 pub use crate::sys::PolylineFlags;
 pub use frame_thread::{
-    CollapsibleHeader, DragInt, Image, ListUniform, Modal, ModalScope, PopupScope,
+    DockPanelEndGuard, Image, LayoutEndGuard, MenuBarEndGuard, MenuEndGuard, MenuRegionEndGuard,
+    MenubarMenuEndGuard, Modal, ModalScope, PopupScope, ScrollEndGuard, SubmenuEndGuard,
 };
 pub use generated::background::Background;
 pub use generated::button::Button;
@@ -435,8 +406,10 @@ pub use generated::cell::Cell;
 pub use generated::checkbox::Checkbox;
 pub use generated::chip::Chip;
 pub use generated::clipboard::Clipboard;
+pub use generated::collapsible_header::CollapsibleHeader;
 pub use generated::cursor::Cursor;
 pub use generated::dock::Dock;
+pub use generated::drag_int::DragInt;
 pub use generated::dropdown::Dropdown;
 pub use generated::focused::Focused;
 pub use generated::font::Font;
@@ -446,6 +419,7 @@ pub use generated::frame::Frame;
 pub use generated::icon::Icon;
 pub use generated::item_behavior::Item;
 pub use generated::link::Link;
+pub use generated::list_uniform::ListUniform;
 pub use generated::painter::Painter;
 pub use generated::pill::Pill;
 pub use generated::popup::Popup;
@@ -478,63 +452,6 @@ pub use generated::list_clipper::ListClipper;
 
 /// Per-call options for [`Image::new`].
 pub use crate::sys::ImageOpts;
-
-impl Default for ImageOpts {
-    fn default() -> Self {
-        Self {
-            color: Color {
-                r: 255,
-                g: 255,
-                b: 255,
-                a: 255,
-            },
-            fill_container: false,
-            filter: ImageFilter::Linear,
-        }
-    }
-}
-
-impl Default for PainterImage {
-    fn default() -> Self {
-        Self {
-            x: 0.0,
-            y: 0.0,
-            w: 0.0,
-            h: 0.0,
-            image: ImageHandle(0),
-            color: Color {
-                r: 255,
-                g: 255,
-                b: 255,
-                a: 255,
-            },
-            filter: ImageFilter::Linear,
-        }
-    }
-}
-
-impl Default for ImageSub {
-    fn default() -> Self {
-        Self {
-            dx: 0.0,
-            dy: 0.0,
-            dw: 0.0,
-            dh: 0.0,
-            sx: 0.0,
-            sy: 0.0,
-            sw: 0.0,
-            sh: 0.0,
-            image: ImageHandle(0),
-            color: Color {
-                r: 255,
-                g: 255,
-                b: 255,
-                a: 255,
-            },
-            filter: ImageFilter::Linear,
-        }
-    }
-}
 
 /// The shared per-widget config every widget slot takes: id override, explicit colours, variant/size token,
 /// focus and tab order, per-widget theme override. id_override is a plain &str copied into the per-frame
@@ -791,168 +708,9 @@ pub use crate::sys::{
     BackgroundMode, ImageFormat, ImageLoadOptions, ImageLoadPriority, ImageStatus, ResizeFilter,
 };
 
-/// Run a mount-relative resource loader under `ui_context_or_open_frame_guard`.
-fn with_mount_loader<M, R>(
-    entry_point: &str,
-    mount: &Mount,
-    relative_path: impl AsRef<str>,
-    f: impl FnOnce(*mut M, crate::sys::RawStr) -> R,
-) -> R {
-    let relative_path = relative_path.as_ref();
-    let _frame = frame_thread::ui_context_or_open_frame_guard(entry_point);
-    f(
-        mount.as_raw().cast(),
-        crate::sys::RawStr::borrow(relative_path),
-    )
-}
-
-/// Mount-relative image loading, over the same [`Mount`] handle the VFS operations borrow.
-impl Image {
-    /// Start an asynchronous image load of relative_path within mount, applying options. Returns the
-    /// image handle to poll with [`Image::status`], or 0 when the request could not be started. The load
-    /// keeps reading through mount after this returns, so keep the mount open until the load completes.
-    ///
-    /// # Panics
-    /// Panics unless a live [`Application`](crate::Application) with a UI context or an active UI
-    /// frame owns the calling thread.
-    #[inline]
-    pub fn load_mount(
-        mount: &Mount,
-        relative_path: impl AsRef<str>,
-        options: ImageLoadOptions,
-    ) -> crate::sys::ImageHandle {
-        with_mount_loader(
-            "Image::load_mount",
-            mount,
-            relative_path,
-            |raw_mount, path| {
-                // SAFETY: `with_mount_loader` holds the UI-context guard and borrows `mount` and `path`
-                // for this synchronous C call; the opaque `FlVfsMount` cast matches the C ABI.
-                unsafe { crate::sys::fl_image_load_mount(raw_mount, path, options) }
-            },
-        )
-    }
-
-    /// Upload pixels as a static image and return a handle that is ready immediately. Use it for an
-    /// image a program generates (a rendered waveform, a plotted curve, a procedural texture), which has no
-    /// file to [`Image::load`]. The buffer is copied during the call, so the caller may drop it on return.
-    ///
-    /// pixels must hold exactly width × height pixels tightly packed, at the byte width format implies:
-    /// 1 for [`ImageFormat::Alpha`], 3 for [`ImageFormat::RGB`], 4 for [`ImageFormat::RGBA`] and
-    /// [`ImageFormat::XRGB`]. There is no stride parameter: a buffer with padded rows must be repacked first.
-    ///
-    /// # Panics
-    ///
-    /// When `pixels.len()` is not that exact size, when `width` or `height` is negative, when
-    /// `format` is one the raw upload path does not accept ([`ImageFormat::Default`],
-    /// [`ImageFormat::Deinterleaved`]), or when no live [`Application`](crate::Application) with a
-    /// UI context or active UI frame owns the calling thread.
-    pub fn from_pixels(
-        pixels: &[u8],
-        width: i32,
-        height: i32,
-        format: ImageFormat,
-    ) -> crate::sys::ImageHandle {
-        let bytes_per_pixel = match format {
-            ImageFormat::Alpha => 1usize,
-            ImageFormat::RGB => 3,
-            ImageFormat::RGBA | ImageFormat::XRGB => 4,
-            ImageFormat::Default | ImageFormat::Deinterleaved => {
-                panic!(
-                    "Image::from_pixels does not accept {format:?}; use Alpha, RGB, RGBA or XRGB"
-                )
-            }
-        };
-        assert!(
-            width >= 0 && height >= 0,
-            "Image::from_pixels got a negative size ({width}x{height})"
-        );
-        let expected = (width as usize) * (height as usize) * bytes_per_pixel;
-        assert!(
-            pixels.len() == expected,
-            "Image::from_pixels got {} bytes for a {width}x{height} {format:?} image, expected {expected}",
-            pixels.len()
-        );
-        let _frame = frame_thread::ui_context_or_open_frame_guard("Image::from_pixels");
-
-        // SAFETY: `_frame` verified a live UI context on this thread and serializes access to the
-        // image system; the pointer addresses expected initialised bytes, which the assert above
-        // established is exactly the extent the C side reads for this size and format, and the
-        // image system copies them out before returning.
-        unsafe {
-            crate::sys::fl_image_create_from_pixels(pixels.as_ptr().cast(), width, height, format)
-        }
-    }
-}
-
 /// The font weight/style selector [`Font::style_register`] keys a face by and [`Font::style_set`] activates.
 /// FontStyle::Count is the size sentinel the C enum carries, not a style.
 pub use crate::sys::FontStyle;
-
-/// Mount-relative font and icon loading, over the same [`Mount`] handle the VFS operations borrow. A host
-/// that serves its assets out of its own data mount uses these instead of the path-taking
-/// [`Font::load`] / [`Icon::get`], which resolve against flowi's hidden working-directory asset mount.
-impl Font {
-    /// Start loading a TTF from relative_path within mount at default_size (unscaled px; 0 selects a
-    /// built-in default). Returns the font id to poll with [`Font::is_loaded`], or a zero (invalid) handle.
-    ///
-    /// # Panics
-    /// Panics unless a live [`Application`](crate::Application) with a UI context or an active UI
-    /// frame owns the calling thread.
-    #[inline]
-    pub fn load_mount(
-        mount: &Mount,
-        relative_path: impl AsRef<str>,
-        default_size: u16,
-    ) -> crate::sys::FontId {
-        with_mount_loader(
-            "Font::load_mount",
-            mount,
-            relative_path,
-            |raw_mount, path| {
-                // SAFETY: `with_mount_loader` holds the UI-context guard and borrows `mount` and `path`
-                // for this synchronous C call; the opaque `FlVfsMount` cast matches the C ABI.
-                unsafe { crate::sys::fl_font_load_mount(raw_mount, path, default_size) }
-            },
-        )
-    }
-
-    /// Register the face at relative_path within mount as the fallback flowi draws glyphs from when the
-    /// primary font lacks them (typically Noto Sans, for full Latin Extended coverage). False on failure.
-    ///
-    /// # Panics
-    /// Panics unless a live [`Application`](crate::Application) with a UI context or an active UI
-    /// frame owns the calling thread.
-    #[inline]
-    pub fn load_fallback(mount: &Mount, relative_path: impl AsRef<str>) -> bool {
-        with_mount_loader(
-            "Font::load_fallback",
-            mount,
-            relative_path,
-            |raw_mount, path| {
-                // SAFETY: `with_mount_loader` holds the UI-context guard and borrows `mount` and `path`
-                // for this synchronous C call; the opaque `FlVfsMount` cast matches the C ABI.
-                unsafe { crate::sys::fl_font_load_fallback(raw_mount, path) }
-            },
-        )
-    }
-}
-
-impl Icon {
-    /// Load the standard toolkit icon set (checkmark, chevron, warning) from mount, so flowi's own chrome
-    /// has images to draw. Fetch an individual one afterwards with [`Icon::get`].
-    ///
-    /// # Panics
-    /// Panics unless a live [`Application`](crate::Application) with a UI context or an active UI
-    /// frame owns the calling thread.
-    #[inline]
-    pub fn load(mount: &Mount) {
-        let _frame = frame_thread::ui_context_or_open_frame_guard("Icon::load");
-        // SAFETY: `_frame` verified a live UI context on this thread; the opaque FlVfsMount pointer
-        // cast borrows a live mount for the call.
-        unsafe { crate::sys::fl_icon_load(mount.as_raw().cast()) };
-    }
-}
 
 /// The resolved theme palette and its groups: handed to [`Theme::update`], returned by [`Theme::colors`].
 /// [`ThemeOverride`] / [`ThemeSlot`] drive the sparse subtree override [`Theme::push`] takes.
@@ -981,61 +739,6 @@ pub use crate::sys::TextVAlign;
 /// [`Overflow::Clip`] (hard-clip). [`Overflow::Elide`] truncates to the longest fitting
 /// prefix and appends an ellipsis (U+2026), constraining the run to its box width.
 pub use crate::sys::Overflow;
-
-/// Defines RAII closers: hidden guards whose drop runs the given end call unless the scope was
-/// already unwound by [`Layout::unwind_to`].
-macro_rules! end_guards {
-    ($($(#[$doc:meta])* $name:ident => $end:path;)+) => {
-        $(
-            $(#[$doc])*
-            #[doc(hidden)]
-            pub struct $name(crate::sys::LayoutCheckpoint);
-
-            impl $name {
-                #[allow(clippy::new_without_default)]
-                pub fn new() -> $name {
-                    $name(crate::frame_thread::guard_checkpoint())
-                }
-            }
-
-            impl Drop for $name {
-                fn drop(&mut self) {
-                    if !crate::frame_thread::scope_was_unwound(self.0) {
-                        $end();
-                    }
-                }
-            }
-        )+
-    };
-}
-
-end_guards! {
-    /// RAII closer emitted by the layout-container macros ([`layout!`], [`row!`], [`col!`], [`placed!`],
-    /// [`floating!`]): [`Layout::end`] runs on drop, so the container closes even when the body panics
-    /// or returns early.
-    LayoutEndGuard => Layout::end;
-
-    /// RAII closer emitted by [`scroll!`]: [`Scroll::area_end`] runs on drop. See [`LayoutEndGuard`].
-    ScrollEndGuard => Scroll::area_end;
-
-    /// RAII closer emitted by [`menu!`]: [`Menu::end`] runs on drop. See [`LayoutEndGuard`].
-    MenuEndGuard => Menu::end;
-
-    /// RAII closer emitted by [`menu_region!`]: [`Menu::region_end`] runs on drop. See [`LayoutEndGuard`].
-    MenuRegionEndGuard => Menu::region_end;
-
-    /// RAII closer emitted by [`menubar!`]: [`MenuBar::end`] runs on drop. See [`LayoutEndGuard`].
-    MenuBarEndGuard => MenuBar::end;
-
-    /// RAII closer emitted by [`submenu!`]: [`UiSubmenu::end`] runs on drop. See [`LayoutEndGuard`].
-    SubmenuEndGuard => UiSubmenu::end;
-
-    /// RAII closer emitted by [`menubar_menu!`]: [`UiMenubarMenu::end`] runs on drop. See [`LayoutEndGuard`].
-    MenubarMenuEndGuard => UiMenubarMenu::end;
-
-    /// RAII closer emitted by [`dock_panel!`]: [`Dock::panel_end`] runs on drop. See [`LayoutEndGuard`].
-    DockPanelEndGuard => Dock::panel_end;
-}
 
 /// Declare a Detachable Panel under its tab title, and emit its content into the tile the dock put it in.
 ///
@@ -1526,22 +1229,6 @@ pub fn set_focus_id(id: ElementId) {
     let _frame = frame_thread::frame_thread_guard("set_focus_id");
     // SAFETY: a plain call over an already-hashed integer id; no pointer crosses.
     unsafe { sys::fl_set_focus_id(id) }
-}
-
-impl Theme {
-    /// The active theme palette flowi is painting with. The read counterpart of [`Theme::update`]: a widget
-    /// deriving its own colors (a selection tint, a perceptually adjusted hover) starts from these.
-    ///
-    /// # Panics
-    /// Panics when called off the thread that owns the live [`Application`].
-    #[inline]
-    pub fn colors() -> ThemeColors {
-        let _frame = frame_thread::frame_thread_guard("Theme::colors");
-        // SAFETY: flowi always has a resolved palette, so fl_theme_colors returns a valid, aligned pointer
-        // to it; the read copies the Copy struct out and the pointer does not escape. _frame keeps
-        // Theme::update from overwriting the palette during the read.
-        unsafe { sys::fl_theme_colors().read() }
-    }
 }
 
 /// Render backend selection for [`Application::with_renderer`].

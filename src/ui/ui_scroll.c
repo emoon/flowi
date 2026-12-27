@@ -521,7 +521,6 @@ void ui_scroll_area_unwind_top(FlUiCtx* ctx) {
 
 void fl_scroll_area_end(void) {
     FlUiCtx* ctx = g_ui_ctx;
-    ui_scope_pop(ctx, UiScope_ScrollArea, nullptr);
     ScrollAreaStackEntry* entry = scroll_stack_pop(ctx);
     wheel_scope_end_untracked(ctx);
 
@@ -538,7 +537,9 @@ void fl_scroll_area_end(void) {
         }
     }
 
+    ui_scope_pop(ctx, UiScope_ScrollArea, nullptr);
     ui_layout_close_untracked();
+    ui_scope_flush_deferred_popups(ctx);
 }
 
 // The scroll area that contains the widget, or 0 when it is not in one.

@@ -33,3 +33,9 @@ fl_vfs_mount_get_job_handle
 # live native context and open frame without requiring a Rust `Application`.
 fl_frame_is_open
 fl_frame_epoch
+
+# ui/ui_private.h: behind Rust RAII scope guards (`PopupScope`, `ModalScope`, `end_guards!`)
+# so Drop checks C `scope_stack` directly and closes its own scope cleanly.
+fl_layout_scope_is_open
+fl_modal_end_scope
+fl_popup_end_scope

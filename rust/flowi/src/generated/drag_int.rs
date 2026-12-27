@@ -121,3 +121,27 @@ impl DragIntConfig<'_> {
     }
 }
 
+/// An integer scrub field with horizontal drag, hover steppers, keyboard stepping, and inline text editing.
+///
+/// Call it inside a frame callback. Drag horizontally to scrub the value (hold Shift to scale by
+/// `DragIntConfig.shift_scale`), click the hover `<` or `>` steppers, or focus the field and press Up or Down to
+/// step (Shift multiplies the keyboard step by 10; Home and End jump to the range bounds). Click the field or
+/// activate it with the keyboard to type a value inline (Up and Down step the draft value, Enter commits, and
+/// Escape reverts), unless `DragIntConfig.no_inline_edit` is set.
+pub struct DragInt;
+
+impl DragInt {
+    /// Draws an integer scrub field bound to `value` in `[min, max]` and returns its `DragIntResult`.
+    ///
+    /// If `value` is null, nothing is drawn and a zeroed `DragIntResult` is returned. When `DragIntConfig.disabled` is true,
+    /// the field renders dimmed, `value` is left untouched, and a zeroed `DragIntResult` is returned. Otherwise, when `min` is
+    /// less than or equal to `max`, `value` is clamped to `[min, max]` and snapped to `DragIntConfig.step` on edits.
+    #[allow(clippy::new_ret_no_self)]
+    #[inline]
+    pub fn new(label: impl AsRef<str>, value: &mut i32, min: i32, max: i32, config: crate::generated::drag_int::DragIntConfig<'_>) -> crate::sys::DragIntResult {
+        let label = label.as_ref();
+        let _frame = crate::frame_thread::open_frame_guard("DragInt::new");
+        unsafe { crate::sys::fl_drag_int_impl({ let s = label; crate::sys::fl_frame_str(s.as_ptr() as *const core::ffi::c_char, s.len()) }, value as *mut i32, min, max, config.to_sys()) }
+    }
+}
+

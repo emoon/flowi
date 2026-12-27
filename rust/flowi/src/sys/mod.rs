@@ -363,34 +363,6 @@ impl Default for WidgetConfig {
     }
 }
 
-impl Default for DropdownConfig {
-    /// The `ui_dropdown` macro's defaults: cancel row shown and a 200 px minimum width; every
-    /// other field zero.
-    fn default() -> Self {
-        // SAFETY: as WidgetConfig above: all-zero is a valid bit pattern for this config.
-        let zero: DropdownConfig = unsafe { core::mem::zeroed() };
-        DropdownConfig {
-            show_cancel: true,
-            min_width: 200.0,
-            ..zero
-        }
-    }
-}
-
-impl Default for TabBarConfig {
-    fn default() -> Self {
-        // SAFETY: as WidgetConfig above: all-zero is a valid bit pattern for this config.
-        unsafe { core::mem::zeroed() }
-    }
-}
-
-impl Default for RadioConfig {
-    fn default() -> Self {
-        // SAFETY: as WidgetConfig above: all-zero is a valid bit pattern for this config.
-        unsafe { core::mem::zeroed() }
-    }
-}
-
 pub use toolkit::app::*;
 pub use toolkit::dock::*;
 
@@ -500,11 +472,22 @@ extern "C" {
 
     /// Non-zero monotonic epoch of the open native UI frame on the calling thread, or 0 when closed.
     pub(crate) fn fl_frame_epoch() -> u64;
+
+    /// True if the scope opened immediately before `checkpoint` is still open on the active frame's
+    /// `scope_stack`.
+    pub(crate) fn fl_layout_scope_is_open(checkpoint: LayoutCheckpoint) -> bool;
+
+    /// Closes the `UiScope_Popup` entry matching `checkpoint` if it is still open on the active frame.
+    pub(crate) fn fl_popup_end_scope(checkpoint: LayoutCheckpoint);
+
+    /// Closes the `UiScope_Modal` entry matching `checkpoint` if it is still open on the active frame.
+    pub(crate) fn fl_modal_end_scope(checkpoint: LayoutCheckpoint);
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{CursorShape, DropdownConfig};
+    use super::CursorShape;
+    use crate::DropdownConfig;
 
     #[test]
     fn dropdown_default_matches_the_c_macro_defaults() {
@@ -512,7 +495,7 @@ mod tests {
         assert!(config.show_cancel);
         assert_eq!(config.min_width, 200.0);
         assert!(!config.searchable);
-        assert!(config.search_state.is_null());
+        assert!(config.search_state.is_none());
     }
 
     #[test]

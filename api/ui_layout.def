@@ -25,7 +25,7 @@ api Layout {
     ///
     /// Pass the returned handle to `Layout::unwind_to` to close any scopes opened after this point. Returns an
     /// invalid handle if called outside an active frame.
-    [manual] checkpoint() -> LayoutCheckpoint
+    [frame] checkpoint() -> LayoutCheckpoint
     /// Closes every scope opened after `checkpoint` that is still open.
     ///
     /// Covers `Layout::start`, `Layout::start_auto`, `Floating::start`, `Scroll::area_begin`, `Popup::begin`,
@@ -33,5 +33,5 @@ api Layout {
     ///
     /// Does nothing if no scopes opened after `checkpoint` remain open, if `checkpoint` is invalid, if it belongs
     /// to a different frame, or if called outside an active frame.
-    [manual] unwind_to(checkpoint: LayoutCheckpoint)
+    [frame] unwind_to(checkpoint: LayoutCheckpoint)
 }

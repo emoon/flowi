@@ -21,6 +21,14 @@ impl Button {
         unsafe { crate::sys::fl_button_impl({ let s = label; crate::sys::fl_frame_str(s.as_ptr() as *const core::ffi::c_char, s.len()) }, config.to_sys()) }
     }
 
+    /// Draws a styled button with optional compact dimensions, toggle selection, disabled state, and accent dot.
+    #[inline]
+    pub fn styled(label: impl AsRef<str>, config: crate::generated::widget_config::ButtonConfig<'_>) -> crate::sys::Signal {
+        let label = label.as_ref();
+        let _frame = crate::frame_thread::open_frame_guard("Button::styled");
+        unsafe { crate::sys::fl_button_styled_impl({ let s = label; crate::sys::fl_frame_str(s.as_ptr() as *const core::ffi::c_char, s.len()) }, config.to_sys()) }
+    }
+
     /// Draws a button with an image to the left of the label and returns its `Signal`.
     ///
     /// The button has a fixed size of 400 by 100 logical pixels. It uses `WidgetVariant::Ghost` when

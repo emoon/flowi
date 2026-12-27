@@ -2,10 +2,11 @@
 //! way (radius: 4.0, padding: (8, 12), ..Default::default()) instead of naming every field.
 
 use super::{
-    BorderWidth, BorderWidthConfig, Color, CornerRadius, LayoutAlignmentX, LayoutAlignmentY,
-    LayoutBorder, LayoutChildAlignment, LayoutClip, LayoutConfig, LayoutDirection, LayoutPadding,
-    LayoutPlaced, LayoutSizing, LayoutSizingAxis, LayoutSizingAxisSize, LayoutSizingMinMax,
-    LayoutSizingType, ScrollAreaConfig, ScrollbarDisplayMode, StrokeStyle, Vec2,
+    BorderWidth, BorderWidthConfig, Color, CornerRadius, ImageFilter, ImageHandle, ImageOpts,
+    ImageSub, LayoutAlignmentX, LayoutAlignmentY, LayoutBorder, LayoutChildAlignment, LayoutClip,
+    LayoutConfig, LayoutDirection, LayoutPadding, LayoutPlaced, LayoutSizing, LayoutSizingAxis,
+    LayoutSizingAxisSize, LayoutSizingMinMax, LayoutSizingType, PainterImage, ScrollAreaConfig,
+    ScrollbarDisplayMode, Stroke, StrokeCap, StrokeStyle, Vec2,
 };
 
 impl StrokeStyle {
@@ -20,6 +21,77 @@ impl Default for StrokeStyle {
     #[inline(always)]
     fn default() -> StrokeStyle {
         StrokeStyle::SOLID
+    }
+}
+
+impl Stroke {
+    /// A solid stroke of `width` logical px in `color`. Its cap is [`StrokeCap::Butt`], which only
+    /// [`crate::Painter::arc`] reads: lines and polylines always have round caps.
+    pub const fn new(width: f32, color: Color) -> Self {
+        Self {
+            width,
+            color,
+            dash: StrokeStyle::SOLID,
+            cap: StrokeCap::Butt,
+        }
+    }
+
+    /// The same stroke dashed, both lengths in logical px. Only the rect and circle outlines draw dashes,
+    /// and only on the GPU backend.
+    pub const fn with_dash(self, dash_len: f32, gap_len: f32) -> Self {
+        Self {
+            dash: StrokeStyle { dash_len, gap_len },
+            ..self
+        }
+    }
+
+    /// The same stroke with `cap` at its ends. Only [`crate::Painter::arc`] reads the cap.
+    pub const fn with_cap(self, cap: StrokeCap) -> Self {
+        Self { cap, ..self }
+    }
+}
+
+const OPAQUE_WHITE: Color = Color::rgba(255, 255, 255, 255);
+
+impl Default for ImageOpts {
+    fn default() -> Self {
+        Self {
+            color: OPAQUE_WHITE,
+            fill_container: false,
+            filter: ImageFilter::Linear,
+        }
+    }
+}
+
+impl Default for PainterImage {
+    fn default() -> Self {
+        Self {
+            x: 0.0,
+            y: 0.0,
+            w: 0.0,
+            h: 0.0,
+            image: ImageHandle::INVALID,
+            color: OPAQUE_WHITE,
+            filter: ImageFilter::Linear,
+        }
+    }
+}
+
+impl Default for ImageSub {
+    fn default() -> Self {
+        Self {
+            dx: 0.0,
+            dy: 0.0,
+            dw: 0.0,
+            dh: 0.0,
+            sx: 0.0,
+            sy: 0.0,
+            sw: 0.0,
+            sh: 0.0,
+            image: ImageHandle::INVALID,
+            color: OPAQUE_WHITE,
+            filter: ImageFilter::Linear,
+        }
     }
 }
 

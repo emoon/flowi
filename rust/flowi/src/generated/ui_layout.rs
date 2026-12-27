@@ -50,5 +50,28 @@ impl Layout {
         let _frame = crate::frame_thread::open_frame_guard("Layout::end");
         unsafe { crate::sys::fl_layout_end() }
     }
+
+    /// Captures the current open-scope watermark within the active frame and returns a `LayoutCheckpoint`.
+    ///
+    /// Pass the returned handle to `Layout::unwind_to` to close any scopes opened after this point. Returns an
+    /// invalid handle if called outside an active frame.
+    #[inline]
+    pub fn checkpoint() -> crate::sys::LayoutCheckpoint {
+        let _frame = crate::frame_thread::frame_thread_guard("Layout::checkpoint");
+        unsafe { crate::sys::fl_layout_checkpoint() }
+    }
+
+    /// Closes every scope opened after `checkpoint` that is still open.
+    ///
+    /// Covers `Layout::start`, `Layout::start_auto`, `Floating::start`, `Scroll::area_begin`, `Popup::begin`,
+    /// `Modal::begin`, `Theme::push`, menus, menu bars, and dock panels. Does not cover `Viewport3d::begin`.
+    ///
+    /// Does nothing if no scopes opened after `checkpoint` remain open, if `checkpoint` is invalid, if it belongs
+    /// to a different frame, or if called outside an active frame.
+    #[inline]
+    pub fn unwind_to(checkpoint: crate::sys::LayoutCheckpoint) {
+        let _frame = crate::frame_thread::frame_thread_guard("Layout::unwind_to");
+        unsafe { crate::sys::fl_layout_unwind_to(checkpoint) }
+    }
 }
 

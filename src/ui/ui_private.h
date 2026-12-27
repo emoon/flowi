@@ -491,6 +491,8 @@ typedef struct UiPopupPanel {
 typedef struct UiScopeEntry {
     u32 seq;
     u8 kind;
+    bool installed_popup_scope;
+    bool pending_close;
     UiScopeFocusSnapshot focus;
 } UiScopeEntry;
 
@@ -810,12 +812,17 @@ void ui_set_theme(FlUiCtx* ctx, const FlThemeColors* colors);
 const FlThemeColors* ui_get_theme_colors(FlUiCtx* ctx);
 
 bool fl_frame_is_open(void);
+bool fl_layout_scope_is_open(FlLayoutCheckpoint checkpoint);
+void fl_popup_end_scope(FlLayoutCheckpoint checkpoint);
+void fl_modal_end_scope(FlLayoutCheckpoint checkpoint);
 UiScopeFocusSnapshot ui_scope_capture_focus(const FlUiCtx* ctx);
 void ui_scope_restore_focus(FlUiCtx* ctx, UiScopeFocusSnapshot snap);
 void ui_scope_push(FlUiCtx* ctx, UiScopeKind kind);
-void ui_scope_push_focus(FlUiCtx* ctx, UiScopeKind kind, UiScopeFocusSnapshot snap);
+void ui_scope_push_focus(FlUiCtx* ctx, UiScopeKind kind, UiScopeFocusSnapshot snap, bool installed_popup_scope);
 void ui_scope_replace_top_focus(FlUiCtx* ctx, UiScopeKind kind, UiScopeFocusSnapshot snap);
 bool ui_scope_pop(FlUiCtx* ctx, UiScopeKind kind, UiScopeEntry* out);
+bool ui_scope_pop_seq(FlUiCtx* ctx, UiScopeKind kind, FlLayoutCheckpoint checkpoint);
+void ui_scope_flush_deferred_popups(FlUiCtx* ctx);
 void ui_layout_open_untracked(FlLayoutId id);
 void ui_layout_close_untracked(void);
 void ui_scroll_area_unwind_top(FlUiCtx* ctx);
