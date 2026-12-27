@@ -79,10 +79,10 @@ UTEST(render, theme_scope) {
                    .direction = FlLayoutDirection_LeftToRight, .padding = fl_padding_md(), .child_gap = FlSpacing_LG) {
         theme_scope_swatches(captured, 0, 0);
 
-        ui_theme_push(ctx, (FlThemeOverride) {
-                               .slots = FlThemeSlot_SurfaceBase | FlThemeSlot_InteractiveBase,
-                               .colors = { .surface.base = override_surface, .interactive.base = override_interactive },
-                           });
+        fl_theme_push((FlThemeOverride) {
+            .slots = FlThemeSlot_SurfaceBase | FlThemeSlot_InteractiveBase,
+            .colors = { .surface.base = override_surface, .interactive.base = override_interactive },
+        });
         const FlThemeColors* scope_a = ui_get_theme_colors(ctx);
         ASSERT_TRUE_MSG(color_eq(scope_a->surface.base, override_surface), "A: surface.base must resolve to override");
         ASSERT_TRUE_MSG(color_eq(scope_a->interactive.base, override_interactive),
@@ -94,10 +94,10 @@ UTEST(render, theme_scope) {
         captured[3] = per_object;
         theme_scope_swatches(captured, 1, 3);
 
-        ui_theme_push(ctx, (FlThemeOverride) {
-                               .slots = FlThemeSlot_TextPrimary,
-                               .colors = { .text.primary = override_text },
-                           });
+        fl_theme_push((FlThemeOverride) {
+            .slots = FlThemeSlot_TextPrimary,
+            .colors = { .text.primary = override_text },
+        });
         const FlThemeColors* scope_b = ui_get_theme_colors(ctx);
         ASSERT_TRUE_MSG(color_eq(scope_b->text.primary, override_text), "B: text.primary must resolve to override");
         ASSERT_TRUE_MSG(color_eq(scope_b->surface.base, override_surface),
@@ -108,7 +108,7 @@ UTEST(render, theme_scope) {
         captured[5] = scope_b->surface.base;
         theme_scope_swatches(captured, 4, 5);
 
-        ui_theme_pop(ctx);
+        fl_theme_pop();
         const FlThemeColors* scope_a2 = ui_get_theme_colors(ctx);
         ASSERT_TRUE_MSG(color_eq(scope_a2->text.primary, base->text.primary),
                         "after popping B, text.primary must revert to the base theme");
@@ -117,7 +117,7 @@ UTEST(render, theme_scope) {
         captured[6] = scope_a2->text.primary;
         theme_scope_swatches(captured, 6, 6);
 
-        ui_theme_pop(ctx);
+        fl_theme_pop();
         const FlThemeColors* outer = ui_get_theme_colors(ctx);
         ASSERT_TRUE_MSG(color_eq(outer->surface.base, base->surface.base),
                         "after popping A, surface.base must revert to the base theme");
@@ -155,10 +155,10 @@ UTEST(render, theme_scope_frame_hygiene) {
 
     // Push an override and do not pop it within the frame.
     ui_update_begin(ctx);
-    ui_theme_push(ctx, (FlThemeOverride) {
-                           .slots = FlThemeSlot_SurfaceBase,
-                           .colors = { .surface.base = { 90, 10, 10, 255 } },
-                       });
+    fl_theme_push((FlThemeOverride) {
+        .slots = FlThemeSlot_SurfaceBase,
+        .colors = { .surface.base = { 90, 10, 10, 255 } },
+    });
     ASSERT_EQ_MSG(ctx->theme_override_depth, 1, "push must raise the override depth");
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() },
                    .color = ui_get_theme_colors(ctx)->surface.base) {}
@@ -174,14 +174,14 @@ UTEST(render, theme_scope_frame_hygiene) {
 }
 
 // The theme override stack through the generated direct API: fl_theme_update injects the base palette,
-// fl_theme_push adds a sparse override and fl_theme_pop removes it. The fl_theme_* forwarders use the file-local
-// s_ctx, which ui_create sets in the fixture. base is static because fl_theme_update stores the pointer and the
-// caller owns the storage.
+// fl_theme_push adds a sparse override and fl_theme_pop removes it. The fl_theme_* functions read g_ui_ctx, which
+// ui_create sets in the fixture. base is static because fl_theme_update stores the pointer and the caller owns
+// the storage.
 
 UTEST(render, theme_stack_fl_api) {
     FlUiCtx* ctx = render_fixture_get();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
-    ASSERT_TRUE_MSG(g_ui_ctx == ctx, "fl_theme_* forward to s_ctx; fixture ctx must be the current ctx");
+    ASSERT_TRUE_MSG(g_ui_ctx == ctx, "fl_theme_* read g_ui_ctx; fixture ctx must be the current ctx");
 
     static const FlThemeColors base = {
         .interactive.base = { 200, 30, 40, 255 },
@@ -613,14 +613,14 @@ UTEST(render, widget_slot_override) {
                    .direction = FlLayoutDirection_TopToBottom, .padding = fl_padding_md(), .child_gap = FlSpacing_MD) {
         ui_button(FL_S("plain"), .variant = FlWidgetVariant_Outline);
 
-        ui_theme_push(ctx, (FlThemeOverride) {
-                               .slots = FlThemeSlot_SurfaceBase | FlThemeSlot_InteractiveBase,
-                               .colors = { .surface.base = S1, .interactive.base = I1 },
-                           });
+        fl_theme_push((FlThemeOverride) {
+            .slots = FlThemeSlot_SurfaceBase | FlThemeSlot_InteractiveBase,
+            .colors = { .surface.base = S1, .interactive.base = I1 },
+        });
         ui_button(FL_S("sib"), .variant = FlWidgetVariant_Outline);
         ui_button(FL_S("wbase"), .variant = FlWidgetVariant_Outline, .theme_override = &ov_interactive);
         ui_button(FL_S("wsurf"), .variant = FlWidgetVariant_Outline, .theme_override = &ov_surface);
-        ui_theme_pop(ctx);
+        fl_theme_pop();
 
         ui_button(FL_S("plain2"), .variant = FlWidgetVariant_Outline);
 

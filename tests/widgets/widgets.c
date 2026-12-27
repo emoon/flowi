@@ -10,186 +10,186 @@
 
 static void expect_members(int* utest_result, FlSelectionSet* s, const u64* ids, size_t count) {
     for (size_t i = 0; i < count; i++) {
-        EXPECT_TRUE(selection_set_contains(s, ids[i]));
+        EXPECT_TRUE(fl_selection_set_contains(s, ids[i]));
     }
 }
 
 static void expect_non_members(int* utest_result, FlSelectionSet* s, const u64* ids, size_t count) {
     for (size_t i = 0; i < count; i++) {
-        EXPECT_FALSE(selection_set_contains(s, ids[i]));
+        EXPECT_FALSE(fl_selection_set_contains(s, ids[i]));
     }
 }
 
 UTEST(selection, set_membership) {
-    FlSelectionSet* s = selection_set_create(0);
-    EXPECT_FALSE(selection_set_contains(s, 42));
-    selection_set_set(s, 42, true);
-    EXPECT_TRUE(selection_set_contains(s, 42));
-    EXPECT_EQ((int)selection_set_len(s), 1);
-    selection_set_set(s, 42, true);
-    EXPECT_EQ((int)selection_set_len(s), 1);
-    selection_set_set(s, 42, false);
-    EXPECT_FALSE(selection_set_contains(s, 42));
-    EXPECT_EQ((int)selection_set_len(s), 0);
-    selection_set_set(s, 7, false);
-    EXPECT_EQ((int)selection_set_len(s), 0);
-    selection_set_destroy(s);
+    FlSelectionSet* s = fl_selection_set_create(0);
+    EXPECT_FALSE(fl_selection_set_contains(s, 42));
+    fl_selection_set_set(s, 42, true);
+    EXPECT_TRUE(fl_selection_set_contains(s, 42));
+    EXPECT_EQ((int)fl_selection_set_len(s), 1);
+    fl_selection_set_set(s, 42, true);
+    EXPECT_EQ((int)fl_selection_set_len(s), 1);
+    fl_selection_set_set(s, 42, false);
+    EXPECT_FALSE(fl_selection_set_contains(s, 42));
+    EXPECT_EQ((int)fl_selection_set_len(s), 0);
+    fl_selection_set_set(s, 7, false);
+    EXPECT_EQ((int)fl_selection_set_len(s), 0);
+    fl_selection_set_destroy(s);
 }
 
 UTEST(selection, clear_all_and_set_all_from_iter) {
-    FlSelectionSet* s = selection_set_create(0);
+    FlSelectionSet* s = fl_selection_set_create(0);
     const u64 ids[] = { 10, 20, 30 };
-    selection_set_set_all(s, ids, 3);
-    EXPECT_EQ((int)selection_set_len(s), 3);
-    EXPECT_TRUE(selection_set_contains(s, 10));
-    EXPECT_TRUE(selection_set_contains(s, 30));
+    fl_selection_set_set_all(s, ids, 3);
+    EXPECT_EQ((int)fl_selection_set_len(s), 3);
+    EXPECT_TRUE(fl_selection_set_contains(s, 10));
+    EXPECT_TRUE(fl_selection_set_contains(s, 30));
     const u64 ids2[] = { 99 }; // set_all clears the set, then inserts everything
-    selection_set_set_all(s, ids2, 1);
-    EXPECT_EQ((int)selection_set_len(s), 1);
-    EXPECT_TRUE(selection_set_contains(s, 99));
-    EXPECT_FALSE(selection_set_contains(s, 10));
-    selection_set_clear_all(s);
-    EXPECT_EQ((int)selection_set_len(s), 0);
-    selection_set_destroy(s);
+    fl_selection_set_set_all(s, ids2, 1);
+    EXPECT_EQ((int)fl_selection_set_len(s), 1);
+    EXPECT_TRUE(fl_selection_set_contains(s, 99));
+    EXPECT_FALSE(fl_selection_set_contains(s, 10));
+    fl_selection_set_clear_all(s);
+    EXPECT_EQ((int)fl_selection_set_len(s), 0);
+    fl_selection_set_destroy(s);
 }
 
 UTEST(selection, copy_ids_snapshot) {
-    FlSelectionSet* s = selection_set_create(0);
+    FlSelectionSet* s = fl_selection_set_create(0);
     const u64 ids[] = { 1, 2, 3, 4 };
-    selection_set_set_all(s, ids, 4);
+    fl_selection_set_set_all(s, ids, 4);
     u64 out[8] = { 0 };
-    u64 n = selection_set_copy_ids(s, out, 8);
+    u64 n = fl_selection_set_copy_ids(s, out, 8);
     EXPECT_EQ((int)n, 4);
     u64 sum = 0; // the order is unspecified, so compare the sum
     for (u64 i = 0; i < n; i++) {
         sum += out[i];
     }
     EXPECT_EQ((int)sum, 10);
-    EXPECT_EQ((int)selection_set_copy_ids(s, out, 2), 2);
-    EXPECT_EQ((int)selection_set_copy_ids(s, nullptr, 0), 0); // with no buffer it returns 0
-    selection_set_destroy(s);
+    EXPECT_EQ((int)fl_selection_set_copy_ids(s, out, 2), 2);
+    EXPECT_EQ((int)fl_selection_set_copy_ids(s, nullptr, 0), 0); // with no buffer it returns 0
+    fl_selection_set_destroy(s);
 }
 
 UTEST(selection, apply_set_one_no_enumeration_needed) {
-    FlSelectionSet* s = selection_set_create(0);
+    FlSelectionSet* s = fl_selection_set_create(0);
     FlSelectionRequest reqs[] = {
         { .kind = FlSelectionRequestKind_SetOne, .id = 5, .selected = true },
         { .kind = FlSelectionRequestKind_SetOne, .id = 6, .selected = true },
         { .kind = FlSelectionRequestKind_SetOne, .id = 5, .selected = false },
     };
-    selection_set_apply(s, reqs, 3, nullptr, 0); // SetOne and ClearAll do not need the ordered list
-    EXPECT_FALSE(selection_set_contains(s, 5));
-    EXPECT_TRUE(selection_set_contains(s, 6));
-    EXPECT_EQ((int)selection_set_len(s), 1);
-    selection_set_destroy(s);
+    fl_selection_set_apply(s, reqs, 3, nullptr, 0); // SetOne and ClearAll do not need the ordered list
+    EXPECT_FALSE(fl_selection_set_contains(s, 5));
+    EXPECT_TRUE(fl_selection_set_contains(s, 6));
+    EXPECT_EQ((int)fl_selection_set_len(s), 1);
+    fl_selection_set_destroy(s);
 }
 
 UTEST(selection, apply_sequence_is_semantics) {
-    FlSelectionSet* s = selection_set_create(0);
-    selection_set_set(s, 100, true);
-    selection_set_set(s, 200, true);
+    FlSelectionSet* s = fl_selection_set_create(0);
+    fl_selection_set_set(s, 100, true);
+    fl_selection_set_set(s, 200, true);
     FlSelectionRequest reqs[] = {
         { .kind = FlSelectionRequestKind_ClearAll },
         { .kind = FlSelectionRequestKind_SetOne, .id = 7, .selected = true },
     };
-    selection_set_apply(s, reqs, 2, nullptr, 0);
-    EXPECT_EQ((int)selection_set_len(s), 1);
-    EXPECT_TRUE(selection_set_contains(s, 7));
-    selection_set_destroy(s);
+    fl_selection_set_apply(s, reqs, 2, nullptr, 0);
+    EXPECT_EQ((int)fl_selection_set_len(s), 1);
+    EXPECT_TRUE(fl_selection_set_contains(s, 7));
+    fl_selection_set_destroy(s);
 }
 
 UTEST(selection, apply_set_all_resolves_from_ordered_ids) {
-    FlSelectionSet* s = selection_set_create(0);
+    FlSelectionSet* s = fl_selection_set_create(0);
     const u64 model[] = { 11, 22, 33 };
     FlSelectionRequest sel_all = { .kind = FlSelectionRequestKind_SetAll, .selected = true };
-    selection_set_apply(s, &sel_all, 1, model, 3);
-    EXPECT_EQ((int)selection_set_len(s), 3);
-    EXPECT_TRUE(selection_set_contains(s, 22));
+    fl_selection_set_apply(s, &sel_all, 1, model, 3);
+    EXPECT_EQ((int)fl_selection_set_len(s), 3);
+    EXPECT_TRUE(fl_selection_set_contains(s, 22));
     FlSelectionRequest desel_all = { .kind = FlSelectionRequestKind_SetAll, .selected = false };
-    selection_set_apply(s, &desel_all, 1, model, 3);
-    EXPECT_EQ((int)selection_set_len(s), 0);
-    selection_set_destroy(s);
+    fl_selection_set_apply(s, &desel_all, 1, model, 3);
+    EXPECT_EQ((int)fl_selection_set_len(s), 0);
+    fl_selection_set_destroy(s);
 }
 
 UTEST(selection, apply_range_spans_offscreen_ids) {
     // apply walks the full ordered model and not the visible window, so a range covers rows a virtualized List
     // never emitted.
-    FlSelectionSet* s = selection_set_create(0);
+    FlSelectionSet* s = fl_selection_set_create(0);
     const u64 model[] = { 10, 20, 30, 40, 50 };
     FlSelectionRequest r = { .kind = FlSelectionRequestKind_SetRange, .id = 20, .to_id = 40, .selected = true };
-    selection_set_apply(s, &r, 1, model, 5);
+    fl_selection_set_apply(s, &r, 1, model, 5);
     expect_non_members(utest_result, s, IDS(10, 50));
     expect_members(utest_result, s, IDS(20, 30, 40));
-    EXPECT_EQ((int)selection_set_len(s), 3);
-    selection_set_destroy(s);
+    EXPECT_EQ((int)fl_selection_set_len(s), 3);
+    fl_selection_set_destroy(s);
 }
 
 UTEST(selection, apply_range_is_direction_agnostic) {
-    FlSelectionSet* s = selection_set_create(0);
+    FlSelectionSet* s = fl_selection_set_create(0);
     const u64 model[] = { 10, 20, 30, 40, 50 };
     FlSelectionRequest r = { .kind = FlSelectionRequestKind_SetRange, .id = 40, .to_id = 20, .selected = true };
-    selection_set_apply(s, &r, 1, model, 5);
-    EXPECT_EQ((int)selection_set_len(s), 3);
+    fl_selection_set_apply(s, &r, 1, model, 5);
+    EXPECT_EQ((int)fl_selection_set_len(s), 3);
     expect_members(utest_result, s, IDS(20, 30, 40));
-    selection_set_destroy(s);
+    fl_selection_set_destroy(s);
 }
 
 UTEST(selection, apply_range_deselect_and_single_endpoint) {
-    FlSelectionSet* s = selection_set_create(0);
+    FlSelectionSet* s = fl_selection_set_create(0);
     const u64 model[] = { 1, 2, 3, 4, 5 };
-    selection_set_set_all(s, model, 5);
+    fl_selection_set_set_all(s, model, 5);
     FlSelectionRequest deselect = { .kind = FlSelectionRequestKind_SetRange, .id = 2, .to_id = 4, .selected = false };
-    selection_set_apply(s, &deselect, 1, model, 5);
+    fl_selection_set_apply(s, &deselect, 1, model, 5);
     expect_members(utest_result, s, IDS(1, 5));
     expect_non_members(utest_result, s, IDS(2, 3, 4));
     FlSelectionRequest one = { .kind = FlSelectionRequestKind_SetRange, .id = 3, .to_id = 3, .selected = true };
-    selection_set_apply(s, &one, 1, model, 5);
-    EXPECT_TRUE(selection_set_contains(s, 3));
-    EXPECT_EQ((int)selection_set_len(s), 3); // {1, 3, 5}
-    selection_set_destroy(s);
+    fl_selection_set_apply(s, &one, 1, model, 5);
+    EXPECT_TRUE(fl_selection_set_contains(s, 3));
+    EXPECT_EQ((int)fl_selection_set_len(s), 3); // {1, 3, 5}
+    fl_selection_set_destroy(s);
 }
 
 UTEST(selection, apply_range_accepts_id_zero) {
-    FlSelectionSet* s = selection_set_create(0);
+    FlSelectionSet* s = fl_selection_set_create(0);
     const u64 model[] = { 0, 1, 2, 3 };
     FlSelectionRequest r = { .kind = FlSelectionRequestKind_SetRange, .id = 0, .to_id = 2, .selected = true };
-    selection_set_apply(s, &r, 1, model, 4);
-    EXPECT_EQ((int)selection_set_len(s), 3);
-    EXPECT_TRUE(selection_set_contains(s, 0));
-    selection_set_destroy(s);
+    fl_selection_set_apply(s, &r, 1, model, 4);
+    EXPECT_EQ((int)fl_selection_set_len(s), 3);
+    EXPECT_TRUE(fl_selection_set_contains(s, 0));
+    fl_selection_set_destroy(s);
 }
 
 #ifdef NDEBUG
 UTEST(selection, apply_range_missing_endpoint_is_noop_in_release) {
     // A missing endpoint is an app bug. Debug builds assert, and release builds apply nothing.
-    FlSelectionSet* s = selection_set_create(0);
+    FlSelectionSet* s = fl_selection_set_create(0);
     const u64 model[] = { 1, 2, 3 };
     FlSelectionRequest r = { .kind = FlSelectionRequestKind_SetRange, .id = 2, .to_id = 99, .selected = true };
-    selection_set_apply(s, &r, 1, model, 3);
-    EXPECT_EQ((int)selection_set_len(s), 0);
-    selection_set_destroy(s);
+    fl_selection_set_apply(s, &r, 1, model, 3);
+    EXPECT_EQ((int)fl_selection_set_len(s), 0);
+    fl_selection_set_destroy(s);
 }
 #endif
 
 UTEST(selection, apply_rows_reads_ids_from_item_descriptors) {
-    FlSelectionSet* s = selection_set_create(0);
+    FlSelectionSet* s = fl_selection_set_create(0);
     const FlListItem items[] = { { .id = 10 }, { .id = 20 }, { .id = 30 }, { .id = 40 } };
     ListRows rows = list_rows_from_items(items, 4);
 
     FlSelectionRequest range = { .kind = FlSelectionRequestKind_SetRange, .id = 30, .to_id = 20, .selected = true };
     selection_set_apply_rows(s, &range, 1, &rows);
-    EXPECT_EQ((int)selection_set_len(s), 2);
-    EXPECT_TRUE(selection_set_contains(s, 20));
-    EXPECT_TRUE(selection_set_contains(s, 30));
+    EXPECT_EQ((int)fl_selection_set_len(s), 2);
+    EXPECT_TRUE(fl_selection_set_contains(s, 20));
+    EXPECT_TRUE(fl_selection_set_contains(s, 30));
 
     FlSelectionRequest all = { .kind = FlSelectionRequestKind_SetAll, .selected = true };
     selection_set_apply_rows(s, &all, 1, &rows);
-    EXPECT_EQ((int)selection_set_len(s), 4);
+    EXPECT_EQ((int)fl_selection_set_len(s), 4);
 
     ListRows none = list_rows_from_items(nullptr, 4);
     selection_set_apply_rows(s, &all, 1, &none);
-    EXPECT_EQ((int)selection_set_len(s), 0);
-    selection_set_destroy(s);
+    EXPECT_EQ((int)fl_selection_set_len(s), 0);
+    fl_selection_set_destroy(s);
 }
 
 // The scroll and virtualization math in ui/scroll_core.c, shared by ui_scroll, list_uniform and content_view.

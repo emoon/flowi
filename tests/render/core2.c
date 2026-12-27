@@ -668,7 +668,7 @@ typedef struct RenderImages {
 } RenderImages;
 
 static void render_images_cleanup(RenderImages* imgs) {
-    ui_background_set(IMAGE_HANDLE_INVALID);
+    fl_background_set(IMAGE_HANDLE_INVALID);
     const ImageHandle handles[] = { imgs->fg, imgs->bg_curr, imgs->bg_prev };
     for (size_t i = 0; i < sizeof_array(handles); ++i) {
         if (handles[i] != IMAGE_HANDLE_INVALID) {
@@ -765,7 +765,7 @@ static void check_background_blend(int* utest_result, FlUiCtx* ctx, ImageHandle 
     u8 blend_px[3][3];
     const u8 blend_t[3] = { 0, 255, 128 };
     for (int i = 0; i < 3; i++) {
-        ui_background_set_blend(bg_prev, bg_curr, blend_t[i]);
+        fl_background_set_blend(bg_prev, bg_curr, blend_t[i]);
         ui_update_begin(ctx);
         ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {} // background only
         ui_update_end(ctx, 1.0f / 60.0f);
@@ -820,9 +820,9 @@ UTEST(render, primitives_and_background_blend) {
 
     // Frame 1: the full primitive set drawn over a single background image composited with alpha over the clear
     // color. This is the only path that reads background.alpha and the clear color.
-    ui_background_set_clear_color(10, 12, 16);
-    ui_background_set(bg_curr);
-    ui_background_set_alpha(200);
+    fl_background_set_clear_color(10, 12, 16);
+    fl_background_set(bg_curr);
+    fl_background_set_alpha(200);
     emit_primitives_frame(utest_result, ctx, &(PrimitiveImages) { fg_image, dyn_rgba, dyn_alpha });
     RETURN_IF_FAILED();
 
@@ -1017,8 +1017,8 @@ static void non16_fill_path(const Non16Pass* pass) {
     Non16Result* r = pass->result;
     const int W = pass->w;
     const int ry = pass->h / 2;
-    ui_background_set(IMAGE_HANDLE_INVALID);
-    ui_background_set_clear_color(10, 12, 16);
+    fl_background_set(IMAGE_HANDLE_INVALID);
+    fl_background_set_clear_color(10, 12, 16);
     ui_update_begin(pass->ctx);
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }, .color = ui_color(200, 40, 50, 255)) {
     }
@@ -1045,7 +1045,7 @@ static void non16_fill_path(const Non16Pass* pass) {
 static void non16_crossfade_path(const Non16Pass* pass, ImageHandle bg_prev, ImageHandle bg_curr) {
     Non16Result* r = pass->result;
     const int ry = pass->h / 2;
-    ui_background_set_blend(bg_prev, bg_curr, 128);
+    fl_background_set_blend(bg_prev, bg_curr, 128);
     ui_update_begin(pass->ctx);
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {} // background only
     ui_update_end(pass->ctx, 1.0f / 60.0f);
@@ -1096,7 +1096,7 @@ static void non16_width_pass(const Non16Pass* pass) {
 
     // On every iteration, pass or fail, restore the fixture surface, release the iteration's images and destroy
     // the temporary surface.
-    ui_background_set(IMAGE_HANDLE_INVALID);
+    fl_background_set(IMAGE_HANDLE_INVALID);
     if (bg_prev != IMAGE_HANDLE_INVALID) {
         image_free(bg_prev);
     }
@@ -1167,7 +1167,7 @@ UTEST(render, viewport3d_software_placeholder) {
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
 
     render_set_layout_1080p(ctx);
-    ui_background_set_clear_color(5, 7, 11);
+    fl_background_set_clear_color(5, 7, 11);
 
     ASSERT_TRUE_MSG(ctx->shared->renderer.viewport3d_submit == nullptr,
                     "the software backend must not bind the 3D seam");

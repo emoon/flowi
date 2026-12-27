@@ -425,8 +425,8 @@ void canvas_fixture_reset(FlUiCtx* ctx) {
     ctx->layout_height = 1080.0f;
     ui_set_scale(1.0f, 1.0f); // clears any fractional scale an earlier case left
     Clay_SetLayoutDimensions((Clay_Dimensions) { .width = 1920.0f, .height = 1080.0f });
-    ui_background_set(IMAGE_HANDLE_INVALID); // drops any image or crossfade from earlier cases and resets alpha
-    ui_background_set_clear_color(12, 12, 14);
+    fl_background_set(IMAGE_HANDLE_INVALID); // drops any image or crossfade from earlier cases and resets alpha
+    fl_background_set_clear_color(12, 12, 14);
 }
 
 static bool render_command_is_border(int index, UiRenderCommand* cmd) {

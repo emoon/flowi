@@ -530,14 +530,14 @@ UTEST(render, unemitted_non_modal_popup_and_menu_scopes_auto_release) {
 
     const FlLayoutId menu_id = FL_ID("auto_release_menu");
     const u32 menu_scope = ui_layout_id_to_clay_id(menu_id);
-    ui_menu_open_impl(menu_id, (FlVec2) { 20.0f, 20.0f });
+    fl_menu_open(menu_id, (FlVec2) { 20.0f, 20.0f });
     render_context_menu_frame(ctx, menu_id, true);
     ASSERT_EQ_MSG(ctx->popup_focus_scope_id, menu_scope, "context menu arms its focus scope");
-    ASSERT_TRUE_MSG(ui_menu_is_open_impl(menu_id), "context menu is open while emitted");
+    ASSERT_TRUE_MSG(fl_menu_is_open(menu_id), "context menu is open while emitted");
 
     render_context_menu_frame(ctx, menu_id, false);
     ASSERT_EQ_MSG(ctx->popup_focus_scope_id, 0u, "omitting the context menu releases its focus scope at frame end");
-    ASSERT_FALSE_MSG(ui_menu_is_open_impl(menu_id), "omitting the context menu also closes shared menu state");
+    ASSERT_FALSE_MSG(fl_menu_is_open(menu_id), "omitting the context menu also closes shared menu state");
 
     // Modal opening over an omitted popup releases the stale popup scope and arms the modal on the next frame.
     const FlLayoutId modal_scope = FL_ID("auto_release_modal");
@@ -552,13 +552,13 @@ UTEST(render, unemitted_non_modal_popup_and_menu_scopes_auto_release) {
     fl_modal_close();
 
     // Modal opening over an omitted context menu releases both the focus scope and shared menu state.
-    ui_menu_open_impl(menu_id, (FlVec2) { 20.0f, 20.0f });
+    fl_menu_open(menu_id, (FlVec2) { 20.0f, 20.0f });
     render_context_menu_frame(ctx, menu_id, true);
     ASSERT_EQ_MSG(ctx->popup_focus_scope_id, menu_scope, "context menu owns focus before modal opens");
     render_modal_only_frame(ctx, modal_scope);
     ASSERT_EQ_MSG(ctx->popup_focus_scope_id, 0u,
                   "unemitted context menu releases at frame end even when a modal is active");
-    ASSERT_FALSE_MSG(ui_menu_is_open_impl(menu_id), "omitted context menu closes shared menu state under a modal");
+    ASSERT_FALSE_MSG(fl_menu_is_open(menu_id), "omitted context menu closes shared menu state under a modal");
     render_modal_only_frame(ctx, modal_scope);
     ASSERT_EQ_MSG(ctx->popup_focus_scope_id, modal_scope_hash, "modal arms focus after stale context menu closes");
 
@@ -720,7 +720,7 @@ UTEST(render, layout_checkpoint_unwinds_composite_scopes) {
     fl_scroll_area_begin(ID("cp_comp_scroll"), (FlScrollAreaConfig) { .sizing = { sizing_grow(), sizing_grow() } });
     fl_layout_start_auto();
     fl_layout_configure((FlLayoutConfig) { .sizing = { sizing_fixed(20), sizing_fixed(20) } });
-    ui_popup_begin(ID("cp_comp_popup"), (FlPopupConfig) { .anchor = FlPopupAnchor_Point });
+    fl_popup_begin(ID("cp_comp_popup"), (FlPopupConfig) { .anchor = FlPopupAnchor_Point });
     fl_layout_start(ID("cp_comp_in_popup"));
     fl_layout_configure((FlLayoutConfig) { .sizing = { sizing_fixed(16), sizing_fixed(16) } });
     fl_modal_begin(ID("cp_comp_modal"));
@@ -814,16 +814,16 @@ UTEST(render, layout_checkpoint_unwinds_submenu_menubar_dock_and_same_depth) {
     ui_update_begin(ctx);
     fl_layout_start(ID("cp_menu_root"));
     fl_layout_configure((FlLayoutConfig) { .sizing = { sizing_grow(), sizing_grow() } });
-    if (ui_menu_begin_impl(menu_id, (FlMenuConfig) { 0 })) {
+    if (fl_menu_begin_impl(menu_id, (FlMenuConfig) { 0 })) {
         const FlLayoutCheckpoint cp_in_menu = fl_layout_checkpoint();
-        if (ui_submenu_begin_impl(FL_S("Sub"), (FlSubmenuConfig) { 0 })) {
+        if (fl_submenu_begin_impl(FL_S("Sub"), (FlSubmenuConfig) { 0 })) {
             fl_layout_start_auto();
             fl_layout_configure((FlLayoutConfig) { .sizing = { sizing_fixed(10), sizing_fixed(10) } });
         }
         fl_layout_unwind_to(cp_in_menu);
         ASSERT_EQ_MSG(ctx->menu_frame.build_level, 0, "unwinding submenu restores menu build_level");
-        ui_menu_item_impl(FL_S("After"), (FlMenuItemConfig) { 0 });
-        ui_menu_end_impl();
+        fl_menu_item_impl(FL_S("After"), (FlMenuItemConfig) { 0 });
+        fl_menu_end();
     }
     fl_layout_end();
 
@@ -839,7 +839,7 @@ UTEST(render, layout_checkpoint_unwinds_submenu_menubar_dock_and_same_depth) {
 
     ui_update_end(ctx, 1.0f / 60.0f);
     ASSERT_EQ_MSG(ctx->clay_error_count, 0u, "submenu + same-depth unwind leaves frame balanced");
-    ui_popup_close_scope(menu_id);
+    fl_popup_close_scope(menu_id);
 
     // Frame 2: menubar with active dropdown + unclosed dock panel.
     const FlLayoutId bar_id = ID("cp_menubar");
@@ -854,7 +854,7 @@ UTEST(render, layout_checkpoint_unwinds_submenu_menubar_dock_and_same_depth) {
 
     ui_update_begin(ctx);
     const FlLayoutCheckpoint cp_bar = fl_layout_checkpoint();
-    ui_menubar_begin_impl(bar_id, (FlMenuBarConfig) { 0 });
+    fl_menubar_begin_impl(bar_id, (FlMenuBarConfig) { 0 });
     fl_layout_unwind_to(cp_bar);
     const bool bar_clean = ctx->menu_frame.menubar_scope == 0 && ctx->current_popup_scope_id == 0
                            && ctx->popup_focus_scope_id == 0 && scope_depths_match(ctx, 0u, 0u);
@@ -918,7 +918,7 @@ UTEST(render, layout_checkpoint_focus_restore_modal_close_and_context_menu) {
 
     ui_update_begin(ctx);
     const FlLayoutCheckpoint cp_ctx = fl_layout_checkpoint();
-    ASSERT_TRUE_MSG(ui_menu_begin_impl(menu_id, (FlMenuConfig) { 0 }), "context menu opens");
+    ASSERT_TRUE_MSG(fl_menu_begin_impl(menu_id, (FlMenuConfig) { 0 }), "context menu opens");
     fl_layout_unwind_to(cp_ctx);
     const bool menu_restored = ctx->popup_focus_scope_id == 0 && ctx->saved_focused_id == 0
                                && !ctx->popup_focus_scope_emitted && ctx->current_popup_scope_id == 0;

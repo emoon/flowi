@@ -77,7 +77,7 @@ static void popup_mark_emitted(FlUiCtx* ctx, u32 popup_id, bool matches_active_s
     }
 }
 
-void ui_popup_begin(FlLayoutId anchor_id, FlPopupConfig config) {
+void fl_popup_begin(FlLayoutId anchor_id, FlPopupConfig config) {
     FlUiCtx* ctx = g_ui_ctx;
 
     u32 anchor_widget_id = ui_layout_id_to_clay_id(anchor_id);
@@ -130,7 +130,7 @@ void ui_popup_unwind_top(FlUiCtx* ctx, UiScopeFocusSnapshot snap) {
     }
 }
 
-void ui_popup_end(void) {
+void fl_popup_end(void) {
     FlUiCtx* ctx = g_ui_ctx;
     UiScopeEntry entry = { 0 };
     bool found = ui_scope_pop(ctx, UiScope_Popup, &entry);
@@ -144,19 +144,19 @@ void ui_popup_end(void) {
     ctx->rendering_popup = found ? entry.focus.rendering_popup : false;
 }
 
-bool ui_popup_was_closed(void) {
+bool fl_popup_was_closed(void) {
     return g_ui_ctx->popup_closed_this_frame;
 }
 
-u32 ui_popup_closed_scope_id(void) {
+FlElementId fl_popup_closed_scope_id(void) {
     return g_ui_ctx->popup_closed_scope_id;
 }
 
-u32 ui_popup_active_scope_id(void) {
+FlElementId fl_popup_active_scope_id(void) {
     return g_ui_ctx->popup_focus_scope_id;
 }
 
-void ui_popup_close_scope(FlLayoutId anchor_id) {
+void fl_popup_close_scope(FlLayoutId anchor_id) {
     FlUiCtx* ctx = g_ui_ctx;
     u32 scope = ui_layout_id_to_clay_id(anchor_id);
     if (scope == 0 || ctx->popup_focus_scope_id != scope) {

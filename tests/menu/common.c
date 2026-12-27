@@ -26,8 +26,8 @@ void menu_frame(void* user_data) {
         }
     }
 
-    // Read after the block, so an item close or dismissal inside ui_menu_end shows on this tick.
-    st->menu_open = ui_menu_is_open_impl(k_menu_id);
+    // Read after the block, so an item close or dismissal inside fl_menu_end shows on this tick.
+    st->menu_open = fl_menu_is_open(k_menu_id);
 }
 
 // The center of the laid-out item with this id, or false if it has no size yet.

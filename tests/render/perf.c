@@ -281,8 +281,8 @@ UTEST(perf_fence, scene_dyn_images) {
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
 
     render_set_layout(ctx, 1920.0f, 1080.0f);
-    ui_background_set(IMAGE_HANDLE_INVALID);
-    ui_background_set_clear_color(20, 20, 24);
+    fl_background_set(IMAGE_HANDLE_INVALID);
+    fl_background_set_clear_color(20, 20, 24);
 
     // k_png_red is a 4x4 RGB PNG. Drawing it at 16x16, where dst differs from the source width, takes the
     // scaled-texture path.
@@ -349,8 +349,8 @@ static void gallery_prepare_lists(GalleryState* g, int n) {
                              .label = (FlString) { .data = s_gallery_decl_label_buf[i], .length = (u32)len },
                              .icon = FL_IMAGE_HANDLE_INVALID };
     }
-    g->list_sel = selection_set_create(64);
-    g->decl_sel = selection_set_create(16);
+    g->list_sel = fl_selection_set_create(64);
+    g->decl_sel = fl_selection_set_create(16);
 }
 
 static void gallery_menubar(GalleryState* g) {
@@ -542,8 +542,8 @@ static void scene_widget_gallery(FlUiCtx* ctx, int n) {
 
     ui_update_end(ctx, 1.0f / 60.0f);
 
-    selection_set_destroy(g.list_sel);
-    selection_set_destroy(g.decl_sel);
+    fl_selection_set_destroy(g.list_sel);
+    fl_selection_set_destroy(g.decl_sel);
 }
 
 #undef GALLERY_SECTION

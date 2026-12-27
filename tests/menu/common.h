@@ -9,7 +9,7 @@
 // click path.
 typedef struct MenuTestState {
     FlUiCtx* ctx;
-    bool menu_open; // ui_menu_is_open read after the menu block on the last tick, so after any dismissal
+    bool menu_open; // fl_menu_is_open read after the menu block on the last tick, so after any dismissal
     bool cut_clicked;
     bool stay_clicked;
     bool disabled_clicked;

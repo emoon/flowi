@@ -44,7 +44,7 @@ static void menu_tall_frame(void* user_data) {
         }
     }
 
-    st->menu_open = ui_menu_is_open_impl(k_menu_id);
+    st->menu_open = fl_menu_is_open(k_menu_id);
 }
 
 // A right-click opens the chain without opening a submenu. Dwell needs a stationary hover, which this is not.

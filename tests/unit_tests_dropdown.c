@@ -860,7 +860,7 @@ UTEST(dropdown, ignores_clicks_under_foreign_popup_menu_or_modal) {
     ASSERT_TRUE_CHECKS(TRUE_CHECK(!st.dropdown_open, "programmatic open under a foreign popup is forced closed"),
                        TRUE_CHECK(st.scope_after_dropdown == popup_scope, "enclosing popup scope stays intact"));
 
-    ui_popup_close_scope(k_foreign_popup_id);
+    fl_popup_close_scope(k_foreign_popup_id);
     ASSERT_EQ_MSG(st.ctx->popup_focus_scope_id, 0u, "popup scope closed before modal case");
 
     // 2. Inside a modal: trigger clicks and programmatic opens are ignored while modal focus stays intact.
@@ -883,7 +883,7 @@ UTEST(dropdown, ignores_clicks_under_foreign_popup_menu_or_modal) {
 
     // 3. While a foreign context menu owns focus: programmatic opens and trigger clicks keep the dropdown closed.
     st.mode = ForeignScope_Menu;
-    ui_menu_open_impl(k_foreign_menu_id, (FlVec2) { 220.0f, 220.0f });
+    fl_menu_open(k_foreign_menu_id, (FlVec2) { 220.0f, 220.0f });
     for_count(i, 3) {
         fl_app_tick(app, &st, foreign_dropdown_frame);
     }
@@ -897,7 +897,7 @@ UTEST(dropdown, ignores_clicks_under_foreign_popup_menu_or_modal) {
     ASSERT_TRUE_MSG(foreign_dropdown_click_trigger(app, &st), "trigger outside menu was laid out");
     ASSERT_FALSE_MSG(st.dropdown_open, "clicking dropdown trigger under a context menu does not open it");
 
-    ui_menu_close_impl(k_foreign_menu_id);
+    fl_menu_close(k_foreign_menu_id);
     fl_app_destroy(app);
 }
 
@@ -1252,7 +1252,7 @@ static void autoclose_popup_frame(void* user_data) {
     st->ctx = g_ui_ctx;
 
     ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {
-        if (st->open && ui_popup_was_closed()) {
+        if (st->open && fl_popup_was_closed()) {
             st->open = false;
         }
         if (st->open) {
@@ -1268,8 +1268,8 @@ static void autoclose_popup_frame(void* user_data) {
         if (st->unwind_menu_takeover) {
             st->unwind_menu_takeover = false;
             FlLayoutCheckpoint cp = fl_layout_checkpoint();
-            ui_menu_open_impl(k_unwind_takeover_menu_id, (FlVec2) { 260.0f, 260.0f });
-            if (ui_menu_begin_impl(k_unwind_takeover_menu_id, (FlMenuConfig) { 0 })) {
+            fl_menu_open(k_unwind_takeover_menu_id, (FlVec2) { 260.0f, 260.0f });
+            if (fl_menu_begin_impl(k_unwind_takeover_menu_id, (FlMenuConfig) { 0 })) {
                 ui_menu_item(FL_S("UnwoundItem"));
                 fl_layout_unwind_to(cp);
             }

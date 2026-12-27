@@ -157,7 +157,7 @@ static void list_expose_cursor(FlListContext* self, const ListState* st, bool ha
 // Begin core, with the declarative face's policy toggles threaded in. The scoped face leaves them off for its
 // always-multi-select, always-reorderable behavior; ui_list forwards the FlListOpts choices.
 FlListRange list_begin_impl(FlListContext* self, ListBeginArgs args) {
-    // The slice is the model the List forwards to selection_set_apply; it must be present whenever the List is
+    // The slice is the model the List forwards to fl_selection_set_apply; it must be present whenever the List is
     // the one applying (non-null set). A no-selection caller (nullptr set) need not owe the slice.
     FL_ASSERT_DEBUG((args.set == nullptr || args.rows.count == 0 || args.rows.id_at != nullptr)
                     && "fl_list_begin: row ids required when set is non-null");
@@ -320,7 +320,7 @@ FlSignal list_item_begin_impl(FlListContext* self, u64 stable_id) {
     // Selected-ness is resolved purely by id membership in the caller's set (CONTEXT Selection Set), so a row
     // selected while off-screen highlights correctly once scrolled back into view. A nullptr set is never selected;
     // the app owns its own highlight on that path.
-    bool selected = (self->set != nullptr) && selection_set_contains(self->set, stable_id);
+    bool selected = (self->set != nullptr) && fl_selection_set_contains(self->set, stable_id);
 
     FlLayoutId item_id = list_open_row_wrapper(self, stable_id, selected);
     self->cell_cursor = 0.0f;

@@ -178,7 +178,7 @@ UTEST(list_scroll, scrollbar_drag_scrolls_without_selecting) {
     FlUiCtx* ctx = wheel_list_fixture();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
     const FlLayoutId list = ID("scrollbar_list");
-    FlSelectionSet* set = selection_set_create(0);
+    FlSelectionSet* set = fl_selection_set_create(0);
     const FlScrollbarDisplayMode mode = FlScrollbarDisplayMode_Always;
     const f32 bar_x = 294.0f;
 
@@ -198,10 +198,10 @@ UTEST(list_scroll, scrollbar_drag_scrolls_without_selecting) {
     const f64 max_scroll = (f64)WHEEL_LIST_ROWS * 26.0 - 100.0;
     const f64 offset = list_uniform_scroll_offset(ctx->list_uniform_ctx, list.name);
     ASSERT_TRUE_MSG(offset > max_scroll * 0.9, "dragging the thumb to the bottom scrolls to the end");
-    ASSERT_EQ_MSG((u64)0, selection_set_len(set), "a press on the scrollbar does not start a marquee");
+    ASSERT_EQ_MSG((u64)0, fl_selection_set_len(set), "a press on the scrollbar does not start a marquee");
 
     wheel_list_frame(ctx, list, (WheelListInput) { .mx = bar_x, .my = 158.0f, .scrollbar_mode = mode, .set = set });
-    selection_set_destroy(set);
+    fl_selection_set_destroy(set);
 }
 
 static f32 list_row_y(FlLayoutId list, u32 row) {
@@ -277,7 +277,7 @@ static u64 selected_after_drag_at(FlLayoutId list, f32 x) {
     if (ctx == nullptr) {
         return UINT64_MAX;
     }
-    FlSelectionSet* set = selection_set_create(0);
+    FlSelectionSet* set = fl_selection_set_create(0);
     WheelListInput in = { .mx = x, .my = 70.0f, .scrollbar_mode = FlScrollbarDisplayMode_Always, .set = set };
     for_count(i, 4) {
         wheel_list_frame(ctx, list, in);
@@ -295,8 +295,8 @@ static u64 selected_after_drag_at(FlLayoutId list, f32 x) {
     wheel_list_frame(ctx, list, in);
     ctx->input_state.mouse.buttons_released[FlMouseButton_Left] = false;
     wheel_list_frame(ctx, list, in);
-    const u64 selected = selection_set_len(set);
-    selection_set_destroy(set);
+    const u64 selected = fl_selection_set_len(set);
+    fl_selection_set_destroy(set);
     return selected;
 }
 

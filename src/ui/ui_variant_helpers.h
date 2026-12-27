@@ -45,7 +45,7 @@ FlWidgetColors fl_resolve_widget_colors(FlWidgetVariant variant, FlColor bg_over
 
 // Layer a sparse FlThemeOverride over a base theme: copy only the slots flagged in override->slots, inherit
 // every other slot from base. Returns the merged theme by value. The single merge primitive behind both scoped
-// subtree overrides (ui_theme_push) and per-widget state-slot overrides (FlWidgetConfig::theme_override), so a
+// subtree overrides (fl_theme_push) and per-widget state-slot overrides (FlWidgetConfig::theme_override), so a
 // widget override layers on top of whatever the subtree resolved to. A nullptr override (or one with no slots
 // flagged) returns a copy of base unchanged.
 

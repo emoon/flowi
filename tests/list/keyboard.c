@@ -73,7 +73,7 @@ UTEST(list_keyboard, arrows_move_focus_cursor_and_consume) {
     LIST_REQUIRE_FIXTURE(ctx);
     ListModel m;
     list_model_init(&m, ID("kb_arrows"), 100, 120.0f); // most of the 100 rows are virtualized away
-    m.set = selection_set_create(16);
+    m.set = fl_selection_set_create(16);
     FlListRange range = list_sel_setup(ctx, &m);
     ASSERT_TRUE_MSG(range.end < m.count, "viewport must virtualize: not all rows are emitted");
 
@@ -100,14 +100,14 @@ UTEST(list_keyboard, arrows_move_focus_cursor_and_consume) {
     r = kb_frame(ctx, &m, (KbInput) { .home = true }, nullptr);
     ASSERT_EQ_MSG((u64)1, r.focused_id, "Home jumps the cursor to the first row");
 
-    selection_set_destroy(m.set);
+    fl_selection_set_destroy(m.set);
 }
 
 UTEST(list_keyboard, enter_space_activate_cursor) {
     LIST_REQUIRE_FIXTURE(ctx);
     ListModel m;
     list_model_init(&m, ID("kb_activate"), 20, 240.0f);
-    m.set = selection_set_create(16);
+    m.set = fl_selection_set_create(16);
     list_sel_setup(ctx, &m);
     kb_focus_row(ctx, &m, 0); // cursor on id 1
 
@@ -123,7 +123,7 @@ UTEST(list_keyboard, enter_space_activate_cursor) {
     r = kb_frame(ctx, &m, (KbInput) { 0 }, nullptr);
     ASSERT_EQ_MSG((u64)0, r.activated_id, "no activation on an idle frame");
 
-    selection_set_destroy(m.set);
+    fl_selection_set_destroy(m.set);
 }
 
 // Shift+arrows extend the selection from the anchor, the row the cursor came from. The request holds only the
@@ -132,24 +132,24 @@ UTEST(list_keyboard, shift_arrows_extend_from_anchor) {
     LIST_REQUIRE_FIXTURE(ctx);
     ListModel m;
     list_model_init(&m, ID("kb_shift"), 100, 120.0f);
-    m.set = selection_set_create(16);
+    m.set = fl_selection_set_create(16);
     list_sel_setup(ctx, &m);
     kb_focus_row(ctx, &m, 0); // cursor + anchor on id 1, selection {1}
 
     const KbInput shift_down = { .nav_down = true, .modifiers = FlKeyModifier_Shift };
     FlListResult r = kb_frame(ctx, &m, shift_down, nullptr);
     ASSERT_EQ_MSG((u64)2, r.focused_id, "Shift+Down still moves the cursor");
-    ASSERT_EQ_MSG((u64)2, selection_set_len(m.set), "Shift+Down extends the selection to two rows");
-    ASSERT_TRUE_MSG(selection_set_contains(m.set, 1) && selection_set_contains(m.set, 2), "the span is {1,2}");
+    ASSERT_EQ_MSG((u64)2, fl_selection_set_len(m.set), "Shift+Down extends the selection to two rows");
+    ASSERT_TRUE_MSG(fl_selection_set_contains(m.set, 1) && fl_selection_set_contains(m.set, 2), "the span is {1,2}");
 
     r = kb_frame(ctx, &m, shift_down, nullptr);
-    ASSERT_EQ_MSG((u64)3, selection_set_len(m.set), "the anchor holds: the span grows to {1,2,3}");
-    ASSERT_TRUE_MSG(selection_set_contains(m.set, 1) && selection_set_contains(m.set, 3), "the span is {1,2,3}");
+    ASSERT_EQ_MSG((u64)3, fl_selection_set_len(m.set), "the anchor holds: the span grows to {1,2,3}");
+    ASSERT_TRUE_MSG(fl_selection_set_contains(m.set, 1) && fl_selection_set_contains(m.set, 3), "the span is {1,2,3}");
 
     r = kb_frame(ctx, &m, (KbInput) { .key_a = true, .modifiers = FlKeyModifier_Control }, nullptr);
-    ASSERT_EQ_MSG((u64)m.count, selection_set_len(m.set), "Ctrl+A selects every id in the ordered slice");
+    ASSERT_EQ_MSG((u64)m.count, fl_selection_set_len(m.set), "Ctrl+A selects every id in the ordered slice");
 
-    selection_set_destroy(m.set);
+    fl_selection_set_destroy(m.set);
 }
 
 // Navigating past the first or last row reports an edge flag and leaves the cursor at the boundary.
@@ -157,7 +157,7 @@ UTEST(list_keyboard, reports_edge_flags_at_bounds) {
     LIST_REQUIRE_FIXTURE(ctx);
     ListModel m;
     list_model_init(&m, ID("kb_edges"), 8, 240.0f); // all rows visible
-    m.set = selection_set_create(16);
+    m.set = fl_selection_set_create(16);
     list_sel_setup(ctx, &m);
     kb_focus_row(ctx, &m, 0); // cursor on id 1 (first row)
 
@@ -173,7 +173,7 @@ UTEST(list_keyboard, reports_edge_flags_at_bounds) {
     ASSERT_FALSE_MSG(r.nav_up_edge, "no top edge here");
     ASSERT_EQ_MSG((u64)m.count, r.focused_id, "the cursor stays on the last row at the bottom edge");
 
-    selection_set_destroy(m.set);
+    fl_selection_set_destroy(m.set);
 }
 
 // Type-ahead moves the cursor to the next row whose label matches the typed prefix. Repeating a single letter
@@ -182,7 +182,7 @@ UTEST(list_keyboard, type_ahead_jumps_and_cycles) {
     LIST_REQUIRE_FIXTURE(ctx);
     ListModel m;
     list_model_init(&m, ID("kb_typeahead"), 4, 240.0f);
-    m.set = selection_set_create(16);
+    m.set = fl_selection_set_create(16);
     // Two rows start with 'b', so the single-letter cycle can be seen.
     const FlString labels[4] = { FL_S("apple"), FL_S("banana"), FL_S("blueberry"), FL_S("cherry") };
     m.config.labels = labels;
@@ -199,7 +199,7 @@ UTEST(list_keyboard, type_ahead_jumps_and_cycles) {
     r = kb_frame(ctx, &m, type_b, nullptr);
     ASSERT_EQ_MSG((u64)2, r.focused_id, "the cycle wraps around");
 
-    selection_set_destroy(m.set);
+    fl_selection_set_destroy(m.set);
 }
 
 // Several characters typed in one frame match a longer prefix and skip rows that share only a shorter one.
@@ -207,7 +207,7 @@ UTEST(list_keyboard, type_ahead_matches_multibyte_prefix) {
     LIST_REQUIRE_FIXTURE(ctx);
     ListModel m;
     list_model_init(&m, ID("kb_prefix"), 3, 240.0f);
-    m.set = selection_set_create(16);
+    m.set = fl_selection_set_create(16);
     const FlString labels[3] = { FL_S("alpha"), FL_S("alpine"), FL_S("beta") };
     m.config.labels = labels;
     list_sel_setup(ctx, &m);
@@ -217,7 +217,7 @@ UTEST(list_keyboard, type_ahead_matches_multibyte_prefix) {
     FlListResult r = kb_frame(ctx, &m, (KbInput) { .text = FL_S("alpi") }, nullptr);
     ASSERT_EQ_MSG((u64)2, r.focused_id, "a multi-byte prefix narrows to the row that matches all of it");
 
-    selection_set_destroy(m.set);
+    fl_selection_set_destroy(m.set);
 }
 
 // One frame for the focus-request cases. When request is set it calls fl_list_request_focus(list, seed) just
@@ -269,7 +269,8 @@ static void focusreq_setup(FlUiCtx* ctx, const ListModel* m) {
 UTEST(list_focus_request, seeds_cursor_engages_focus_and_claims_ring) {
     LIST_REQUIRE_FIXTURE(ctx);
     ListModel m;
-    list_model_init(&m, ID("focusreq_seed"), 8, 240.0f); // all 8 rows are visible, so the seeded row's ring is on screen
+    list_model_init(&m, ID("focusreq_seed"), 8,
+                    240.0f); // all 8 rows are visible, so the seeded row's ring is on screen
     const u32 list_clay = ui_layout_id_to_clay_id(m.list);
     // The default theme has a border.focus color that is not transparent.
     ui_set_theme(ctx, nullptr);

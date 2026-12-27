@@ -148,7 +148,7 @@ static void set_span(FlSelectionSet* set, u64 first, u64 last, bool selected) {
     }
 }
 
-FlSelectionSet* selection_set_create(u32 initial_capacity) {
+FlSelectionSet* fl_selection_set_create(uint32_t initial_capacity) {
     FlArena* arena = arena_new();
     FlSelectionSet* set = arena_alloc_zero(arena, FlSelectionSet);
     set->arena = arena;
@@ -158,25 +158,25 @@ FlSelectionSet* selection_set_create(u32 initial_capacity) {
     return set;
 }
 
-void selection_set_destroy(FlSelectionSet* set) {
+void fl_selection_set_destroy(FlSelectionSet* set) {
     if (set) {
         fl_heap_free(set->ranges);
         fl_arena_destroy(set->arena);
     }
 }
 
-bool selection_set_contains(const FlSelectionSet* set, u64 id) {
+bool fl_selection_set_contains(FlSelectionSet* set, uint64_t id) {
     u64 at = first_ending_at_or_after(set, id);
     return at < set->count && set->ranges[at].first <= id;
 }
 
-void selection_set_set(FlSelectionSet* set, u64 id, bool selected) {
-    if (selection_set_contains(set, id) != selected) {
+void fl_selection_set_set(FlSelectionSet* set, uint64_t id, bool selected) {
+    if (fl_selection_set_contains(set, id) != selected) {
         set_span(set, id, id, selected);
     }
 }
 
-void selection_set_clear_all(FlSelectionSet* set) {
+void fl_selection_set_clear_all(FlSelectionSet* set) {
     set->count = 0;
     set->total = 0;
 }
@@ -187,8 +187,8 @@ static int compare_ids(const void* a, const void* b) {
     return (left > right) - (left < right);
 }
 
-void selection_set_set_all(FlSelectionSet* set, const u64* ids, u64 count) {
-    selection_set_clear_all(set);
+void fl_selection_set_set_all(FlSelectionSet* set, const uint64_t* ids, uint64_t count) {
+    fl_selection_set_clear_all(set);
     if (count == 0) {
         return;
     }
@@ -219,7 +219,7 @@ static void apply_rows_span(FlSelectionSet* set, const ListRows* rows, u32 lo, u
 }
 
 static void selection_select_all(FlSelectionSet* set, const ListRows* rows) {
-    selection_set_clear_all(set);
+    fl_selection_set_clear_all(set);
     if (!list_rows_have_ids(rows)) {
         return;
     }
@@ -244,19 +244,19 @@ static void selection_set_range(FlSelectionSet* set, const ListRows* rows, FlSel
 static void selection_apply_one(FlSelectionSet* set, const ListRows* rows, FlSelectionRequest req) {
     switch (req.kind) {
         case FlSelectionRequestKind_ClearAll:
-            selection_set_clear_all(set);
+            fl_selection_set_clear_all(set);
             break;
 
         case FlSelectionRequestKind_SetAll:
             if (req.selected) {
                 selection_select_all(set, rows);
             } else {
-                selection_set_clear_all(set);
+                fl_selection_set_clear_all(set);
             }
             break;
 
         case FlSelectionRequestKind_SetOne:
-            selection_set_set(set, req.id, req.selected);
+            fl_selection_set_set(set, req.id, req.selected);
             break;
 
         case FlSelectionRequestKind_SetRange:
@@ -272,17 +272,17 @@ void selection_set_apply_rows(FlSelectionSet* set, const FlSelectionRequest* req
     }
 }
 
-void selection_set_apply(FlSelectionSet* set, const FlSelectionRequest* reqs, u64 req_count, const u64* ordered_ids,
-                         u64 id_count) {
+void fl_selection_set_apply(FlSelectionSet* set, const FlSelectionRequest* reqs, uint64_t req_count,
+                            const uint64_t* ordered_ids, uint64_t id_count) {
     ListRows rows = list_rows_from_ids(ordered_ids, nullptr, (u32)id_count);
     selection_set_apply_rows(set, reqs, req_count, &rows);
 }
 
-u64 selection_set_len(const FlSelectionSet* set) {
+uint64_t fl_selection_set_len(FlSelectionSet* set) {
     return set->total;
 }
 
-u64 selection_set_copy_ids(const FlSelectionSet* set, u64* out, u64 cap) {
+uint64_t fl_selection_set_copy_ids(FlSelectionSet* set, uint64_t* out, uint64_t cap) {
     u64 written = 0;
     if (out == nullptr) {
         return 0;
@@ -322,7 +322,7 @@ void selection_set_shift(FlSelectionSet* set, u64 after_id, u64 removed, u64 add
     SelectionRange* old = fl_heap_alloc(old_count * sizeof(SelectionRange));
     FL_ASSERT(old != nullptr);
     memcpy(old, set->ranges, old_count * sizeof(SelectionRange));
-    selection_set_clear_all(set);
+    fl_selection_set_clear_all(set);
     for_count(i, old_count) {
         shift_range(set, old[i], after_id, removed, added);
     }

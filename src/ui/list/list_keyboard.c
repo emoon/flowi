@@ -80,7 +80,7 @@ static bool activation_pressed(const FlListContext* self) {
 }
 
 // Extend the selection from the anchor to the new cursor (an endpoint-only range, which survives virtualization
-// through selection_set_apply). The anchor stays put so a continued shift-arrow re-ranges from the same pivot.
+// through fl_selection_set_apply). The anchor stays put so a continued shift-arrow re-ranges from the same pivot.
 static void extend_selection(FlListContext* self, ListState* st, i32 cur, u64 new_id) {
     u64 anchor = st->anchor_id;
     if (list_index_of_id(self, anchor) < 0) {

@@ -38,11 +38,11 @@ static DropTarget drop_target_for(const FlListContext* self, u32 ins) {
 // selected (dragging any selected row drags all of them), else just the pressed row. Recomputed each frame. The
 // selection cannot change while the drag holds (row clicks are suppressed), so the set is stable across the gesture.
 static const u64* collect_from_ids(FlListContext* self, u64 press_id, u32* out_count) {
-    if (self->set != nullptr && selection_set_contains(self->set, press_id)) {
-        u64 n = selection_set_len(self->set);
+    if (self->set != nullptr && fl_selection_set_contains(self->set, press_id)) {
+        u64 n = fl_selection_set_len(self->set);
         if (n > 0) {
             u64* buf = arena_alloc_array(self->ui_ctx->render_frame_allocator, u64, n);
-            *out_count = (u32)selection_set_copy_ids(self->set, buf, n);
+            *out_count = (u32)fl_selection_set_copy_ids(self->set, buf, n);
             return buf;
         }
     }

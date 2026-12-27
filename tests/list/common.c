@@ -40,8 +40,8 @@ static FlListResult list_emit_rows(const ListModel* model, const ListFrameOpts* 
 }
 
 FlListResult list_emit_frame(FlUiCtx* ctx, const ListModel* model, const ListFrameOpts* opts) {
-    ui_background_set(IMAGE_HANDLE_INVALID);
-    ui_background_set_clear_color(12, 12, 14);
+    fl_background_set(IMAGE_HANDLE_INVALID);
+    fl_background_set_clear_color(12, 12, 14);
 
     FlListResult result = { 0 };
     ui_update_begin(ctx);

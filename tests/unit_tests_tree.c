@@ -117,13 +117,13 @@ UTEST(tree, arrow_press_toggles_without_selecting) {
     FlUiCtx* ctx = tree_fixture();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
     const FlLayoutId tree = ID("tree_arrow");
-    FlSelectionSet* set = selection_set_create(0);
+    FlSelectionSet* set = fl_selection_set_create(0);
     const TreeModel model = { s_open_rows, sizeof_array(s_open_rows), set };
 
     FlTreeResult r = tree_click(ctx, tree, model, (Vec2) { tree_arrow_x(1), tree_row_y(1) });
     ASSERT_EQ_MSG((u64)2, r.toggled_id, "a press on the arrow reports the row");
     ASSERT_FALSE_MSG(r.toggle_expanded, "an expanded row is asked to collapse");
-    ASSERT_EQ_MSG((u64)0, selection_set_len(set), "the arrow does not select the row");
+    ASSERT_EQ_MSG((u64)0, fl_selection_set_len(set), "the arrow does not select the row");
 
     r = tree_click(ctx, tree, model, (Vec2) { tree_arrow_x(0), tree_row_y(5) });
     ASSERT_EQ_MSG((u64)6, r.toggled_id, "a press on a collapsed row's arrow reports the row");
@@ -134,16 +134,16 @@ UTEST(tree, arrow_press_toggles_without_selecting) {
 
     r = tree_click(ctx, tree, model, (Vec2) { TREE_BODY_X, tree_row_y(1) });
     ASSERT_EQ_MSG((u64)0, r.toggled_id, "a click on the row body does not toggle");
-    ASSERT_TRUE_MSG(selection_set_contains(set, 2), "a click on the row body selects the row");
+    ASSERT_TRUE_MSG(fl_selection_set_contains(set, 2), "a click on the row body selects the row");
 
-    selection_set_destroy(set);
+    fl_selection_set_destroy(set);
 }
 
 UTEST(tree, arrow_press_does_not_start_a_marquee) {
     FlUiCtx* ctx = tree_fixture();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
     const FlLayoutId tree = ID("tree_arrow_drag");
-    FlSelectionSet* set = selection_set_create(0);
+    FlSelectionSet* set = fl_selection_set_create(0);
     const TreeModel model = { s_open_rows, sizeof_array(s_open_rows), set };
     const f32 x = tree_arrow_x(0);
 
@@ -154,17 +154,17 @@ UTEST(tree, arrow_press_does_not_start_a_marquee) {
     for_count(i, 4) {
         tree_frame(ctx, tree, model, (TreeInput) { .mx = x + 40.0f, .my = tree_row_y(4), .held = true });
     }
-    ASSERT_EQ_MSG((u64)0, selection_set_len(set), "dragging from the arrow selects nothing");
+    ASSERT_EQ_MSG((u64)0, fl_selection_set_len(set), "dragging from the arrow selects nothing");
 
     tree_frame(ctx, tree, model, (TreeInput) { .mx = x + 40.0f, .my = tree_row_y(4), .released = true });
-    selection_set_destroy(set);
+    fl_selection_set_destroy(set);
 }
 
 UTEST(tree, right_expands_then_steps_into_the_first_child) {
     FlUiCtx* ctx = tree_fixture();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
     const FlLayoutId tree = ID("tree_right");
-    FlSelectionSet* set = selection_set_create(0);
+    FlSelectionSet* set = fl_selection_set_create(0);
     const TreeModel model = { s_open_rows, sizeof_array(s_open_rows), set };
 
     FlTreeResult r = tree_key(ctx, tree, model, (TreeInput) { .nav_right = true });
@@ -180,22 +180,22 @@ UTEST(tree, right_expands_then_steps_into_the_first_child) {
     r = tree_key(ctx, tree, model, (TreeInput) { .nav_right = true });
     ASSERT_EQ_MSG((u64)0, r.toggled_id, "Right on an expanded row toggles nothing");
     ASSERT_EQ_MSG((u64)2, r.list.focused_id, "Right on an expanded row moves to its first child");
-    ASSERT_EQ_MSG((u64)1, selection_set_len(set), "the move leaves the selection alone");
-    ASSERT_TRUE_MSG(selection_set_contains(set, 1), "the clicked row is still the selected one");
+    ASSERT_EQ_MSG((u64)1, fl_selection_set_len(set), "the move leaves the selection alone");
+    ASSERT_TRUE_MSG(fl_selection_set_contains(set, 1), "the clicked row is still the selected one");
 
     tree_click(ctx, tree, model, (Vec2) { TREE_BODY_X, tree_row_y(2) });
     r = tree_key(ctx, tree, model, (TreeInput) { .nav_right = true });
     ASSERT_EQ_MSG((u64)0, r.toggled_id, "Right on a leaf toggles nothing");
     ASSERT_EQ_MSG((u64)3, r.list.focused_id, "Right on a leaf leaves the cursor in place");
 
-    selection_set_destroy(set);
+    fl_selection_set_destroy(set);
 }
 
 UTEST(tree, left_collapses_then_steps_out_to_the_parent) {
     FlUiCtx* ctx = tree_fixture();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
     const FlLayoutId tree = ID("tree_left");
-    FlSelectionSet* set = selection_set_create(0);
+    FlSelectionSet* set = fl_selection_set_create(0);
     const TreeModel model = { s_open_rows, sizeof_array(s_open_rows), set };
 
     tree_click(ctx, tree, model, (Vec2) { TREE_BODY_X, tree_row_y(3) });
@@ -213,7 +213,7 @@ UTEST(tree, left_collapses_then_steps_out_to_the_parent) {
     ASSERT_EQ_MSG((u64)0, r.toggled_id, "Left on a collapsed root toggles nothing");
     ASSERT_EQ_MSG((u64)6, r.list.focused_id, "Left on a root with no parent leaves the cursor in place");
 
-    selection_set_destroy(set);
+    fl_selection_set_destroy(set);
 }
 
 UTEST(tree, left_and_right_are_consumed_only_while_focused) {
@@ -274,7 +274,7 @@ UTEST(tree, collapse_moves_a_cursor_inside_the_subtree_to_the_row) {
     FlUiCtx* ctx = tree_fixture();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
     const FlLayoutId tree = ID("tree_collapse_cursor");
-    FlSelectionSet* set = selection_set_create(0);
+    FlSelectionSet* set = fl_selection_set_create(0);
     const TreeModel open = { s_open_rows, sizeof_array(s_open_rows), set };
     const TreeModel collapsed = { s_root_collapsed_rows, sizeof_array(s_root_collapsed_rows), set };
 
@@ -284,19 +284,19 @@ UTEST(tree, collapse_moves_a_cursor_inside_the_subtree_to_the_row) {
 
     r = tree_key(ctx, tree, collapsed, (TreeInput) { 0 });
     ASSERT_EQ_MSG((u64)1, r.list.focused_id, "the cursor moved from the hidden row to the collapsed one");
-    ASSERT_TRUE_MSG(selection_set_contains(set, 4), "the hidden row stays selected");
+    ASSERT_TRUE_MSG(fl_selection_set_contains(set, 4), "the hidden row stays selected");
 
     r = tree_key(ctx, tree, collapsed, (TreeInput) { .nav_down = true });
     ASSERT_EQ_MSG((u64)6, r.list.focused_id, "Down continues from the collapsed row");
 
-    selection_set_destroy(set);
+    fl_selection_set_destroy(set);
 }
 
 UTEST(tree, collapse_leaves_a_cursor_outside_the_subtree_alone) {
     FlUiCtx* ctx = tree_fixture();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
     const FlLayoutId tree = ID("tree_collapse_other");
-    FlSelectionSet* set = selection_set_create(0);
+    FlSelectionSet* set = fl_selection_set_create(0);
     const TreeModel open = { s_open_rows, sizeof_array(s_open_rows), set };
     const TreeModel collapsed = { s_root_collapsed_rows, sizeof_array(s_root_collapsed_rows), set };
 
@@ -305,7 +305,7 @@ UTEST(tree, collapse_leaves_a_cursor_outside_the_subtree_alone) {
     FlTreeResult r = tree_key(ctx, tree, collapsed, (TreeInput) { 0 });
     ASSERT_EQ_MSG((u64)7, r.list.focused_id, "a cursor outside the collapsed subtree stays where it was");
 
-    selection_set_destroy(set);
+    fl_selection_set_destroy(set);
 }
 
 UTEST(tree, rows_indent_by_depth) {
@@ -349,7 +349,7 @@ UTEST(tree, a_row_past_the_count_starts_no_row) {
     FlUiCtx* ctx = tree_fixture();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
     const u32 bad_row = sizeof_array(s_open_rows) + 1000000;
-    FlSelectionSet* set = selection_set_create(0);
+    FlSelectionSet* set = fl_selection_set_create(0);
 
     bool bad_signal_empty = true;
     FlTreeResult plain = { 0 };
@@ -388,9 +388,9 @@ UTEST(tree, a_row_past_the_count_starts_no_row) {
     ASSERT_TRUE_MSG(bad_signal_empty, "a row that does not exist reports no input");
     ASSERT_EQ_MSG((u64)0, plain.toggled_id, "a row that does not exist toggles nothing");
     ASSERT_EQ_MSG((u64)0, flat.toggled_id, "a virtual row that does not exist toggles nothing");
-    ASSERT_EQ_MSG((u64)1, selection_set_len(set), "the click selects one row");
-    ASSERT_TRUE_MSG(selection_set_contains(set, s_open_rows[1].id), "the rows before the bad one still work");
-    selection_set_destroy(set);
+    ASSERT_EQ_MSG((u64)1, fl_selection_set_len(set), "the click selects one row");
+    ASSERT_TRUE_MSG(fl_selection_set_contains(set, s_open_rows[1].id), "the rows before the bad one still work");
+    fl_selection_set_destroy(set);
 }
 #endif
 
@@ -398,7 +398,7 @@ UTEST(tree, shift_click_after_the_anchor_was_hidden_selects_the_row) {
     FlUiCtx* ctx = tree_fixture();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
     const FlLayoutId tree = ID("tree_hidden_anchor");
-    FlSelectionSet* set = selection_set_create(0);
+    FlSelectionSet* set = fl_selection_set_create(0);
     const TreeModel open = { s_open_rows, sizeof_array(s_open_rows), set };
     const TreeModel collapsed = { s_root_collapsed_rows, sizeof_array(s_root_collapsed_rows), set };
 
@@ -416,17 +416,17 @@ UTEST(tree, shift_click_after_the_anchor_was_hidden_selects_the_row) {
     tree_frame(ctx, tree, collapsed, press);
     tree_frame(ctx, tree, collapsed, release);
 
-    ASSERT_EQ_MSG((u64)1, selection_set_len(set), "the click falls back to a plain replace");
-    ASSERT_TRUE_MSG(selection_set_contains(set, 7), "the clicked row is selected");
+    ASSERT_EQ_MSG((u64)1, fl_selection_set_len(set), "the click falls back to a plain replace");
+    ASSERT_TRUE_MSG(fl_selection_set_contains(set, 7), "the clicked row is selected");
 
-    selection_set_destroy(set);
+    fl_selection_set_destroy(set);
 }
 
 UTEST(tree, dragging_a_row_does_not_reorder) {
     FlUiCtx* ctx = tree_fixture();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
     const FlLayoutId tree = ID("tree_no_reorder");
-    FlSelectionSet* set = selection_set_create(0);
+    FlSelectionSet* set = fl_selection_set_create(0);
     const TreeModel model = { s_open_rows, sizeof_array(s_open_rows), set };
 
     for_count(i, 3) {
@@ -441,7 +441,7 @@ UTEST(tree, dragging_a_row_does_not_reorder) {
         = tree_frame(ctx, tree, model, (TreeInput) { .mx = TREE_BODY_X, .my = tree_row_y(4), .released = true });
     ASSERT_FALSE_MSG(drop.list.reorder_emitted, "releasing over another row emits no reorder request");
 
-    selection_set_destroy(set);
+    fl_selection_set_destroy(set);
 }
 
 #define TREE_CELL_PAD 6.0f

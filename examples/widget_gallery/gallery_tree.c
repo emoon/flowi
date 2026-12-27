@@ -104,12 +104,12 @@ static u32 expandable_nodes(void) {
 }
 
 void gallery_tree_init(GalleryTree* tree) {
-    tree->selection = selection_set_create(16);
+    tree->selection = fl_selection_set_create(16);
     tree->expanded[0] = true;
 }
 
 void gallery_tree_destroy(GalleryTree* tree) {
-    selection_set_destroy(tree->selection);
+    fl_selection_set_destroy(tree->selection);
 }
 
 void gallery_tree_show(GalleryTree* tree) {
@@ -131,7 +131,7 @@ void gallery_tree_show(GalleryTree* tree) {
             tree->expanded[result.toggled_id - 1] = result.toggle_expanded;
         }
     }
-    status_text(selection_set_len(tree->selection), expanded_nodes(tree), "of", expandable_nodes());
+    status_text(fl_selection_set_len(tree->selection), expanded_nodes(tree), "of", expandable_nodes());
 }
 
 void gallery_tree_table_init(GalleryTreeTable* table) {
@@ -323,11 +323,11 @@ static void virtual_row_text(FlTreeVirtualRow row) {
 }
 
 void gallery_virtual_tree_init(GalleryVirtualTree* tree) {
-    tree->selection = selection_set_create(16);
+    tree->selection = fl_selection_set_create(16);
 }
 
 void gallery_virtual_tree_destroy(GalleryVirtualTree* tree) {
-    selection_set_destroy(tree->selection);
+    fl_selection_set_destroy(tree->selection);
 }
 
 void gallery_virtual_tree_show(GalleryVirtualTree* tree) {
@@ -349,5 +349,5 @@ void gallery_virtual_tree_show(GalleryVirtualTree* tree) {
             virtual_toggle(tree, fl_tree_row_at(result.toggled_row), result.toggle_expanded);
         }
     }
-    status_text(selection_set_len(tree->selection), tree->expanded_count, "at most", GALLERY_VTREE_EXPANDED_MAX);
+    status_text(fl_selection_set_len(tree->selection), tree->expanded_count, "at most", GALLERY_VTREE_EXPANDED_MAX);
 }

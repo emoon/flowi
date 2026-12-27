@@ -19,6 +19,7 @@
 #include <flowi/ui/focused.h>
 #include <flowi/ui/font.h>
 #include <flowi/ui/format.h>
+#include <flowi/ui/frame.h>
 #include <flowi/ui/icon.h>
 #include <flowi/ui/image.h>
 #include <flowi/ui/item_behavior.h>
@@ -403,7 +404,7 @@ FlImageHandle fl_icon_get(FlIcon icon) {
     return (FlImageHandle)g_ui_ctx->shared->icons[icon];
 }
 
-void ui_theme_update(const struct FlThemeColors* colors) {
+void fl_theme_update(const FlThemeColors* colors) {
     ui_set_theme(g_ui_ctx, colors);
 }
 
@@ -451,7 +452,7 @@ static const FlThemeColors* ui_theme_base_colors(const FlUiCtx* ctx) {
     return ctx->shared->theme_colors;
 }
 
-// Theme-color resolution seam: the innermost scoped override (ui_theme_push) if one is active, otherwise the
+// Theme-color resolution seam: the innermost scoped override (fl_theme_push) if one is active, otherwise the
 // base theme.
 
 const FlThemeColors* ui_get_theme_colors(FlUiCtx* ctx) {
@@ -464,10 +465,11 @@ const FlThemeColors* ui_get_theme_colors(FlUiCtx* ctx) {
 // Push starts from the currently resolved theme so the override inherits every slot it does not touch, which
 // is what makes nested overrides stack (an inner push layers on top of the outer's merged result).
 
-void ui_theme_push(FlUiCtx* ctx, FlThemeOverride override) {
+void fl_theme_push(FlThemeOverride theme_override) {
+    FlUiCtx* ctx = g_ui_ctx;
     FL_VALIDATE(ctx->theme_override_depth < UI_THEME_OVERRIDE_MAX);
 
-    const FlThemeColors merged = fl_theme_merge_override(ui_get_theme_colors(ctx), &override);
+    const FlThemeColors merged = fl_theme_merge_override(ui_get_theme_colors(ctx), &theme_override);
 
     const int depth = ctx->theme_override_depth;
     ctx->theme_override_storage[depth] = merged;
@@ -489,7 +491,8 @@ const FlThemeColors* ui_resolve_widget_theme(FlUiCtx* self, const FlThemeOverrid
     return theme;
 }
 
-void ui_theme_pop(FlUiCtx* ctx) {
+void fl_theme_pop(void) {
+    FlUiCtx* ctx = g_ui_ctx;
     FL_VALIDATE(ctx->theme_override_depth > 0);
     ui_scope_pop(ctx, UiScope_Theme, nullptr);
     ctx->theme_override_depth--;
@@ -822,7 +825,7 @@ FlNavFrame fl_get_nav_frame(void) {
     return g_ui_ctx->nav_frame;
 }
 
-float ui_get_delta_time(void) {
+float fl_frame_delta_time(void) {
     return g_ui_ctx->delta_time;
 }
 
@@ -930,7 +933,7 @@ FlVec2 ui_mouse_window_position(void) {
 }
 
 FlVec2 ui_viewport_size(void) {
-    FlVec2 size = ui_get_screen_size();
+    FlVec2 size = fl_frame_screen_size();
     return ui_to_logical(g_ui_ctx, size.x, size.y);
 }
 
@@ -1231,7 +1234,7 @@ void ui_text_styled_impl(FlString string, FlTextConfig config) {
     Clay__OpenTextElement(clay_string, clay_config);
 }
 
-FlVec2 ui_get_screen_size(void) {
+FlVec2 fl_frame_screen_size(void) {
     FlUiCtx* ctx = g_ui_ctx;
     return (FlVec2) { ctx->layout_width, ctx->layout_height };
 }
@@ -1298,22 +1301,22 @@ float ui_get_text_scale(void) {
     return ctx ? ctx->text_scale : 1.0f;
 }
 
-void ui_background_set(ImageHandle handle) {
+void fl_background_set(FlImageHandle handle) {
     FlUiCtx* ctx = g_ui_ctx;
     background_controller_set(&ctx->background, handle);
 }
 
-void ui_background_set_alpha(u8 alpha) {
+void fl_background_set_alpha(uint8_t alpha) {
     FlUiCtx* ctx = g_ui_ctx;
     background_controller_set_alpha(&ctx->background, alpha);
 }
 
-void ui_background_set_clear_color(u8 r, u8 g, u8 b) {
+void fl_background_set_clear_color(uint8_t r, uint8_t g, uint8_t b) {
     FlUiCtx* ctx = g_ui_ctx;
     background_controller_set_clear_color(&ctx->background, r, g, b);
 }
 
-void ui_background_set_blend(ImageHandle prev, ImageHandle current, u8 t) {
+void fl_background_set_blend(FlImageHandle prev, FlImageHandle current, uint8_t t) {
     FlUiCtx* ctx = g_ui_ctx;
     background_controller_set_blend(&ctx->background, prev, current, t);
 }

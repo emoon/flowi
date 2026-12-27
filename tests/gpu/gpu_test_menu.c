@@ -16,7 +16,7 @@ static void menu_golden_render(FlUiCtx* ctx, FlLayoutId menu_id, FlVec2 anchor, 
     for (int i = 0; i < frames; i++) {
         ui_update_begin(ctx);
         ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }, .color = ui_color(180, 40, 40, 255)) {}
-        ui_menu_open_impl(menu_id, anchor);
+        fl_menu_open(menu_id, anchor);
         ui_menu(menu_id, .min_width = 180) {
             ui_menu_item(FL_S("Cut"));
             ui_menu_item(FL_S("Copy"));
@@ -47,7 +47,7 @@ static void menu_highlight_render(FlUiCtx* ctx, FlLayoutId menu_id, FlVec2 ancho
         ui_update_begin(ctx);
         ui_set_theme(ctx, &hl_theme);
         ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }, .color = ui_color(180, 40, 40, 255)) {}
-        ui_menu_open_impl(menu_id, anchor);
+        fl_menu_open(menu_id, anchor);
         ui_menu(menu_id, .min_width = 180) {
             ui_menu_item(FL_S("Cut"));
             ui_menu_item(FL_S("Copy"));
@@ -75,7 +75,7 @@ static void menu_submenu_golden_render(FlUiCtx* ctx, FlLayoutId menu_id, FlVec2 
         ui_update_begin(ctx);
         ui_set_theme(ctx, &sm_theme);
         ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }, .color = ui_color(180, 40, 40, 255)) {}
-        ui_menu_open_impl(menu_id, anchor);
+        fl_menu_open(menu_id, anchor);
         // begin() never clears the open path without input, and this golden injects none, so a single assignment
         // per frame holds the Sub branch expanded at depth 2.
         ctx->shared->menu.levels[0].expanded_child_id = sub_id;
@@ -138,7 +138,7 @@ static void menu_static_kinds_render(FlUiCtx* ctx, FlLayoutId menu_id, FlVec2 an
         ui_update_begin(ctx);
         ui_set_theme(ctx, &sk_theme);
         ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }, .color = ui_color(180, 40, 40, 255)) {}
-        ui_menu_open_impl(menu_id, anchor);
+        fl_menu_open(menu_id, anchor);
         ui_menu(menu_id, .min_width = 200) {
             ui_menu_header(FL_S("A"));
             ui_menu_item(FL_S("A"), .shortcut = FL_S("A"));
@@ -172,7 +172,7 @@ static void menu_stateful_golden_render(FlUiCtx* ctx, FlLayoutId menu_id, FlVec2
         ui_update_begin(ctx);
         ui_set_theme(ctx, &st_theme);
         ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }, .color = ui_color(180, 40, 40, 255)) {}
-        ui_menu_open_impl(menu_id, anchor);
+        fl_menu_open(menu_id, anchor);
         ui_menu(menu_id, .min_width = 200) {
             ui_menu_check(FL_S("C"), &checked_on);
             ui_menu_check(FL_S("C"), &checked_off);
@@ -311,7 +311,7 @@ static int check_menu_anchor_cases(MenuEnv* m) {
     }
 
     // Close so the next case re-anchors instead of hitting the already-open guard.
-    ui_menu_close_impl(m->menu_id);
+    fl_menu_close(m->menu_id);
 
     // Case 2: opened near the bottom edge, so it flips to open upward.
     const FlVec2 bottom = { 60.0f, (float)MENU_GOLDEN_H - 20.0f };
@@ -325,7 +325,7 @@ static int check_menu_anchor_cases(MenuEnv* m) {
         return 1;
     }
 
-    ui_menu_close_impl(m->menu_id);
+    fl_menu_close(m->menu_id);
 
     // Case 3: opened near the right edge, so it clamps left to stay on-screen. Anchor x=360 + 180 wide would reach
     // 540, past the 400-wide layout, so the popup core clamps the left edge to 400-180 = 220. The clamp is what
@@ -338,7 +338,7 @@ static int check_menu_anchor_cases(MenuEnv* m) {
         RED_DARK(300, 80,
                  "menu(clamp): the menu shifted left so x=300 is dark menu surface (would be red without the clamp)"),
         RED_DARK(398, 80, "menu(clamp): the right edge of the menu stays on-screen"));
-    ui_menu_close_impl(m->menu_id);
+    fl_menu_close(m->menu_id);
     return status;
 }
 
@@ -357,7 +357,7 @@ static int check_menu_highlight(MenuEnv* m) {
     CHECK(row0[1] > 150, "menu(highlight): row 0 is the highlighted row (surface.selected, high green)");
     CHECK(row1[1] < 100, "menu(highlight): row 1 is unhighlighted (surface.elevated, low green)");
 
-    ui_menu_close_impl(m->menu_id);
+    fl_menu_close(m->menu_id);
     return 0;
 }
 
@@ -388,7 +388,7 @@ static int check_submenu_right(MenuEnv* m) {
     CHECK(active_px[1] > 105,
           "submenu(highlight): the deepest level shows the full-strength active highlight (high green)");
 
-    ui_menu_close_impl(m->menu_id);
+    fl_menu_close(m->menu_id);
     return 0;
 }
 
@@ -406,7 +406,7 @@ static int check_submenu_flips(MenuEnv* m) {
         return 1;
     }
 
-    ui_menu_close_impl(m->menu_id);
+    fl_menu_close(m->menu_id);
 
     // Case 7: the submenu flips up when top-aligning would overflow the bottom edge. Root opened low
     // (y=300) so the root (2 rows, ~80 tall) still fits downward, but the taller child panel (3 rows, ~116 tall)
@@ -418,7 +418,7 @@ static int check_submenu_flips(MenuEnv* m) {
     status = CHECK_RED(&m->buf,
                        RED_DARK(300, 260, "submenu(flip-up): the child panel flipped upward (dark above the parent)"),
                        RED_BACKDROP(300, 360, "submenu(flip-up): nothing below the child (it did not open downward)"));
-    ui_menu_close_impl(m->menu_id);
+    fl_menu_close(m->menu_id);
     return status;
 }
 
@@ -447,7 +447,7 @@ static int check_menu_stateful(MenuEnv* m) {
     CHECK(menu_band_has(&m->buf, (MenuBand) { 52, 100, 190, 206 }, swatch),
           "stateful(custom): the custom swatch row renders (high-blue) — arbitrary content composes between items");
 
-    ui_menu_close_impl(m->menu_id);
+    fl_menu_close(m->menu_id);
     return 0;
 }
 
@@ -566,7 +566,7 @@ int run_menu_static_kinds_test(FlArena* arena, FlRenderBackend* backend) {
         return 1;
     }
 
-    ui_menu_close_impl(m.menu_id);
+    fl_menu_close(m.menu_id);
     menu_env_destroy(&m, backend);
     printf("gpu_smoke_test: menu static-kinds (S4a) golden PASS\n");
     return 0;

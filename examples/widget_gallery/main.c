@@ -376,7 +376,7 @@ static void list_section(GalleryState* s) {
             list_apply_result(s, &lr);
         }
         snprintf(buf, sizeof(buf), "%llu selected (last click id %llu)",
-                 (unsigned long long)selection_set_len(s->list_selection), (unsigned long long)s->list_activated);
+                 (unsigned long long)fl_selection_set_len(s->list_selection), (unsigned long long)s->list_activated);
         text_from(buf);
     }
 }
@@ -429,7 +429,7 @@ static void decl_list_section(GalleryState* s) {
             decl_apply_result(s, &dr);
         }
         snprintf(buf, sizeof(buf), "%llu selected (last open id %llu, last menu id %llu)",
-                 (unsigned long long)selection_set_len(s->decl_selection), (unsigned long long)s->decl_activated,
+                 (unsigned long long)fl_selection_set_len(s->decl_selection), (unsigned long long)s->decl_activated,
                  (unsigned long long)s->decl_menu);
         text_from(buf);
     }
@@ -543,8 +543,8 @@ static FlString static_label(char* buf, size_t size, const char* prefix, u32 num
 static void state_init(GalleryState* state) {
     state->volume = 0.5f;
     state->count = 3;
-    state->list_selection = selection_set_create(64);
-    state->decl_selection = selection_set_create(16);
+    state->list_selection = fl_selection_set_create(64);
+    state->decl_selection = fl_selection_set_create(16);
     gallery_tree_init(&state->tree);
     gallery_table_init(&state->table);
     gallery_tree_table_init(&state->tree_table);
@@ -564,8 +564,8 @@ static void state_init(GalleryState* state) {
 }
 
 static void state_destroy(GalleryState* state) {
-    selection_set_destroy(state->list_selection);
-    selection_set_destroy(state->decl_selection);
+    fl_selection_set_destroy(state->list_selection);
+    fl_selection_set_destroy(state->decl_selection);
     gallery_tree_destroy(&state->tree);
     gallery_table_destroy(&state->table);
     gallery_tree_table_destroy(&state->tree_table);

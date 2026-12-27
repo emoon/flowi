@@ -4,18 +4,9 @@
 #include <ui/ui_types.h>
 #include <flowi/core/platform.h>
 #include <flowi/ui/layout.h> // @generated FlLayoutId (api_gen)
-#include <flowi/ui/popup.h>  // @generated FlPopupConfig / FlMessageBoxConfig / FlDialogResult (api_gen)
+#include <flowi/ui/popup.h>  // @generated FlPopupConfig / FlMessageBoxConfig / FlDialogResult / fl_popup_* (api_gen)
 
 typedef struct FlUiCtx FlUiCtx;
-
-// Begin a popup scope. Content declared within the scope is rendered after the main UI.
-void ui_popup_begin(FlLayoutId anchor_id, FlPopupConfig config);
-
-void ui_popup_end(void);
-bool ui_popup_was_closed(void);
-u32 ui_popup_closed_scope_id(void);
-u32 ui_popup_active_scope_id(void);
-void ui_popup_close_scope(FlLayoutId anchor_id);
 
 // The rest is used only by the UI system.
 
@@ -51,7 +42,7 @@ static int UI_POPUP_LATCH UNUSED_VARIABLE = 0;
 // clang-format off
 #define ui_popup(anchor_id, ...)  \
     for ( \
-         UI_POPUP_LATCH = (ui_popup_begin(anchor_id, (FlPopupConfig) { __VA_ARGS__ }), 0); \
+         UI_POPUP_LATCH = ((fl_popup_begin)(anchor_id, (FlPopupConfig) { __VA_ARGS__ }), 0); \
          UI_POPUP_LATCH < 1; \
-         UI_POPUP_LATCH = 1, ui_popup_end())
+         UI_POPUP_LATCH = 1, fl_popup_end())
 // clang-format on

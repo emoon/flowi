@@ -579,8 +579,8 @@ UTEST(render, painter_dynamic_image_src_rect_crop_clamp_and_scale) {
     FlUiCtx* ctx = render_fixture_get();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
     render_set_layout(ctx, 1920.0f, 1080.0f);
-    ui_background_set(IMAGE_HANDLE_INVALID);
-    ui_background_set_clear_color(10, 20, 30);
+    fl_background_set(IMAGE_HANDLE_INVALID);
+    fl_background_set_clear_color(10, 20, 30);
 
     FlDynamicImage* dyn = make_4x4_palette_dynamic();
     ASSERT_TRUE_MSG(dyn != nullptr, "fl_dynamic_image_create failed");
@@ -620,8 +620,8 @@ UTEST(render, painter_dynamic_image_src_rect_downscale_wide_spread) {
     FlUiCtx* ctx = render_fixture_get();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
     render_set_layout(ctx, 1920.0f, 1080.0f);
-    ui_background_set(IMAGE_HANDLE_INVALID);
-    ui_background_set_clear_color(0, 0, 0);
+    fl_background_set(IMAGE_HANDLE_INVALID);
+    fl_background_set_clear_color(0, 0, 0);
 
     FlDynamicImage* dyn = fl_dynamic_image_create(128, 16, (FlArena*)s_arena);
     ASSERT_TRUE_MSG(dyn != nullptr, "fl_dynamic_image_create failed");
@@ -722,8 +722,8 @@ UTEST(render, painter_dynamic_image_src_rect_fractional_dst_and_wide_offset) {
     FlUiCtx* ctx = render_fixture_get();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
     render_set_layout(ctx, 1920.0f, 1080.0f);
-    ui_background_set(IMAGE_HANDLE_INVALID);
-    ui_background_set_clear_color(0, 0, 0);
+    fl_background_set(IMAGE_HANDLE_INVALID);
+    fl_background_set_clear_color(0, 0, 0);
 
     FlDynamicImage* dyn = make_4x4_palette_dynamic();
     FlDynamicImage* wide = make_wide_u16_boundary_dynamic();
@@ -801,8 +801,8 @@ UTEST(render, painter_dynamic_image_pixel_center_nearest_phase) {
     FlUiCtx* ctx = render_fixture_get();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
     render_set_layout(ctx, 1920.0f, 1080.0f);
-    ui_background_set(IMAGE_HANDLE_INVALID);
-    ui_background_set_clear_color(0, 0, 0);
+    fl_background_set(IMAGE_HANDLE_INVALID);
+    fl_background_set_clear_color(0, 0, 0);
 
     FlDynamicImage* tri = make_tri_rgb_dynamic();
     FlDynamicImage* ramp9 = make_ramp_9x9_dynamic();
@@ -862,8 +862,8 @@ UTEST(render, image_sub_scaled_in_software_renderer) {
     FlUiCtx* ctx = render_fixture_get();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
     render_set_layout(ctx, 1920.0f, 1080.0f);
-    ui_background_set(IMAGE_HANDLE_INVALID);
-    ui_background_set_clear_color(0, 0, 0);
+    fl_background_set(IMAGE_HANDLE_INVALID);
+    fl_background_set_clear_color(0, 0, 0);
 
     u8 rgb[4 * 4 * 3];
     for_count(i, 16) {

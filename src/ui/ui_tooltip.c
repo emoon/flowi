@@ -226,14 +226,14 @@ static void tooltip_emit_point(FlUiCtx* ctx, FlLayoutId anchor_id, FlString text
     }
 }
 
-void ui_tooltip_impl(FlLayoutId anchor_id, FlString text, FlTooltipConfig cfg) {
+void fl_popup_tooltip(FlLayoutId anchor_id, FlString text, FlTooltipConfig config) {
     if (text.length == 0 || text.data == nullptr) {
         return;
     }
     FlUiCtx* ctx = g_ui_ctx;
-    if (cfg.anchor == FlTooltipAnchor_Point || cfg.anchor == FlTooltipAnchor_Cursor) {
-        tooltip_emit_point(ctx, anchor_id, text, cfg);
+    if (config.anchor == FlTooltipAnchor_Point || config.anchor == FlTooltipAnchor_Cursor) {
+        tooltip_emit_point(ctx, anchor_id, text, config);
     } else {
-        tooltip_emit_element(ctx, anchor_id, text, cfg);
+        tooltip_emit_element(ctx, anchor_id, text, config);
     }
 }

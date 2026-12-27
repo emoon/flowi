@@ -370,8 +370,8 @@ typedef struct UiMenuFrame {
     bool close_requested;  // an activated item asked to close the chain (per-item close policy)
     bool confirm_consumed; // Confirm opened a branch this frame, so newly emitted leaves do not activate on it
     i16 z_base;            // root panel z captured at begin; submenu panels stack at z_base + level so each is on top
-    u32 menubar_scope; // scope id of the menu bar currently being built between ui_menubar_begin/end (0 = none); lets
-                       // ui_menubar_menu resolve "is my bar the active chain" without re-threading the bar id
+    u32 menubar_scope; // scope id of the menu bar currently being built between fl_menubar_begin/end (0 = none); lets
+                       // fl_menubar_menu_begin resolve "is my bar the active chain" without re-threading the bar id
     // The menu bar's tops, recorded every frame whether or not the bar owns the chain; copied into levels[0] only
     // while the bar owns the chain.
     UiMenuLevelFrame bar_tops;
@@ -555,7 +555,7 @@ typedef struct FlUiCtx {
     // Theme support: widgets read colors through the resolution seam
     // (ui_get_theme_colors), never the base pointer directly. Resolution walks a
     // small override stack layered over the shared base theme (ctx->shared->theme_colors).
-    // With the stack empty, resolution falls through to the base theme; ui_theme_push/ui_theme_pop
+    // With the stack empty, resolution falls through to the base theme; fl_theme_push/fl_theme_pop
     // layer scoped subtree overrides on top. The override stack is per-window; each stack entry points
     // at owned merged storage so it stays valid for the subtree's lifetime.
     const FlThemeColors* theme_override_stack[UI_THEME_OVERRIDE_MAX]; // top = depth-1
@@ -798,10 +798,7 @@ void ui_set_surface(FlUiCtx* ctx, FlSurface* surface);
 
 void ui_set_font_cache(FlUiCtx* ctx, struct FlFontCache* font_cache);
 void ui_set_theme(FlUiCtx* ctx, const FlThemeColors* colors);
-void ui_theme_update(const FlThemeColors* colors);
 const FlThemeColors* ui_get_theme_colors(FlUiCtx* ctx);
-void ui_theme_push(FlUiCtx* ctx, FlThemeOverride override); // layer a scoped override over the resolved theme
-void ui_theme_pop(FlUiCtx* ctx);                            // revert the top override
 
 bool fl_frame_is_open(void);
 UiScopeFocusSnapshot ui_scope_capture_focus(const FlUiCtx* ctx);

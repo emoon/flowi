@@ -84,7 +84,7 @@ UTEST(ui_menu, menubar) {
     MenuBarState st = { 0 };
     fl_app_tick(app, &st, menubar_frame);
     ASSERT_TRUE_MSG(st.ctx != nullptr, "frame did not run / no UI context");
-    ASSERT_FALSE_MSG(ui_menubar_is_open_impl(k_menubar_id), "the bar starts with no dropdown open");
+    ASSERT_FALSE_MSG(fl_menubar_is_open(k_menubar_id), "the bar starts with no dropdown open");
 
     UiMenuState* m = &st.ctx->shared->menu;
     const u32 file_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("File"), .id = 0 });
@@ -95,10 +95,10 @@ UTEST(ui_menu, menubar) {
     ASSERT_TRUE_MSG(menu_row_center(st.ctx, MENU_ROW(FL_S("Edit"), 0, 1), &ex, &ey), "Edit top was not laid out");
 
     mb_hover(app, &st, fx, fy);
-    ASSERT_FALSE_MSG(ui_menubar_is_open_impl(k_menubar_id), "a cold hover over a top must not open it");
+    ASSERT_FALSE_MSG(fl_menubar_is_open(k_menubar_id), "a cold hover over a top must not open it");
 
     mb_click(app, &st, fx, fy);
-    ASSERT_TRUE_MSG(ui_menubar_is_open_impl(k_menubar_id), "clicking a top opens its menu");
+    ASSERT_TRUE_MSG(fl_menubar_is_open(k_menubar_id), "clicking a top opens its menu");
     ASSERT_EQ_MSG((int)m->depth, 2, "an open dropdown is level 1 over the bar's level 0 (depth 2)");
     ASSERT_EQ_MSG((unsigned)m->levels[0].expanded_child_id, (unsigned)file_id, "File is the open root");
 
@@ -114,7 +114,7 @@ UTEST(ui_menu, menubar) {
 
     mb_key_tap(app, &st, FlKey_Escape);
     ASSERT_EQ_MSG((int)m->depth, 1, "ESC collapses the dropdown back to the bar (depth 1)");
-    ASSERT_TRUE_MSG(ui_menubar_is_open_impl(k_menubar_id), "the bar stays focused after collapsing the dropdown");
+    ASSERT_TRUE_MSG(fl_menubar_is_open(k_menubar_id), "the bar stays focused after collapsing the dropdown");
 
     ASSERT_EQ_MSG((int)m->levels[0].highlight_index, 1, "the bar-level highlight is on Edit after the hover-switch");
     mb_key_tap(app, &st, FlKey_Right);
@@ -130,7 +130,7 @@ UTEST(ui_menu, menubar) {
     // Close the chain completely, so the next open is a click and not a hover switch onto an open neighbour.
     mb_key_tap(app, &st, FlKey_Escape); // dropdown -> focused strip
     mb_key_tap(app, &st, FlKey_Escape); // focused strip -> closed
-    ASSERT_FALSE_MSG(ui_menubar_is_open_impl(k_menubar_id), "a second ESC closes the focused bar entirely");
+    ASSERT_FALSE_MSG(fl_menubar_is_open(k_menubar_id), "a second ESC closes the focused bar entirely");
 
     mb_click(app, &st, fx, fy);
     ASSERT_EQ_MSG((unsigned)m->levels[0].expanded_child_id, (unsigned)file_id, "clicking File re-opens it as the root");
@@ -138,7 +138,7 @@ UTEST(ui_menu, menubar) {
     ASSERT_TRUE_MSG(menu_row_center(st.ctx, MENU_ROW(FL_S("Open"), 1, 1), &nx, &ny), "File's Open item re-laid out");
     mb_click(app, &st, nx, ny);
     ASSERT_TRUE_MSG(st.open_clicked, "activating a dropdown action item reports .clicked");
-    ASSERT_FALSE_MSG(ui_menubar_is_open_impl(k_menubar_id), "an action item tore the whole bar chain down");
+    ASSERT_FALSE_MSG(fl_menubar_is_open(k_menubar_id), "an action item tore the whole bar chain down");
 
     fl_app_destroy(app);
 }
@@ -180,7 +180,7 @@ UTEST(ui_menu, menubar_dismissal) {
     // The click-outside test reads membership in the bar's popup scope, so this asserts on the scope. Asserting
     // on a click would need the content placed clear of the dropdown's rect.
     mb_click(app, &st, fx, fy);
-    ASSERT_TRUE_MSG(ui_menubar_is_open_impl(k_menubar_id), "clicking the File top opened its dropdown");
+    ASSERT_TRUE_MSG(fl_menubar_is_open(k_menubar_id), "clicking the File top opened its dropdown");
 
     fl_app_tick(app, &st, bar_over_content_frame); // the opening frame lays the content out again, so let it settle
     u32 bar_scope = ui_layout_id_to_clay_id(k_menubar_id);
@@ -191,7 +191,7 @@ UTEST(ui_menu, menubar_dismissal) {
                   "content drawn after the bar must not inherit its popup scope");
 
     mb_click(app, &st, fx, fy);
-    ASSERT_FALSE_MSG(ui_menubar_is_open_impl(k_menubar_id), "re-pressing the open top releases the whole chain");
+    ASSERT_FALSE_MSG(fl_menubar_is_open(k_menubar_id), "re-pressing the open top releases the whole chain");
     ASSERT_EQ_MSG((int)st.ctx->shared->menu.depth, 0, "a released bar owns no levels");
 
     fl_app_destroy(app);
@@ -229,7 +229,7 @@ static void bar_and_popup_bar(void) {
 static void bar_and_popup_menu(BarAndPopupState* st) {
     if (st->open_requested) {
         st->open_requested = false;
-        ui_menu_open_impl(k_popup_id, (FlVec2) { 100.0f, 200.0f });
+        fl_menu_open(k_popup_id, (FlVec2) { 100.0f, 200.0f });
     }
     ui_menu(k_popup_id, .min_width = 200) {
         // The header takes row 0, so item i is at row i + 1, an index a bar top also has.
@@ -297,13 +297,13 @@ UTEST(ui_menu, menubar_beside_popup) {
                         "Filter row was not laid out");
         bp_click(app, &st, fx, fy);
         ASSERT_EQ_MSG(st.clicked, 3, "clicking the popup's Filter row reports Filter as clicked");
-        ASSERT_FALSE_MSG(ui_menubar_is_open_impl(k_menubar_id), "a click inside the popup leaves the bar closed");
+        ASSERT_FALSE_MSG(fl_menubar_is_open(k_menubar_id), "a click inside the popup leaves the bar closed");
         ASSERT_FALSE_MSG(m->active, "the action item closed the popup");
 
         i32 tx = 0, ty = 0;
         ASSERT_TRUE_MSG(menu_row_center(st.ctx, MENU_ROW(FL_S("File"), 0, 0), &tx, &ty), "File top was not laid out");
         bp_click(app, &st, tx, ty);
-        ASSERT_TRUE_MSG(ui_menubar_is_open_impl(k_menubar_id), "the bar opens on a click after the popup closed");
+        ASSERT_TRUE_MSG(fl_menubar_is_open(k_menubar_id), "the bar opens on a click after the popup closed");
         ASSERT_EQ_MSG((unsigned)m->levels[0].expanded_child_id,
                       (unsigned)ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("File"), .id = 0 }),
                       "File is the open root");
@@ -355,9 +355,9 @@ UTEST(ui_menu, panel_fits_wide_rows) {
     fl_app_tick(app, &st, widerow_frame);
     fl_app_inject_mouse_button(app, FlMouseButton_Left, false);
     fl_app_tick(app, &st, widerow_frame);
-    ASSERT_TRUE_MSG(ui_menubar_is_open_impl(k_menubar_id), "clicking the Edit top opened its dropdown");
+    ASSERT_TRUE_MSG(fl_menubar_is_open(k_menubar_id), "clicking the Edit top opened its dropdown");
 
-    // The dropdown's floating panel. ui_popup_begin keys it by (anchor label, the bar's popup scope id).
+    // The dropdown's floating panel. fl_popup_begin keys it by (anchor label, the bar's popup scope id).
     u32 bar_scope = ui_layout_id_to_clay_id(k_menubar_id);
     u32 panel_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("Edit"), .id = bar_scope });
     Clay_ElementData panel = Clay_GetElementData((Clay_ElementId) { .id = panel_id });
@@ -406,7 +406,7 @@ UTEST(ui_menu, type_ahead_menubar) {
     i32 fx = 0, fy = 0;
     ASSERT_TRUE_MSG(menu_row_center(st.ctx, MENU_ROW(FL_S("File"), 0, 0), &fx, &fy), "File top was not laid out");
     mb_click(app, &st, fx, fy);
-    ASSERT_TRUE_MSG(ui_menubar_is_open_impl(k_menubar_id), "clicking File opened its dropdown");
+    ASSERT_TRUE_MSG(fl_menubar_is_open(k_menubar_id), "clicking File opened its dropdown");
     ASSERT_EQ_MSG((int)m->depth, 2, "an open dropdown is depth 2");
 
     // Each is a separate single-letter jump, so the prefix is made stale between them.
@@ -491,7 +491,7 @@ UTEST(ui_menu, menubar_single_enabled_top_right_enter_preserves_open_branch) {
     i32 fx = 0, fy = 0;
     ASSERT_TRUE_MSG(menu_row_center(st.ctx, MENU_ROW(FL_S("File"), 0, 0), &fx, &fy), "File top laid out");
     stb_click(app, &st, fx, fy);
-    ASSERT_TRUE_MSG(ui_menubar_is_open_impl(k_menubar_id), "clicking File opened its dropdown");
+    ASSERT_TRUE_MSG(fl_menubar_is_open(k_menubar_id), "clicking File opened its dropdown");
 
     // Hover the second leaf (Open, level 1 index 1), then press Right + Enter in the same frame.
     i32 ox = 0, oy = 0;
@@ -508,7 +508,7 @@ UTEST(ui_menu, menubar_single_enabled_top_right_enter_preserves_open_branch) {
 
     ASSERT_TRUE_CHECKS(TRUE_CHECK(st.open_clicked, "Right + Enter activates hovered second leaf (Open)"),
                        TRUE_CHECK(!st.new_clicked, "wrapping onto the already-open top must not activate first leaf"),
-                       TRUE_CHECK(!ui_menubar_is_open_impl(k_menubar_id), "activating Open closes the menubar"),
+                       TRUE_CHECK(!fl_menubar_is_open(k_menubar_id), "activating Open closes the menubar"),
                        TRUE_CHECK(st.ctx->focused_id == host_btn_id, "closing menubar restores prior host focus"));
 
     fl_app_destroy(app);
@@ -529,7 +529,7 @@ UTEST(ui_menu, menubar_dropdown_padding_click_keeps_open) {
     i32 fx = 0, fy = 0;
     ASSERT_TRUE_MSG(menu_row_center(st.ctx, MENU_ROW(FL_S("File"), 0, 0), &fx, &fy), "File top laid out");
     mb_click(app, &st, fx, fy);
-    ASSERT_TRUE_MSG(ui_menubar_is_open_impl(k_menubar_id), "File dropdown opened");
+    ASSERT_TRUE_MSG(fl_menubar_is_open(k_menubar_id), "File dropdown opened");
 
     const u32 bar_scope = ui_layout_id_to_clay_id(k_menubar_id);
     const u32 panel_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("File"), .id = bar_scope });
@@ -537,10 +537,10 @@ UTEST(ui_menu, menubar_dropdown_padding_click_keeps_open) {
     ASSERT_TRUE_MSG(panel.found && panel.boundingBox.width > 0.0f, "menubar dropdown panel laid out");
 
     mb_click(app, &st, (i32)(panel.boundingBox.x + 1.0f), (i32)(panel.boundingBox.y + 1.0f));
-    ASSERT_TRUE_MSG(ui_menubar_is_open_impl(k_menubar_id), "clicking menubar dropdown padding keeps it open");
+    ASSERT_TRUE_MSG(fl_menubar_is_open(k_menubar_id), "clicking menubar dropdown padding keeps it open");
 
     mb_click(app, &st, 700, 500);
-    ASSERT_FALSE_MSG(ui_menubar_is_open_impl(k_menubar_id), "clicking outside menubar dropdown closes it");
+    ASSERT_FALSE_MSG(fl_menubar_is_open(k_menubar_id), "clicking outside menubar dropdown closes it");
 
     fl_app_destroy(app);
 }
@@ -577,7 +577,7 @@ UTEST(ui_menu, menubar_jump_off_sibling_top_and_press_outside_closes) {
     fl_app_tick(app, &st, menubar_frame);
     fl_app_inject_mouse_button(app, FlMouseButton_Left, false);
     fl_app_tick(app, &st, menubar_frame);
-    ASSERT_FALSE_MSG(ui_menubar_is_open_impl(k_menubar_id),
+    ASSERT_FALSE_MSG(fl_menubar_is_open(k_menubar_id),
                      "same-frame jump off sibling top and press outside closes the menubar");
 
     fl_app_destroy(app);

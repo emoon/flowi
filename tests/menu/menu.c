@@ -336,7 +336,7 @@ static void focus_enter_menu_frame(void* user_data) {
         ui_button(FL_S("menu_host_focus_btn"));
         if (st->open_requested) {
             st->open_requested = false;
-            ui_menu_open_impl(k_focus_menu_id, (FlVec2) { 120.0f, 120.0f });
+            fl_menu_open(k_focus_menu_id, (FlVec2) { 120.0f, 120.0f });
         }
         ui_menu(k_focus_menu_id, .min_width = 200) {
             if (ui_menu_item(FL_S("Cut")).clicked) {
@@ -359,7 +359,7 @@ static void focus_enter_menu_frame(void* user_data) {
         }
     }
 
-    st->menu_open = ui_menu_is_open_impl(k_focus_menu_id);
+    st->menu_open = fl_menu_is_open(k_focus_menu_id);
 }
 
 static void fe_key_tap(FlApp* app, MenuFocusEnterState* st, FlKey key) {

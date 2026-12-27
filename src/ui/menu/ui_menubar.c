@@ -200,7 +200,7 @@ static void handle_input(FlUiCtx* ctx, BarHot hot) {
     menu_apply_wheel(ctx);
 }
 
-void ui_menubar_begin_impl(FlLayoutId bar_id, FlMenuBarConfig cfg) {
+void fl_menubar_begin_impl(FlLayoutId bar_id, FlMenuBarConfig config) {
     FlUiCtx* ctx = g_ui_ctx;
     UiMenuState* m = &ctx->shared->menu;
     UiMenuFrame* mf = &ctx->menu_frame;
@@ -227,7 +227,7 @@ void ui_menubar_begin_impl(FlLayoutId bar_id, FlMenuBarConfig cfg) {
     mf->bar_tops.item_count = 0;
     mf->bar_tops.natural_height = 0.0f;
     mf->close_requested = false;
-    mf->z_base = cfg.z_index != 0 ? cfg.z_index : UI_Z_OVERLAY;
+    mf->z_base = config.z_index != 0 ? config.z_index : UI_Z_OVERLAY;
 
     UiScopeFocusSnapshot snap = ui_scope_capture_focus(ctx);
     if (owned) {
@@ -301,7 +301,7 @@ static void dropdown_begin(FlUiCtx* ctx, FlLayoutId top_id, float min_width) {
     int child_level = 1;
     menu_begin_level(ctx, child_level);
 
-    ui_popup_begin(top_id, (FlPopupConfig) { .anchor = FlPopupAnchor_Element,
+    fl_popup_begin(top_id, (FlPopupConfig) { .anchor = FlPopupAnchor_Element,
                                              .z_index = mf->z_base,
                                              .capture_input = true,
                                              .auto_close = false });
@@ -309,7 +309,7 @@ static void dropdown_begin(FlUiCtx* ctx, FlLayoutId top_id, float min_width) {
     menu_configure_panel(ctx, child_level, min_width);
 }
 
-bool ui_menubar_menu_begin_impl(FlString label, FlMenuBarMenuConfig cfg) {
+bool fl_menubar_menu_begin_impl(FlString label, FlMenuBarMenuConfig config) {
     FlUiCtx* ctx = g_ui_ctx;
     UiMenuState* m = &ctx->shared->menu;
     UiMenuFrame* mf = &ctx->menu_frame;
@@ -318,26 +318,26 @@ bool ui_menubar_menu_begin_impl(FlString label, FlMenuBarMenuConfig cfg) {
     FlLayoutId top_id = { .name = label, .id = index };
     FlSignal signal = ui_item_behavior(top_id, FlItemFlags_clickable, (FlWidgetConfig) { 0 });
 
-    bool navigable = !cfg.disabled;
+    bool navigable = !config.disabled;
     u32 rid = record_top(ctx, top_id, navigable);
 
     bool is_open_top = bar_owns_chain(ctx) && m->levels[0].expanded_child_id == rid;
     bool highlighted = navigable && top_current(ctx, index, is_open_top, signal.hovered);
-    paint_top(ctx, top_id, highlighted, cfg.disabled);
+    paint_top(ctx, top_id, highlighted, config.disabled);
 
     if (!is_open_top) {
         return false;
     }
-    dropdown_begin(ctx, top_id, menu_min_width(cfg.min_width));
+    dropdown_begin(ctx, top_id, menu_min_width(config.min_width));
     return true;
 }
 
-void ui_menubar_menu_end_impl(void) {
+void fl_menubar_menu_end(void) {
     FlUiCtx* ctx = g_ui_ctx;
     UiMenuFrame* mf = &ctx->menu_frame;
 
     fl_layout_end();
-    ui_popup_end();
+    fl_popup_end();
     mf->build_level = 0;
 
     if (bar_owns_chain(ctx)) {
@@ -345,7 +345,7 @@ void ui_menubar_menu_end_impl(void) {
     }
 }
 
-void ui_menubar_end_impl(void) {
+void fl_menubar_end(void) {
     FlUiCtx* ctx = g_ui_ctx;
     UiMenuFrame* mf = &ctx->menu_frame;
 
@@ -364,7 +364,7 @@ void ui_menubar_end_impl(void) {
     mf->menubar_scope = 0;
 }
 
-bool ui_menubar_is_open_impl(FlLayoutId bar_id) {
+bool fl_menubar_is_open(FlLayoutId bar_id) {
     FlUiCtx* ctx = g_ui_ctx;
     return menu_owned_by(ctx, ui_layout_id_to_clay_id(bar_id));
 }

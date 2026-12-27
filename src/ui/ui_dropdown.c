@@ -274,9 +274,9 @@ static float dropdown_viewport_height(const FlDropdownConfig* cfg, i32 filtered_
 static u64 dropdown_draw_list(const Dropdown* d, const DropdownSearch* search, const DropdownRows* rows,
                               bool opened_this_frame) {
     // Transient one-element highlight set, seeded from the selected index each open frame and never read back.
-    // selection_set_create allocates a heap arena: create/destroy must pair every open frame.
-    FlSelectionSet* highlight = selection_set_create(1);
-    selection_set_set(highlight, (u64)(d->selected_index + 1), true);
+    // fl_selection_set_create allocates a heap arena: create/destroy must pair every open frame.
+    FlSelectionSet* highlight = fl_selection_set_create(1);
+    fl_selection_set_set(highlight, (u64)(d->selected_index + 1), true);
 
     u64 picked = 0;
     ui_layout_area(.sizing = { sizing_grow(0), sizing_fixed(dropdown_viewport_height(d->cfg, rows->count)) },
@@ -305,7 +305,7 @@ static u64 dropdown_draw_list(const Dropdown* d, const DropdownSearch* search, c
         picked = dropdown_picked_id(&lr);
     }
 
-    selection_set_destroy(highlight);
+    fl_selection_set_destroy(highlight);
     return picked;
 }
 
@@ -432,7 +432,7 @@ void ui_dropdown_impl(FlString label, bool* is_open, const FlString* options, in
     // Ignore same-frame commits so opening the popup does not immediately close it.
     bool committed = !open.opened_this_frame && dropdown_commit(outcome, selected_index);
     if (committed) {
-        ui_popup_close_scope(d.button_id);
+        fl_popup_close_scope(d.button_id);
     }
     *is_open = open.is_open && !committed;
 }

@@ -328,9 +328,9 @@ UTEST(render, image_scaled) {
     // ui_scale 1 so painter coordinates map 1:1 to the offscreen buffer, with a fixed clear color and no
     // background.
     render_set_layout(ctx, 1920.0f, 1080.0f);
-    ui_background_set(IMAGE_HANDLE_INVALID);
+    fl_background_set(IMAGE_HANDLE_INVALID);
     const u8 clear_r = 12, clear_g = 12, clear_b = 14;
-    ui_background_set_clear_color(clear_r, clear_g, clear_b);
+    fl_background_set_clear_color(clear_r, clear_g, clear_b);
 
     // k_png_red is a 4x4 RGB PNG, drawn here at a 200x200 logical size.
     ImageHandle fg_image = image_load_from_memory(k_png_red, sizeof(k_png_red), (FlImageLoadOptions) { 0 });
@@ -416,9 +416,9 @@ UTEST(render, image_downscale_gather) {
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
 
     render_set_layout(ctx, 1920.0f, 1080.0f);
-    ui_background_set(IMAGE_HANDLE_INVALID);
+    fl_background_set(IMAGE_HANDLE_INVALID);
     const u8 clear_r = 3, clear_g = 3, clear_b = 3;
-    ui_background_set_clear_color(clear_r, clear_g, clear_b);
+    fl_background_set_clear_color(clear_r, clear_g, clear_b);
 
     // XRGB is opaque (no alpha plane, so 3-plane RGB), and the scaled draw composites the exact source color.
     // The byte order is R,G,B,X.
@@ -807,8 +807,8 @@ UTEST(render, image_from_pixels) {
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
 
     render_set_layout(ctx, 1920.0f, 1080.0f);
-    ui_background_set(IMAGE_HANDLE_INVALID);
-    ui_background_set_clear_color(FP_CLEAR_R, FP_CLEAR_G, FP_CLEAR_B);
+    fl_background_set(IMAGE_HANDLE_INVALID);
+    fl_background_set_clear_color(FP_CLEAR_R, FP_CLEAR_G, FP_CLEAR_B);
 
     u8 rgba_pixels[16] = {
         220, 20, 30, 255, 20, 220, 30, 255, 20, 30, 220, 255, 240, 240, 40, 255,
@@ -883,8 +883,8 @@ UTEST(render, image_update_pixels) {
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
 
     render_set_layout(ctx, 1920.0f, 1080.0f);
-    ui_background_set(IMAGE_HANDLE_INVALID);
-    ui_background_set_clear_color(5, 7, 11);
+    fl_background_set(IMAGE_HANDLE_INVALID);
+    fl_background_set_clear_color(5, 7, 11);
 
     // Dedicated changes nothing under the software backend. The GPU backend uses it to keep the image off its
     // atlas.
@@ -933,9 +933,9 @@ UTEST(render, translucent_image_over) {
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
 
     render_set_layout(ctx, 1920.0f, 1080.0f);
-    ui_background_set(IMAGE_HANDLE_INVALID);
+    fl_background_set(IMAGE_HANDLE_INVALID);
     const u8 clear_r = 60, clear_g = 60, clear_b = 60;
-    ui_background_set_clear_color(clear_r, clear_g, clear_b);
+    fl_background_set_clear_color(clear_r, clear_g, clear_b);
 
     // A uniform 8x8 RGBA image at 50% alpha. create_from_pixels premultiplies it and marks it premultiplied.
     u8 rgba_pixels[8 * 8 * 4];
@@ -982,9 +982,9 @@ UTEST(render, image_sub_atlas) {
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
 
     render_set_layout(ctx, 1920.0f, 1080.0f);
-    ui_background_set(IMAGE_HANDLE_INVALID);
+    fl_background_set(IMAGE_HANDLE_INVALID);
     const int clear_r = 3, clear_g = 5, clear_b = 7;
-    ui_background_set_clear_color(clear_r, clear_g, clear_b);
+    fl_background_set_clear_color(clear_r, clear_g, clear_b);
 
     u8 atlas_pixels[8] = {
         0, 255, 255, 0, 128, 255, 0, 128,
@@ -1056,8 +1056,8 @@ UTEST(render, image_nearest_preserves_hard_edges) {
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
 
     render_set_layout(ctx, 1920.0f, 1080.0f);
-    ui_background_set(IMAGE_HANDLE_INVALID);
-    ui_background_set_clear_color(0, 0, 255);
+    fl_background_set(IMAGE_HANDLE_INVALID);
+    fl_background_set_clear_color(0, 0, 255);
 
     // 2x2 black/white checkerboard upscaled to 16x16.
     const u8 pixels[2 * 2 * 4] = {
@@ -1111,8 +1111,8 @@ UTEST(render, painter_dynamic_image_scaled_nearest_and_draw_order) {
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
 
     render_set_layout(ctx, 1920.0f, 1080.0f);
-    ui_background_set(IMAGE_HANDLE_INVALID);
-    ui_background_set_clear_color(0, 0, 255);
+    fl_background_set(IMAGE_HANDLE_INVALID);
+    fl_background_set_clear_color(0, 0, 255);
 
     FlDynamicImage* dyn = fl_dynamic_image_create(2, 2, (FlArena*)s_arena);
     ASSERT_TRUE_MSG(dyn != nullptr, "fl_dynamic_image_create failed");
@@ -1153,8 +1153,8 @@ UTEST(render, painter_dynamic_image_fill_container_and_scaled_alpha) {
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
 
     render_set_layout(ctx, 1920.0f, 1080.0f);
-    ui_background_set(IMAGE_HANDLE_INVALID);
-    ui_background_set_clear_color(0, 0, 0);
+    fl_background_set(IMAGE_HANDLE_INVALID);
+    fl_background_set_clear_color(0, 0, 0);
 
     FlDynamicImage* dyn = fl_dynamic_image_create(2, 2, (FlArena*)s_arena);
     ASSERT_TRUE_MSG(dyn != nullptr, "fl_dynamic_image_create failed");
@@ -1219,8 +1219,8 @@ UTEST(render, painter_dynamic_image_fractional_y_and_subpixel_height) {
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
 
     render_set_layout(ctx, 1920.0f, 1080.0f);
-    ui_background_set(IMAGE_HANDLE_INVALID);
-    ui_background_set_clear_color(0, 0, 0);
+    fl_background_set(IMAGE_HANDLE_INVALID);
+    fl_background_set_clear_color(0, 0, 0);
 
     FlDynamicImage* tall = fl_dynamic_image_create(4, 32, (FlArena*)s_arena);
     ASSERT_TRUE_MSG(tall != nullptr, "fl_dynamic_image_create tall failed");

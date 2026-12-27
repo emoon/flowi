@@ -29,7 +29,7 @@ typedef struct MarqueeCase {
 static void marquee_case_init(MarqueeCase* c, FlLayoutId list) {
     list_model_init(&c->model, list, 100, 0.0f);
     c->model.config.gap = 12.0f;
-    c->model.set = selection_set_create(64);
+    c->model.set = fl_selection_set_create(64);
 }
 
 static FlListRange marquee_step_with(FlUiCtx* ctx, const ListModel* m, ListBoxedStep step) {
@@ -72,7 +72,7 @@ static void marquee_phase_click_threshold(int* utest_result, MarqueeCase* c) {
         list_ptr_release(MARQUEE_PRESS_X, y2),
     };
     marquee_play(ctx, m, tap, sizeof_array(tap));
-    ASSERT_EQ_MSG((u64)0, selection_set_len(m->set), "a sub-threshold empty-space press+release does not marquee");
+    ASSERT_EQ_MSG((u64)0, fl_selection_set_len(m->set), "a sub-threshold empty-space press+release does not marquee");
 }
 
 // (2) A marquee drag: press on empty space, then drag well past the threshold but still inside the viewport. It
@@ -83,36 +83,36 @@ static void marquee_phase_drag_inside_viewport(int* utest_result, MarqueeCase* c
         list_ptr_drag(MARQUEE_PRESS_X, 100.0f),           // inside the viewport
     };
     marquee_play(c->app.ctx, &c->model, drag, sizeof_array(drag));
-    const FlSelectionSet* set = c->model.set;
-    ASSERT_TRUE_MSG(selection_set_contains(set, MARQUEE_ID_AT(1)), "the marquee covers row 1");
-    ASSERT_TRUE_MSG(selection_set_contains(set, MARQUEE_ID_AT(2)), "the marquee covers row 2");
-    ASSERT_FALSE_MSG(selection_set_contains(set, MARQUEE_ID_AT(0)), "row 0, above the anchor, is not covered");
-    ASSERT_FALSE_MSG(selection_set_contains(set, MARQUEE_ID_AT(3)), "rows below the band are not covered yet");
+    FlSelectionSet* set = c->model.set;
+    ASSERT_TRUE_MSG(fl_selection_set_contains(set, MARQUEE_ID_AT(1)), "the marquee covers row 1");
+    ASSERT_TRUE_MSG(fl_selection_set_contains(set, MARQUEE_ID_AT(2)), "the marquee covers row 2");
+    ASSERT_FALSE_MSG(fl_selection_set_contains(set, MARQUEE_ID_AT(0)), "row 0, above the anchor, is not covered");
+    ASSERT_FALSE_MSG(fl_selection_set_contains(set, MARQUEE_ID_AT(3)), "rows below the band are not covered yet");
 }
 
 // (3) Auto-scroll: hold the cursor well past the bottom edge for many frames. The list scrolls and the band keeps
 // extending to rows that were not instantiated on the press frame.
 static void marquee_phase_autoscroll(int* utest_result, MarqueeCase* c) {
     FlUiCtx* ctx = c->app.ctx;
-    const FlSelectionSet* set = c->model.set;
+    FlSelectionSet* set = c->model.set;
     for (int f = 0; f < 60; f++) {
         marquee_step(ctx, &c->model, list_ptr_drag(MARQUEE_PRESS_X, 220.0f));
     }
-    ASSERT_TRUE_MSG(selection_set_contains(set, MARQUEE_ID_AT(1)), "the anchor end stays selected through scroll");
-    ASSERT_FALSE_MSG(selection_set_contains(set, MARQUEE_ID_AT(0)), "row 0 above the anchor stays unselected");
-    ASSERT_TRUE_MSG(selection_set_contains(set, MARQUEE_ID_AT(11)),
+    ASSERT_TRUE_MSG(fl_selection_set_contains(set, MARQUEE_ID_AT(1)), "the anchor end stays selected through scroll");
+    ASSERT_FALSE_MSG(fl_selection_set_contains(set, MARQUEE_ID_AT(0)), "row 0 above the anchor stays unselected");
+    ASSERT_TRUE_MSG(fl_selection_set_contains(set, MARQUEE_ID_AT(11)),
                     "auto-scroll extends the band to an initially off-screen row (id resolved across virtualization)");
 
-    u64 len_during = selection_set_len(set);
+    u64 len_during = fl_selection_set_len(set);
     ASSERT_TRUE_MSG(len_during >= 11, "the auto-scrolled band covers many rows");
     for (u64 p = 1; p <= 11; p++) {
-        ASSERT_TRUE_MSG(selection_set_contains(set, MARQUEE_ID_AT(p)), "the covered span is contiguous");
+        ASSERT_TRUE_MSG(fl_selection_set_contains(set, MARQUEE_ID_AT(p)), "the covered span is contiguous");
     }
 
     marquee_step(ctx, &c->model, list_ptr_release(MARQUEE_PRESS_X, 220.0f));
-    u64 len_after_release = selection_set_len(set);
+    u64 len_after_release = fl_selection_set_len(set);
     marquee_step(ctx, &c->model, list_ptr_hover(MARQUEE_PRESS_X, 220.0f));
-    ASSERT_EQ_MSG(len_after_release, selection_set_len(set), "the selection is stable once the marquee is released");
+    ASSERT_EQ_MSG(len_after_release, fl_selection_set_len(set), "the selection is stable once the marquee is released");
 }
 
 // (4) Additive marquee: with Control held, the swept band is added to the existing selection. A new list id starts
@@ -123,8 +123,8 @@ static void marquee_phase_additive(int* utest_result, MarqueeCase* c) {
     FlSelectionSet* set = c->model.set;
     c->model.list = ID("marquee_list2");
     const u64 sentinel = MARQUEE_ID_AT(98); // off-screen, far below the band
-    selection_set_clear_all(set);
-    selection_set_set(set, sentinel, true);
+    fl_selection_set_clear_all(set);
+    fl_selection_set_set(set, sentinel, true);
 
     // Warm up with the cursor already at the press point in the gap. If it hovered a row first, that row would
     // still be hot when the press lands (hot lags one frame) and the press would count as a row click.
@@ -133,9 +133,9 @@ static void marquee_phase_additive(int* utest_result, MarqueeCase* c) {
     marquee_step(ctx, &c->model, warm_up);
     marquee_ctrl_step(ctx, &c->model, list_ptr_press(MARQUEE_PRESS_X, MARQUEE_PRESS_Y));
     marquee_ctrl_step(ctx, &c->model, list_ptr_drag(MARQUEE_PRESS_X, 100.0f));
-    ASSERT_TRUE_MSG(selection_set_contains(set, MARQUEE_ID_AT(1)), "additive marquee covers the swept rows");
-    ASSERT_TRUE_MSG(selection_set_contains(set, MARQUEE_ID_AT(2)), "additive marquee covers the swept rows");
-    ASSERT_TRUE_MSG(selection_set_contains(set, sentinel),
+    ASSERT_TRUE_MSG(fl_selection_set_contains(set, MARQUEE_ID_AT(1)), "additive marquee covers the swept rows");
+    ASSERT_TRUE_MSG(fl_selection_set_contains(set, MARQUEE_ID_AT(2)), "additive marquee covers the swept rows");
+    ASSERT_TRUE_MSG(fl_selection_set_contains(set, sentinel),
                     "additive (ctrl) marquee unions onto the existing selection — the sentinel id survives");
     marquee_ctrl_step(ctx, &c->model, list_ptr_release(MARQUEE_PRESS_X, 100.0f));
 }
@@ -150,7 +150,7 @@ UTEST(list_marquee, rubber_band_with_autoscroll) {
     LIST_RUN_PHASE(marquee_phase_autoscroll(utest_result, &c));
     LIST_RUN_PHASE(marquee_phase_additive(utest_result, &c));
 
-    selection_set_destroy(c.model.set);
+    fl_selection_set_destroy(c.model.set);
     list_app_close(&c.app);
 }
 
@@ -174,7 +174,9 @@ UTEST(list_marquee, press_keeps_keyboard_focus) {
     // makes row 0 hot, so the press counts as a row click. Then click row 0. This focuses the list and puts the
     // keyboard cursor on id 1.
     const ListPointer click_row0[] = {
-        list_ptr_hover(150.0f, 12.0f), list_ptr_hover(150.0f, 12.0f), list_ptr_press(150.0f, 12.0f),
+        list_ptr_hover(150.0f, 12.0f),
+        list_ptr_hover(150.0f, 12.0f),
+        list_ptr_press(150.0f, 12.0f),
         list_ptr_release(150.0f, 12.0f),
     };
     marquee_play(ctx, &c.model, click_row0, sizeof_array(click_row0));
@@ -183,12 +185,14 @@ UTEST(list_marquee, press_keeps_keyboard_focus) {
     // and does not click a row that is still hot. Then marquee: press on empty space, drag past the threshold,
     // release.
     const ListPointer sweep[] = {
-        list_ptr_hover(150.0f, 30.0f), list_ptr_hover(150.0f, 30.0f), list_ptr_press(150.0f, 30.0f),
+        list_ptr_hover(150.0f, 30.0f), list_ptr_hover(150.0f, 30.0f),    list_ptr_press(150.0f, 30.0f),
         list_ptr_drag(150.0f, 100.0f), list_ptr_release(150.0f, 100.0f),
     };
     marquee_play(ctx, &c.model, sweep, sizeof_array(sweep));
-    ASSERT_TRUE_MSG(selection_set_contains(c.model.set, MARQUEE_ID_AT(1)), "the marquee gesture really ran (row 1 swept)");
-    ASSERT_TRUE_MSG(selection_set_contains(c.model.set, MARQUEE_ID_AT(2)), "the marquee gesture really ran (row 2 swept)");
+    ASSERT_TRUE_MSG(fl_selection_set_contains(c.model.set, MARQUEE_ID_AT(1)),
+                    "the marquee gesture really ran (row 1 swept)");
+    ASSERT_TRUE_MSG(fl_selection_set_contains(c.model.set, MARQUEE_ID_AT(2)),
+                    "the marquee gesture really ran (row 2 swept)");
 
     // Park the cursor off the list without a press, so hover cannot hide the keyboard cursor, then Nav-Down. The
     // cursor moving from id 1 to id 2 shows the list still holds keyboard focus.
@@ -204,6 +208,6 @@ UTEST(list_marquee, press_keeps_keyboard_focus) {
     res = marquee_nav_down_frame(ctx, &c.model, parked);
     ASSERT_EQ_MSG((u64)0, res.focused_id, "a press outside the list's viewport still blurs its keyboard focus");
 
-    selection_set_destroy(c.model.set);
+    fl_selection_set_destroy(c.model.set);
     list_app_close(&c.app);
 }

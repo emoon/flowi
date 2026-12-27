@@ -3,9 +3,11 @@
 #include <platform/input_types.h>
 #include <core/arena.h>
 #include <core/types.h>
+#include <flowi/ui/background.h>    // @generated fl_background_* prototypes (api_gen)
 #include <flowi/ui/cursor.h>        // @generated FlCursor / FlCursorShape (api_gen)
 #include <flowi/ui/element_state.h> // @generated FlElementState (api_gen)
 #include <flowi/ui/feedback.h>
+#include <flowi/ui/frame.h>      // @generated fl_frame_* prototypes (api_gen)
 #include <flowi/ui/image.h>      // @generated FlImageOpts (api_gen)
 #include <flowi/ui/item_flags.h> // @generated FlItemFlags (api_gen)
 #include <flowi/ui/key.h>        // @generated FlKey (api_gen)
@@ -22,12 +24,6 @@
 #include "ui_tokens.h"
 #include "ui_variant_helpers.h"
 #include <vfs/vfs.h>
-
-// Current frame delta time in seconds (for frame-rate-independent animation).
-float ui_get_delta_time(void);
-
-// Current screen/viewport size in logical pixels. Returns {0, 0} before ui_create / outside an active context.
-FlVec2 ui_get_screen_size(void);
 
 #define FontStyle_Default FlFontStyle_Default
 #define FontStyle_Bold FlFontStyle_Bold
@@ -75,8 +71,6 @@ bool ui_font_is_loaded(FlFontId id);
 // Opt-in load barrier: pump I/O until every kicked-off font has its metrics ready (or failed), so setup can
 // load several fonts and sync once before the first rendered frame. Returns false if any font failed.
 bool ui_font_ensure_loaded(void);
-
-void ui_theme_update(const FlThemeColors* colors);
 
 FlSignal ui_widget_behavior(FlLayoutId id, FlWidgetConfig cfg);
 
@@ -322,22 +316,6 @@ struct Painter;
 // Register the process-wide default filesystem mount that fl_font_load / fl_image_load resolve against. The
 // runner calls this once after creating the mount; pass nullptr to clear it.
 void ui_set_asset_mount(FlVfsMount* mount);
-
-// Set a background image that fills the entire screen behind all UI elements.
-// The background replaces the framebuffer clear.
-
-/// Set the background image from an async-loaded image handle. Pass IMAGE_HANDLE_INVALID to clear it.
-void ui_background_set(ImageHandle handle);
-
-/// Set background visibility/alpha (0=transparent, 255=opaque, default: 255)
-void ui_background_set_alpha(u8 alpha);
-
-/// Set the clear color, used when no background image is set. It should match the theme's surface.base color.
-void ui_background_set_clear_color(u8 r, u8 g, u8 b);
-
-/// Blend two background images this frame: t mixes prev (0) toward current (255). Nothing is kept between
-/// frames, so the caller passes both handles and t every frame.
-void ui_background_set_blend(ImageHandle prev, ImageHandle current, u8 t);
 
 // Modal dialogs block input to widgets outside the modal scope.
 //

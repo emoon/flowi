@@ -49,7 +49,7 @@ static void decl_case_init(DeclCase* c) {
     c->shown_items = c->items;
     c->shown_count = DECL_ROWS;
     c->list = ID("decl_list");
-    c->set = selection_set_create(64);
+    c->set = fl_selection_set_create(64);
     c->shown_set = c->set;
 }
 
@@ -62,7 +62,7 @@ static FlListResult decl_step_ex(const DeclCase* c, DeclStep step) {
     // frame, so right_held serves as the edge.
     in->mouse.buttons_pressed[FlMouseButton_Right] = step.right_held;
     in->keyboard.keys_pressed[FlKey_Enter] = step.enter; // one-frame edge that ui_input_update clears afterward
-    in->keyboard.modifiers = step.mods;                   // held modifiers, read by the click gesture code
+    in->keyboard.modifiers = step.mods;                  // held modifiers, read by the click gesture code
     ui_input_update(ctx, 1.0f / 60.0f);
 
     const FlListOpts both_on = { .row_height = 24.0f, .gap = 12.0f, .multi_select = true, .reorderable = true };
@@ -99,10 +99,12 @@ static void decl_phase_activation(int* utest_result, DeclCase* c) {
     decl_dwell(c, DECL_ROW1_Y);
     decl_step(c, list_ptr_press(DECL_ROW_X, DECL_ROW1_Y));
     decl_step(c, list_ptr_release(DECL_ROW_X, DECL_ROW1_Y)); // release -> click
-    ASSERT_TRUE_MSG(selection_set_contains(c->set, DECL_ID_AT(1)), "a plain click auto-applies into the caller's set");
-    ASSERT_EQ_MSG((u64)1, selection_set_len(c->set), "plain click selects exactly the clicked row");
+    ASSERT_TRUE_MSG(fl_selection_set_contains(c->set, DECL_ID_AT(1)),
+                    "a plain click auto-applies into the caller's set");
+    ASSERT_EQ_MSG((u64)1, fl_selection_set_len(c->set), "plain click selects exactly the clicked row");
 
-    FlListResult act = decl_step_ex(c, (DeclStep) { .pointer = list_ptr_hover(DECL_ROW_X, DECL_ROW1_Y), .enter = true });
+    FlListResult act
+        = decl_step_ex(c, (DeclStep) { .pointer = list_ptr_hover(DECL_ROW_X, DECL_ROW1_Y), .enter = true });
     ASSERT_EQ_MSG(DECL_ID_AT(1), act.activated_id, "Enter activates the focused cursor row (the clicked row)");
 }
 
@@ -110,8 +112,8 @@ static void decl_phase_activation(int* utest_result, DeclCase* c) {
 // the hover lag, then hold the right button.
 static void decl_phase_context_menu(int* utest_result, DeclCase* c) {
     decl_dwell(c, DECL_ROW2_Y);
-    FlListResult menu = decl_step_ex(c, (DeclStep) { .pointer = list_ptr_hover(DECL_ROW_X, DECL_ROW2_Y),
-                                                     .right_held = true });
+    FlListResult menu
+        = decl_step_ex(c, (DeclStep) { .pointer = list_ptr_hover(DECL_ROW_X, DECL_ROW2_Y), .right_held = true });
     ASSERT_EQ_MSG(DECL_ID_AT(2), menu.context_menu_id, "right-click reports the row's stable id as the menu target");
     ASSERT_EQ_MSG((u64)0, menu.activated_id, "a right-click is not an activation");
 }
@@ -138,12 +140,13 @@ static void decl_phase_reorder(int* utest_result, DeclCase* c) {
 // it never grows past one row. Click row 0, then ctrl-click row 2.
 static void decl_phase_single_select(int* utest_result, DeclCase* c) {
     const FlListOpts single = { .row_height = 24.0f, .gap = 12.0f, .multi_select = false, .reorderable = true };
-    selection_set_clear_all(c->set);
+    fl_selection_set_clear_all(c->set);
     c->list = ID("decl_single");
     decl_repeat(c, (DeclStep) { .pointer = list_ptr_hover(DECL_ROW_X, DECL_ROW0_Y), .opts = &single }, 4);
     decl_step_ex(c, (DeclStep) { .pointer = list_ptr_press(DECL_ROW_X, DECL_ROW0_Y), .opts = &single });
-    decl_step_ex(c, (DeclStep) { .pointer = list_ptr_release(DECL_ROW_X, DECL_ROW0_Y), .opts = &single }); // click row 0
-    ASSERT_TRUE_MSG(selection_set_contains(c->set, DECL_ID_AT(0)), "single-select: plain click selects row 0");
+    decl_step_ex(c,
+                 (DeclStep) { .pointer = list_ptr_release(DECL_ROW_X, DECL_ROW0_Y), .opts = &single }); // click row 0
+    ASSERT_TRUE_MSG(fl_selection_set_contains(c->set, DECL_ID_AT(0)), "single-select: plain click selects row 0");
 
     const DeclStep ctrl = { .mods = FlKeyModifier_Control, .opts = &single };
     DeclStep step = ctrl;
@@ -153,23 +156,26 @@ static void decl_phase_single_select(int* utest_result, DeclCase* c) {
     decl_step_ex(c, step); // ctrl-press row 2
     step.pointer = list_ptr_release(DECL_ROW_X, DECL_ROW2_Y);
     decl_step_ex(c, step); // ctrl-release -> ctrl-click row 2
-    ASSERT_EQ_MSG((u64)1, selection_set_len(c->set), "single-select ignores ctrl: the selection never grows past one");
-    ASSERT_TRUE_MSG(selection_set_contains(c->set, DECL_ID_AT(2)), "single-select ctrl-click replaces with row 2");
-    ASSERT_FALSE_MSG(selection_set_contains(c->set, DECL_ID_AT(0)), "single-select drops the previously selected row");
+    ASSERT_EQ_MSG((u64)1, fl_selection_set_len(c->set),
+                  "single-select ignores ctrl: the selection never grows past one");
+    ASSERT_TRUE_MSG(fl_selection_set_contains(c->set, DECL_ID_AT(2)), "single-select ctrl-click replaces with row 2");
+    ASSERT_FALSE_MSG(fl_selection_set_contains(c->set, DECL_ID_AT(0)),
+                     "single-select drops the previously selected row");
 }
 
 // (5) reorderable = false: a press and drag past the threshold does not begin a reorder.
 static void decl_phase_no_reorder(int* utest_result, DeclCase* c) {
     const FlListOpts no_reorder = { .row_height = 24.0f, .gap = 12.0f, .multi_select = true, .reorderable = false };
     c->list = ID("decl_noreorder");
-    selection_set_clear_all(c->set);
+    fl_selection_set_clear_all(c->set);
     decl_repeat(c, (DeclStep) { .pointer = list_ptr_hover(DECL_ROW_X, DECL_ROW0_Y), .opts = &no_reorder }, 2);
     decl_step_ex(c, (DeclStep) { .pointer = list_ptr_press(DECL_ROW_X, DECL_ROW0_Y), .opts = &no_reorder });
-    FlListResult mid = decl_step_ex(c, (DeclStep) { .pointer = list_ptr_drag(DECL_ROW_X, DECL_ROW2_LO), // past threshold
-                                                    .opts = &no_reorder });
+    FlListResult mid
+        = decl_step_ex(c, (DeclStep) { .pointer = list_ptr_drag(DECL_ROW_X, DECL_ROW2_LO), // past threshold
+                                       .opts = &no_reorder });
     ASSERT_FALSE_MSG(mid.drag_active, "reorderable=false: crossing the threshold does not begin a drag");
-    FlListResult drop = decl_step_ex(c, (DeclStep) { .pointer = list_ptr_release(DECL_ROW_X, DECL_ROW2_LO),
-                                                     .opts = &no_reorder });
+    FlListResult drop
+        = decl_step_ex(c, (DeclStep) { .pointer = list_ptr_release(DECL_ROW_X, DECL_ROW2_LO), .opts = &no_reorder });
     ASSERT_FALSE_MSG(drop.reorder_emitted, "reorderable=false: releasing emits no reorder request");
 }
 
@@ -190,7 +196,8 @@ static void decl_phase_empty(int* utest_result, DeclCase* c) {
     c->shown_items = nullptr;
     c->shown_count = DECL_ROWS;
     FlListResult null_items = decl_step_ex(c, offscreen);
-    ASSERT_EQ_MSG((u64)0, null_items.activated_id, "nullptr items with a non-zero count is treated as empty (no crash)");
+    ASSERT_EQ_MSG((u64)0, null_items.activated_id,
+                  "nullptr items with a non-zero count is treated as empty (no crash)");
 }
 
 UTEST(list_declarative, policy_outcomes) {
@@ -205,6 +212,6 @@ UTEST(list_declarative, policy_outcomes) {
     LIST_RUN_PHASE(decl_phase_no_reorder(utest_result, &c));
     LIST_RUN_PHASE(decl_phase_empty(utest_result, &c));
 
-    selection_set_destroy(c.set);
+    fl_selection_set_destroy(c.set);
     list_app_close(&c.app);
 }

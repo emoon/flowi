@@ -89,8 +89,8 @@ UTEST(render, text_overflow_clip_vs_elide) {
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
 
     render_set_layout(ctx, 1920.0f, 1080.0f);
-    ui_background_set(IMAGE_HANDLE_INVALID);
-    ui_background_set_clear_color(20, 20, 24);
+    fl_background_set(IMAGE_HANDLE_INVALID);
+    fl_background_set_clear_color(20, 20, 24);
 
     const u16 glyph_px = 16; // built-in 8x8 font at scale 2
     render_use_default_font(ctx, 2);
@@ -191,8 +191,8 @@ static FlListRange list_render_frame(FlUiCtx* ctx, const ListFrame* frame) {
     // The cursor is parked well off the list, so no row is hovered or clicked.
     render_mouse_away(ctx);
     // A fixed clear color.
-    ui_background_set(IMAGE_HANDLE_INVALID);
-    ui_background_set_clear_color(12, 12, 14);
+    fl_background_set(IMAGE_HANDLE_INVALID);
+    fl_background_set_clear_color(12, 12, 14);
     ui_update_begin(ctx);
     // A fixed-size viewport, so the list's grow container has a known size after frame 1.
     ui_layout_area(.sizing = { sizing_fixed(300), sizing_fixed(240) }, .direction = FlLayoutDirection_TopToBottom) {
@@ -330,8 +330,8 @@ UTEST(render, list_stable_id_split) {
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
 
     render_set_layout(ctx, 320.0f, 256.0f);
-    ui_background_set(IMAGE_HANDLE_INVALID);
-    ui_background_set_clear_color(12, 12, 14);
+    fl_background_set(IMAGE_HANDLE_INVALID);
+    fl_background_set_clear_color(12, 12, 14);
 
     const u32 total = 50;
     const u32 target_pos = 2;

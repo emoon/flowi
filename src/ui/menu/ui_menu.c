@@ -59,7 +59,7 @@ FlColor ui_menu_blend(FlColor a, FlColor b, float t) {
 
 // Open-path state
 
-void ui_menu_open_impl(FlLayoutId menu_id, FlVec2 point) {
+void fl_menu_open(FlLayoutId menu_id, FlVec2 point) {
     FlUiCtx* ctx = g_ui_ctx;
     UiMenuState* m = &ctx->shared->menu;
     u32 scope = ui_layout_id_to_clay_id(menu_id);
@@ -75,14 +75,14 @@ void ui_menu_open_impl(FlLayoutId menu_id, FlVec2 point) {
     m->last_mouse_pos = (FlVec2) { ctx->input_state.mouse.x, ctx->input_state.mouse.y };
 }
 
-void ui_menu_close_impl(FlLayoutId menu_id) {
+void fl_menu_close(FlLayoutId menu_id) {
     FlUiCtx* ctx = g_ui_ctx;
     if (menu_owned_by(ctx, ui_layout_id_to_clay_id(menu_id))) {
         menu_close_internal(ctx);
     }
 }
 
-bool ui_menu_is_open_impl(FlLayoutId menu_id) {
+bool fl_menu_is_open(FlLayoutId menu_id) {
     FlUiCtx* ctx = g_ui_ctx;
     return menu_owned_by(ctx, ui_layout_id_to_clay_id(menu_id));
 }
@@ -389,7 +389,7 @@ static void handle_input(FlUiCtx* ctx) {
     menu_apply_wheel(ctx);
 }
 
-bool ui_menu_begin_impl(FlLayoutId menu_id, FlMenuConfig cfg) {
+bool fl_menu_begin_impl(FlLayoutId menu_id, FlMenuConfig config) {
     FlUiCtx* ctx = g_ui_ctx;
     UiMenuState* m = &ctx->shared->menu;
     UiMenuFrame* mf = &ctx->menu_frame;
@@ -409,10 +409,10 @@ bool ui_menu_begin_impl(FlLayoutId menu_id, FlMenuConfig cfg) {
     mf->levels[0].item_count = 0;
     mf->close_requested = false;
 
-    i16 z = cfg.z_index != 0 ? cfg.z_index : UI_Z_OVERLAY;
+    i16 z = config.z_index != 0 ? config.z_index : UI_Z_OVERLAY;
     mf->z_base = z;
 
-    ui_popup_begin(menu_id, (FlPopupConfig) { .anchor = FlPopupAnchor_Point,
+    fl_popup_begin(menu_id, (FlPopupConfig) { .anchor = FlPopupAnchor_Point,
                                               .point = m->anchor,
                                               .z_index = z,
                                               .capture_input = true,
@@ -420,7 +420,7 @@ bool ui_menu_begin_impl(FlLayoutId menu_id, FlMenuConfig cfg) {
     ui_scope_replace_top_focus(ctx, UiScope_Popup, snap);
 
     fl_layout_start_auto();
-    menu_configure_panel(ctx, 0, menu_min_width(cfg.min_width));
+    menu_configure_panel(ctx, 0, menu_min_width(config.min_width));
 
     return true;
 }
@@ -453,21 +453,22 @@ static FlSignal finish_leaf(FlUiCtx* ctx, MenuRow row, FlMenuItemConfig cfg, boo
     return signal;
 }
 
-FlSignal ui_menu_item_impl(FlString label, FlMenuItemConfig cfg) {
+FlSignal fl_menu_item_impl(FlString label, FlMenuItemConfig config) {
     FlUiCtx* ctx = g_ui_ctx;
-    MenuRow row = emit_row(ctx, (MenuRowSpec) { .label = label, .shortcut = cfg.shortcut, .disabled = cfg.disabled });
-    return finish_leaf(ctx, row, cfg, /*kind_default_close=*/true);
+    MenuRow row
+        = emit_row(ctx, (MenuRowSpec) { .label = label, .shortcut = config.shortcut, .disabled = config.disabled });
+    return finish_leaf(ctx, row, config, /*kind_default_close=*/true);
 }
 
-FlSignal ui_menu_check_impl(FlString label, bool* checked, FlMenuItemConfig cfg) {
+FlSignal fl_menu_check_impl(FlString label, bool* checked, FlMenuItemConfig config) {
     FlUiCtx* ctx = g_ui_ctx;
     bool marked = checked != nullptr && *checked;
     MenuRow row = emit_row(ctx, (MenuRowSpec) { .label = label,
-                                                .shortcut = cfg.shortcut,
-                                                .disabled = cfg.disabled,
+                                                .shortcut = config.shortcut,
+                                                .disabled = config.disabled,
                                                 .marker = MenuMarker_Check,
                                                 .marked = marked });
-    FlSignal signal = finish_leaf(ctx, row, cfg, /*kind_default_close=*/false);
+    FlSignal signal = finish_leaf(ctx, row, config, /*kind_default_close=*/false);
 
     if (signal.clicked && checked != nullptr) {
         *checked = !*checked;
@@ -475,15 +476,15 @@ FlSignal ui_menu_check_impl(FlString label, bool* checked, FlMenuItemConfig cfg)
     return signal;
 }
 
-FlSignal ui_menu_radio_impl(FlString label, int* selected, int value, FlMenuItemConfig cfg) {
+FlSignal fl_menu_radio_impl(FlString label, int32_t* selected, int32_t value, FlMenuItemConfig config) {
     FlUiCtx* ctx = g_ui_ctx;
     bool marked = selected != nullptr && *selected == value;
     MenuRow row = emit_row(ctx, (MenuRowSpec) { .label = label,
-                                                .shortcut = cfg.shortcut,
-                                                .disabled = cfg.disabled,
+                                                .shortcut = config.shortcut,
+                                                .disabled = config.disabled,
                                                 .marker = MenuMarker_Radio,
                                                 .marked = marked });
-    FlSignal signal = finish_leaf(ctx, row, cfg, /*kind_default_close=*/false);
+    FlSignal signal = finish_leaf(ctx, row, config, /*kind_default_close=*/false);
 
     if (signal.clicked && selected != nullptr) {
         *selected = value;
@@ -499,7 +500,7 @@ static FlLayoutId record_static_row(FlUiCtx* ctx, FlString name, f32 row_height)
     return register_row(ctx, &spec, row_height, FlItemFlags_scroll_target).layout;
 }
 
-void ui_menu_separator_impl(void) {
+void fl_menu_separator(void) {
     FlUiCtx* ctx = g_ui_ctx;
     const FlThemeColors* theme = ui_get_theme_colors(ctx);
 
@@ -512,7 +513,7 @@ void ui_menu_separator_impl(void) {
     }
 }
 
-void ui_menu_header_impl(FlString label) {
+void fl_menu_header(FlString label) {
     FlUiCtx* ctx = g_ui_ctx;
     const FlThemeColors* theme = ui_get_theme_colors(ctx);
 
@@ -526,23 +527,23 @@ void ui_menu_header_impl(FlString label) {
     }
 }
 
-bool ui_submenu_begin_impl(FlString label, FlSubmenuConfig cfg) {
+bool fl_submenu_begin_impl(FlString label, FlSubmenuConfig config) {
     FlUiCtx* ctx = g_ui_ctx;
     UiMenuState* m = &ctx->shared->menu;
     UiMenuFrame* mf = &ctx->menu_frame;
 
     int parent_level = mf->build_level;
 
-    MenuRow row = emit_row(ctx, (MenuRowSpec) { .label = label, .disabled = cfg.disabled, .is_submenu = true });
+    MenuRow row = emit_row(ctx, (MenuRowSpec) { .label = label, .disabled = config.disabled, .is_submenu = true });
 
     bool is_expanded = m->levels[parent_level].expanded_child_id == row.id;
-    bool clicked_open = !cfg.disabled && row.signal.clicked;
+    bool clicked_open = !config.disabled && row.signal.clicked;
     if (clicked_open && !is_expanded) {
         menu_branch_switch(ctx, parent_level, row.id, true);
         is_expanded = true;
     }
 
-    if (cfg.disabled || !is_expanded) {
+    if (config.disabled || !is_expanded) {
         return false;
     }
 
@@ -554,11 +555,11 @@ bool ui_submenu_begin_impl(FlString label, FlSubmenuConfig cfg) {
 
     menu_begin_level(ctx, child_level);
 
-    submenu_panel_begin(ctx, row.id, parent_level, menu_min_width(cfg.min_width));
+    submenu_panel_begin(ctx, row.id, parent_level, menu_min_width(config.min_width));
     return true;
 }
 
-void ui_submenu_end_impl(void) {
+void fl_submenu_end(void) {
     FlUiCtx* ctx = g_ui_ctx;
     UiMenuFrame* mf = &ctx->menu_frame;
 
@@ -574,12 +575,12 @@ void ui_submenu_end_impl(void) {
     }
 }
 
-void ui_menu_end_impl(void) {
+void fl_menu_end(void) {
     FlUiCtx* ctx = g_ui_ctx;
     UiMenuFrame* mf = &ctx->menu_frame;
 
     fl_layout_end();
-    ui_popup_end();
+    fl_popup_end();
 
     if (mf->close_requested) {
         menu_close_internal(ctx);
@@ -602,7 +603,7 @@ static FlLayoutSizing region_sizing(FlLayoutSizing requested) {
     return unset ? (FlLayoutSizing) { sizing_grow(), sizing_grow() } : requested;
 }
 
-FlSignal ui_menu_region_begin_impl(FlLayoutId region_id, FlLayoutId menu_id, FlMenuRegionConfig cfg) {
+FlSignal fl_menu_region_begin_impl(FlLayoutId region_id, FlLayoutId menu_id, FlMenuRegionConfig config) {
     FlUiCtx* ctx = g_ui_ctx;
 
     FlSignal signal
@@ -610,15 +611,15 @@ FlSignal ui_menu_region_begin_impl(FlLayoutId region_id, FlLayoutId menu_id, FlM
 
     FlVec2 mouse = { ctx->input_state.mouse.x, ctx->input_state.mouse.y };
     if (ctx->mouse_buttons_pressed_this_frame[FlMouseButton_Right] && region_contains(region_id, mouse)) {
-        ui_menu_open_impl(menu_id, ui_to_logical(ctx, mouse.x, mouse.y));
+        fl_menu_open(menu_id, ui_to_logical(ctx, mouse.x, mouse.y));
     }
 
     fl_layout_start(region_id);
-    fl_layout_configure((FlLayoutConfig) { .sizing = region_sizing(cfg.sizing) });
+    fl_layout_configure((FlLayoutConfig) { .sizing = region_sizing(config.sizing) });
 
     return signal;
 }
 
-void ui_menu_region_end_impl(void) {
+void fl_menu_region_end(void) {
     fl_layout_end();
 }

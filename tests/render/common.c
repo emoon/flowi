@@ -225,8 +225,8 @@ void render_set_layout(FlUiCtx* ctx, f32 width, f32 height) {
 
 void render_set_layout_1080p(FlUiCtx* ctx) {
     render_set_layout(ctx, (f32)RENDER_W, (f32)RENDER_H);
-    ui_background_set(IMAGE_HANDLE_INVALID);
-    ui_background_set_clear_color(12, 12, 14);
+    fl_background_set(IMAGE_HANDLE_INVALID);
+    fl_background_set_clear_color(12, 12, 14);
 }
 
 void render_mouse_away(FlUiCtx* ctx) {

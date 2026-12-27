@@ -18,7 +18,7 @@ FlListContext* ui_list_create(FlArena* arena);
 // internally (virtualization, the selection gesture machine, keyboard nav, marquee, drag-reorder, the
 // highlight/ghost/insertion-line drawing, and auto-applying selection into set) and renders each row's label and
 // icon. The caller reads only policy outcomes off the result (activated_id, context_menu_id, the reorder
-// request) and needs no per-item loop, selection_set_apply or Signal handling. opts carries the layout knobs
+// request) and needs no per-item loop, fl_selection_set_apply or Signal handling. opts carries the layout knobs
 // plus the multi_select / reorderable policy toggles. Use the scoped face instead for rows with custom
 // content.
 FlListResult ui_list(FlLayoutId id, const FlListItem* items, u32 count, FlSelectionSet* set, FlListOpts opts);

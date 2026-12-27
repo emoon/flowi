@@ -8,7 +8,6 @@
 #include <core/sprintf.h>
 #include "font_cache.h"
 // Prototypes for the fl_<domain>_* bodies defined in this file.
-#include <flowi/ui/background.h>
 #include <flowi/ui/button.h>
 #include <flowi/ui/checkbox.h>
 #include <flowi/ui/chip.h>
@@ -18,6 +17,7 @@
 #include <flowi/ui/dynamic_image.h>
 #include <flowi/ui/font.h>
 #include <flowi/ui/format.h>
+#include <flowi/ui/frame.h>
 #include <flowi/ui/image.h>
 #include <flowi/ui/item_behavior.h>
 #include <flowi/ui/link.h>
@@ -30,14 +30,12 @@
 #include <flowi/ui/spacer.h>
 #include <flowi/ui/switch.h>
 #include <flowi/ui/tab_bar.h>
-#include <flowi/ui/theme.h>
 #include <flowi/ui/text.h>
 #include <flowi/ui/text_input.h>
 #include <flowi/ui/ui_floating.h>
 #include <flowi/ui/ui_input.h>
 #include <flowi/ui/ui_layout.h>
 #include <flowi/ui/ui_list.h>
-#include <flowi/ui/ui_menu.h>
 #include <flowi/ui/ui_scroll.h>
 #include <flowi/ui/ui_selection.h>
 #include "image/image.h"
@@ -45,14 +43,9 @@
 #include "painter.h"
 #include <ui/render_backend.h>
 #include "list/ui_list.h"
-#include "menu/ui_menu.h"
-#include "ui_message_box.h"
-#include "ui_popup.h"
 #include "ui_private.h"
 #include "ui_scroll.h"
 #include "ui_text_input.h"
-#include "ui_tooltip.h"
-#include <ui/ui_theme.h>
 
 // Button / Item behavior forwarders (button.def)
 
@@ -325,56 +318,16 @@ float fl_text_offset_to_x(FlString text, FlTextStyle style, uint32_t offset) {
     return font_cache_offset_to_x(self->shared->font_cache, text, style, offset) / s.ui_x;
 }
 
-// The scroll (fl_scroll_area_*), floating (fl_floating_*) and layout (fl_layout_*) families are defined
-// directly in ui/ui_scroll.c and ui/layout.c, with no forwarder here.
+// The scroll (fl_scroll_area_*), floating (fl_floating_*), layout (fl_layout_*), theme (fl_theme_*),
+// background (fl_background_*), selection (fl_selection_set_*), menu (fl_menu_* / fl_submenu_* /
+// fl_menubar_*), and popup (fl_popup_*) families are defined directly in their owning .c files, with no
+// forwarder here.
 
-// UiTheme (theme.def). The palette crosses as a caller-owned pointer (flowi stores it, so it must outlive the
-// frame); the override crosses by value.
-
-void fl_theme_update(const FlThemeColors* colors) {
-    ui_theme_update(colors);
-}
-
-void fl_theme_push(FlThemeOverride theme_override) {
-    ui_theme_push(g_ui_ctx, theme_override);
-}
-
-void fl_theme_pop(void) {
-    ui_theme_pop(g_ui_ctx);
-}
-
-// UiBackground (background.def). Image handles cross
-// as FlImageHandle and pass through numerically to the internal ImageHandle.
-
-void fl_background_set(FlImageHandle handle) {
-    ui_background_set(handle);
-}
-
-void fl_background_set_alpha(uint8_t alpha) {
-    ui_background_set_alpha(alpha);
-}
-
-void fl_background_set_clear_color(uint8_t r, uint8_t g, uint8_t b) {
-    ui_background_set_clear_color(r, g, b);
-}
-
-void fl_background_set_blend(FlImageHandle prev, FlImageHandle current, uint8_t t) {
-    ui_background_set_blend(prev, current, t);
-}
-
-// Frame API. The frame envelope owns UI opacity; background composition has its own controls.
+// Frame API. The frame envelope owns UI opacity; delta time and screen size are defined directly in ui/ui.c.
 
 void fl_frame_set_alpha(uint8_t alpha) {
     FlUiCtx* self = g_ui_ctx;
     self->global_alpha = alpha;
-}
-
-float fl_frame_delta_time(void) {
-    return ui_get_delta_time();
-}
-
-FlVec2 fl_frame_screen_size(void) {
-    return ui_get_screen_size();
 }
 
 // UiInput (ui_input.def). These act on the global UI context, so there is no receiver to thread.
@@ -584,45 +537,6 @@ FlListUniformResult fl_list_uniform_end_result(void) {
     return list_uniform_end(self->list_uniform_ctx);
 }
 
-// SelectionSet (ui_selection.def).
-
-FlSelectionSet* fl_selection_set_create(uint32_t initial_capacity) {
-    return selection_set_create(initial_capacity);
-}
-
-void fl_selection_set_destroy(FlSelectionSet* set) {
-    selection_set_destroy(set);
-}
-
-bool fl_selection_set_contains(FlSelectionSet* set, uint64_t id) {
-    return selection_set_contains(set, id);
-}
-
-void fl_selection_set_set(FlSelectionSet* set, uint64_t id, bool selected) {
-    selection_set_set(set, id, selected);
-}
-
-void fl_selection_set_clear_all(FlSelectionSet* set) {
-    selection_set_clear_all(set);
-}
-
-void fl_selection_set_set_all(FlSelectionSet* set, const uint64_t* ids, uint64_t count) {
-    selection_set_set_all(set, ids, count);
-}
-
-void fl_selection_set_apply(FlSelectionSet* set, const FlSelectionRequest* reqs, uint64_t req_count,
-                            const uint64_t* ordered_ids, uint64_t id_count) {
-    selection_set_apply(set, reqs, req_count, ordered_ids, id_count);
-}
-
-uint64_t fl_selection_set_len(FlSelectionSet* set) {
-    return selection_set_len(set);
-}
-
-uint64_t fl_selection_set_copy_ids(FlSelectionSet* set, uint64_t* out, uint64_t cap) {
-    return selection_set_copy_ids(set, out, cap);
-}
-
 // Font / Image (font.def / image.def). The font id / image handle round-trips as a u32 (FlFontId / ImageHandle
 // are u32-wide).
 
@@ -786,120 +700,6 @@ void fl_spacer(float height) {
 
 void fl_spacer_h(float width) {
     ui_spacer_h(width);
-}
-
-// UiMenu / UiSubmenu / UiMenubar / UiMenubarMenu (ui_menu.def, four api blocks). The stateful check/radio kinds
-// carry a caller bool*/int* out-pointer modelled in the IDL.
-
-bool fl_menu_begin_impl(FlLayoutId menu_id, FlMenuConfig config) {
-    return ui_menu_begin_impl(menu_id, config);
-}
-
-void fl_menu_end(void) {
-    ui_menu_end_impl();
-}
-
-FlSignal fl_menu_item_impl(FlString label, FlMenuItemConfig config) {
-    return ui_menu_item_impl(label, config);
-}
-
-FlSignal fl_menu_check_impl(FlString label, bool* checked, FlMenuItemConfig config) {
-    return ui_menu_check_impl(label, checked, config);
-}
-
-FlSignal fl_menu_radio_impl(FlString label, int* selected, int value, FlMenuItemConfig config) {
-    return ui_menu_radio_impl(label, selected, value, config);
-}
-
-void fl_menu_separator(void) {
-    ui_menu_separator_impl();
-}
-
-void fl_menu_header(FlString label) {
-    ui_menu_header_impl(label);
-}
-
-FlSignal fl_menu_region_begin_impl(FlLayoutId region_id, FlLayoutId menu_id, FlMenuRegionConfig config) {
-    return ui_menu_region_begin_impl(region_id, menu_id, config);
-}
-
-void fl_menu_region_end(void) {
-    ui_menu_region_end_impl();
-}
-
-void fl_menu_open(FlLayoutId menu_id, FlVec2 point) {
-    ui_menu_open_impl(menu_id, point);
-}
-
-void fl_menu_close(FlLayoutId menu_id) {
-    ui_menu_close_impl(menu_id);
-}
-
-bool fl_menu_is_open(FlLayoutId menu_id) {
-    return ui_menu_is_open_impl(menu_id);
-}
-
-bool fl_submenu_begin_impl(FlString label, FlSubmenuConfig config) {
-    return ui_submenu_begin_impl(label, config);
-}
-
-void fl_submenu_end(void) {
-    ui_submenu_end_impl();
-}
-
-void fl_menubar_begin_impl(FlLayoutId bar_id, FlMenuBarConfig config) {
-    ui_menubar_begin_impl(bar_id, config);
-}
-
-void fl_menubar_end(void) {
-    ui_menubar_end_impl();
-}
-
-bool fl_menubar_is_open(FlLayoutId bar_id) {
-    return ui_menubar_is_open_impl(bar_id);
-}
-
-bool fl_menubar_menu_begin_impl(FlString label, FlMenuBarMenuConfig config) {
-    return ui_menubar_menu_begin_impl(label, config);
-}
-
-void fl_menubar_menu_end(void) {
-    ui_menubar_menu_end_impl();
-}
-
-// Popup API (popup.def). Forwards to ui_popup_begin / ui_popup_end, ui_tooltip_impl and ui_message_box_impl,
-// which act on the global UI context, so there is no receiver to thread.
-
-void fl_popup_begin(FlLayoutId anchor_id, FlPopupConfig config) {
-    ui_popup_begin(anchor_id, config);
-}
-
-void fl_popup_end(void) {
-    ui_popup_end();
-}
-
-bool fl_popup_was_closed(void) {
-    return ui_popup_was_closed();
-}
-
-FlElementId fl_popup_closed_scope_id(void) {
-    return ui_popup_closed_scope_id();
-}
-
-FlElementId fl_popup_active_scope_id(void) {
-    return ui_popup_active_scope_id();
-}
-
-void fl_popup_close_scope(FlLayoutId anchor_id) {
-    ui_popup_close_scope(anchor_id);
-}
-
-void fl_popup_tooltip(FlLayoutId anchor_id, FlString text, FlTooltipConfig config) {
-    ui_tooltip_impl(anchor_id, text, config);
-}
-
-FlDialogResult fl_popup_message_box(FlString title, FlString message, bool* open, FlMessageBoxConfig config) {
-    return ui_message_box_impl(title, message, open, config);
 }
 
 // The one variadic body in this file: formats into the frame arena.

@@ -89,7 +89,7 @@ static void table_row(GalleryTable* table, u32 row) {
 }
 
 void gallery_table_init(GalleryTable* table) {
-    table->selection = selection_set_create(16);
+    table->selection = fl_selection_set_create(16);
     for_count(i, GALLERY_TABLE_ROWS) {
         table->ids[i] = (u64)i + 1;
     }
@@ -100,7 +100,7 @@ void gallery_table_init(GalleryTable* table) {
 }
 
 void gallery_table_destroy(GalleryTable* table) {
-    selection_set_destroy(table->selection);
+    fl_selection_set_destroy(table->selection);
 }
 
 void gallery_table_show(GalleryTable* table) {

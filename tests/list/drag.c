@@ -28,13 +28,13 @@ static void drag_case_init(DragCase* c) {
     list_model_init(&c->model, ID("drag_list_a"), 100, 0.0f);
     list_model_scale_ids(&c->model, 10);
     c->model.config.gap = 12.0f;
-    c->model.set = selection_set_create(64);
+    c->model.set = fl_selection_set_create(64);
 }
 
 static FlListResult drag_step(DragCase* c, ListPointer pointer) {
     FlListResult result = { 0 };
-    list_boxed_step(c->app.ctx, &c->model, &(ListBoxedStep) { .root = ID("drag_root"), .pointer = pointer,
-                                                              .out_result = &result });
+    list_boxed_step(c->app.ctx, &c->model,
+                    &(ListBoxedStep) { .root = ID("drag_root"), .pointer = pointer, .out_result = &result });
     return result;
 }
 
@@ -52,15 +52,16 @@ static void drag_phase_click_under_threshold(int* utest_result, DragCase* c) {
     ASSERT_FALSE_MSG(sub.drag_active, "a sub-threshold move must not begin a reorder drag");
     FlListResult sub_rel = drag_step(c, list_ptr_release(DRAG_ROW_X, DRAG_ROW0_Y + 2.0f));
     ASSERT_FALSE_MSG(sub_rel.reorder_emitted, "a sub-threshold press+release emits no reorder request");
-    ASSERT_TRUE_MSG(selection_set_contains(c->model.set, DRAG_ID_AT(0)), "the sub-threshold gesture read as a plain click");
-    ASSERT_EQ_MSG((u64)1, selection_set_len(c->model.set), "a plain click selects exactly the clicked row");
+    ASSERT_TRUE_MSG(fl_selection_set_contains(c->model.set, DRAG_ID_AT(0)),
+                    "the sub-threshold gesture read as a plain click");
+    ASSERT_EQ_MSG((u64)1, fl_selection_set_len(c->model.set), "a plain click selects exactly the clicked row");
 }
 
 // (2) Single-row drag. Press row 0, drag well past the threshold into row 2's bottom half, release. The frame
 // during the drag returns the live drag state and the release frame returns the reorder request.
 static void drag_phase_single_row(int* utest_result, DragCase* c) {
     c->model.list = ID("drag_list_b");
-    selection_set_clear_all(c->model.set);
+    fl_selection_set_clear_all(c->model.set);
     drag_press_row0(c);
 
     FlListResult mid = drag_step(c, list_ptr_drag(DRAG_ROW_X, DRAG_ROW2_LO)); // live drag
@@ -91,10 +92,10 @@ static void drag_phase_single_row(int* utest_result, DragCase* c) {
 // half, release.
 static void drag_phase_multi_row(int* utest_result, DragCase* c) {
     c->model.list = ID("drag_list_c");
-    selection_set_clear_all(c->model.set);
-    selection_set_set(c->model.set, DRAG_ID_AT(0), true);
-    selection_set_set(c->model.set, DRAG_ID_AT(1), true);
-    drag_press_row0(c); // press row 0 (a selected row)
+    fl_selection_set_clear_all(c->model.set);
+    fl_selection_set_set(c->model.set, DRAG_ID_AT(0), true);
+    fl_selection_set_set(c->model.set, DRAG_ID_AT(1), true);
+    drag_press_row0(c);                                    // press row 0 (a selected row)
     drag_step(c, list_ptr_drag(DRAG_ROW_X, DRAG_ROW2_LO)); // drag past threshold
     FlListResult multi = drag_step(c, list_ptr_release(DRAG_ROW_X, DRAG_ROW2_LO));
     ASSERT_TRUE_MSG(multi.reorder_emitted, "multi-row drag emits a reorder request on release");
@@ -118,6 +119,6 @@ UTEST(list_drag, reorder_request) {
     LIST_RUN_PHASE(drag_phase_single_row(utest_result, &c));
     LIST_RUN_PHASE(drag_phase_multi_row(utest_result, &c));
 
-    selection_set_destroy(c.model.set);
+    fl_selection_set_destroy(c.model.set);
     list_app_close(&c.app);
 }

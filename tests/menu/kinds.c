@@ -36,7 +36,7 @@ static void static_kinds_frame(void* user_data) {
         }
     }
 
-    st->menu_open = ui_menu_is_open_impl(k_menu_id);
+    st->menu_open = fl_menu_is_open(k_menu_id);
 }
 
 static void s4a_open(FlApp* app, MenuTestState* st, i32 x, i32 y) {
@@ -138,7 +138,7 @@ UTEST(ui_menu, static_item_kinds) {
 // The leaf kinds with state and their keep-open behavior, and custom content placed between items.
 typedef struct MenuStatefulState {
     FlUiCtx* ctx;
-    bool menu_open; // ui_menu_is_open read after the menu block on the last tick
+    bool menu_open; // fl_menu_is_open read after the menu block on the last tick
     bool chk;
     bool chk_close;
     i32 radio_sel;
@@ -167,7 +167,7 @@ static void menu_stateful_frame(void* user_data) {
         }
     }
 
-    st->menu_open = ui_menu_is_open_impl(k_menu_sf_id);
+    st->menu_open = fl_menu_is_open(k_menu_sf_id);
 }
 
 static void menu_sf_open_at(FlApp* app, MenuStatefulState* st, i32 x, i32 y) {

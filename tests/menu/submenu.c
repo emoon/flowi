@@ -33,7 +33,7 @@ static void submenu_frame(void* user_data) {
         }
     }
 
-    st->menu_open = ui_menu_is_open_impl(k_menu_id);
+    st->menu_open = fl_menu_is_open(k_menu_id);
 }
 
 static void s3_ticks(FlApp* app, MenuTestState* st, int n) {
@@ -314,7 +314,7 @@ static void collide_frame(void* user_data) {
         }
     }
 
-    st->menu_open = ui_menu_is_open_impl(k_menu_id);
+    st->menu_open = fl_menu_is_open(k_menu_id);
 }
 
 static void collide_ticks(FlApp* app, MenuCollideState* st, int n) {

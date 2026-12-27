@@ -424,8 +424,8 @@ static int check_painter_dynamic_image_src_rect(FlArena* arena, FlUiCtx* ctx) {
     CHECK(dyn != nullptr, "painter_dynamic_image src_rect: dynamic_image_create returned null");
     gpu_test_fill_palette_4x4(dyn->user_buffer);
 
-    ui_background_set(IMAGE_HANDLE_INVALID);
-    ui_background_set_clear_color(10, 20, 30);
+    fl_background_set(IMAGE_HANDLE_INVALID);
+    fl_background_set_clear_color(10, 20, 30);
     set_layout_size(ctx, 200, 64);
     ui_update_begin(ctx);
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {

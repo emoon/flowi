@@ -145,23 +145,23 @@ UTEST(tree_virtual, arrow_press_reports_the_row) {
     FlUiCtx* ctx = vtree_fixture();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
     const FlLayoutId tree = ID("vtree_arrow");
-    FlSelectionSet* set = selection_set_create(0);
+    FlSelectionSet* set = fl_selection_set_create(0);
     const VTreeModel model = { 4, nullptr, 0, set };
 
     FlTreeResult r = vtree_press(ctx, tree, model, (VTreeInput) { .at = vtree_arrow(2, 0) });
     ASSERT_EQ_MSG((u64)3, r.toggled_id, "a row's id is its row number plus one");
     ASSERT_EQ_MSG(2u, r.toggled_row, "the result names the row");
     ASSERT_TRUE_MSG(r.toggle_expanded, "a row that is not expanded is asked to expand");
-    ASSERT_EQ_MSG((u64)0, selection_set_len(set), "the arrow does not select the row");
+    ASSERT_EQ_MSG((u64)0, fl_selection_set_len(set), "the arrow does not select the row");
 
-    selection_set_destroy(set);
+    fl_selection_set_destroy(set);
 }
 
 UTEST(tree_virtual, right_and_left_walk_the_tree) {
     FlUiCtx* ctx = vtree_fixture();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
     const FlLayoutId tree = ID("vtree_keys");
-    FlSelectionSet* set = selection_set_create(0);
+    FlSelectionSet* set = fl_selection_set_create(0);
     const VTreeModel closed = { 4, nullptr, 0, set };
     const VTreeModel open = { 4, s_vtree_first_open, sizeof_array(s_vtree_first_open), set };
 
@@ -182,78 +182,78 @@ UTEST(tree_virtual, right_and_left_walk_the_tree) {
     ASSERT_EQ_MSG((u64)1, r.toggled_id, "Left on an expanded row asks to collapse it");
     ASSERT_FALSE_MSG(r.toggle_expanded, "the request is a collapse");
 
-    selection_set_destroy(set);
+    fl_selection_set_destroy(set);
 }
 
 UTEST(tree_virtual, selection_follows_rows_pushed_down_by_an_expand) {
     FlUiCtx* ctx = vtree_fixture();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
     const FlLayoutId tree = ID("vtree_expand");
-    FlSelectionSet* set = selection_set_create(0);
+    FlSelectionSet* set = fl_selection_set_create(0);
     const VTreeModel closed = { 4, nullptr, 0, set };
     const VTreeModel open = { 4, s_vtree_first_open, sizeof_array(s_vtree_first_open), set };
 
     vtree_click(ctx, tree, closed, (VTreeInput) { .at = vtree_body(2) });
-    ASSERT_TRUE_MSG(selection_set_contains(set, 3), "the third row is selected");
+    ASSERT_TRUE_MSG(fl_selection_set_contains(set, 3), "the third row is selected");
 
     FlTreeResult r = vtree_press(ctx, tree, closed, (VTreeInput) { .at = vtree_arrow(0, 0) });
     ASSERT_EQ_MSG((u64)1, r.toggled_id, "the first row is asked to expand");
 
     vtree_frame(ctx, tree, open, (VTreeInput) { .at = vtree_arrow(0, 0), .released = true });
-    ASSERT_EQ_MSG((u64)1, selection_set_len(set), "one row is still selected");
-    ASSERT_TRUE_MSG(selection_set_contains(set, 6), "the selection moved down with its row");
+    ASSERT_EQ_MSG((u64)1, fl_selection_set_len(set), "one row is still selected");
+    ASSERT_TRUE_MSG(fl_selection_set_contains(set, 6), "the selection moved down with its row");
 
     r = vtree_key(ctx, tree, open, (VTreeInput) { 0 });
     ASSERT_EQ_MSG((u64)6, r.list.focused_id, "the cursor moved down with its row");
 
-    selection_set_destroy(set);
+    fl_selection_set_destroy(set);
 }
 
 UTEST(tree_virtual, a_collapse_unselects_hidden_rows_and_pulls_later_rows_up) {
     FlUiCtx* ctx = vtree_fixture();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
     const FlLayoutId tree = ID("vtree_collapse");
-    FlSelectionSet* set = selection_set_create(0);
+    FlSelectionSet* set = fl_selection_set_create(0);
     const VTreeModel closed = { 4, nullptr, 0, set };
     const VTreeModel open = { 4, s_vtree_first_open, sizeof_array(s_vtree_first_open), set };
 
     vtree_click(ctx, tree, open, (VTreeInput) { .at = vtree_body(1) });
     vtree_click(ctx, tree, open, (VTreeInput) { .at = vtree_body(5), .modifiers = FlKeyModifier_Control });
-    ASSERT_EQ_MSG((u64)2, selection_set_len(set), "a child row and a later root row are selected");
+    ASSERT_EQ_MSG((u64)2, fl_selection_set_len(set), "a child row and a later root row are selected");
 
     FlTreeResult r = vtree_press(ctx, tree, open, (VTreeInput) { .at = vtree_arrow(0, 0) });
     ASSERT_EQ_MSG((u64)1, r.toggled_id, "the first row is asked to collapse");
     ASSERT_FALSE_MSG(r.toggle_expanded, "the request is a collapse");
 
     vtree_frame(ctx, tree, closed, (VTreeInput) { .at = vtree_arrow(0, 0), .released = true });
-    ASSERT_EQ_MSG((u64)1, selection_set_len(set), "the hidden child is no longer selected");
-    ASSERT_TRUE_MSG(selection_set_contains(set, 3), "the later root row keeps its selection at its new row");
+    ASSERT_EQ_MSG((u64)1, fl_selection_set_len(set), "the hidden child is no longer selected");
+    ASSERT_TRUE_MSG(fl_selection_set_contains(set, 3), "the later root row keeps its selection at its new row");
 
-    selection_set_destroy(set);
+    fl_selection_set_destroy(set);
 }
 
 UTEST(tree_virtual, a_row_change_without_a_toggle_clears_the_selection) {
     FlUiCtx* ctx = vtree_fixture();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
     const FlLayoutId tree = ID("vtree_unexplained");
-    FlSelectionSet* set = selection_set_create(0);
+    FlSelectionSet* set = fl_selection_set_create(0);
     const VTreeModel closed = { 4, nullptr, 0, set };
     const VTreeModel open = { 4, s_vtree_first_open, sizeof_array(s_vtree_first_open), set };
 
     vtree_click(ctx, tree, closed, (VTreeInput) { .at = vtree_body(2) });
-    ASSERT_EQ_MSG((u64)1, selection_set_len(set), "a row is selected");
+    ASSERT_EQ_MSG((u64)1, fl_selection_set_len(set), "a row is selected");
 
     vtree_frame(ctx, tree, open, (VTreeInput) { .at = s_vtree_away });
-    ASSERT_EQ_MSG((u64)0, selection_set_len(set), "rows changed with no toggle to explain it");
+    ASSERT_EQ_MSG((u64)0, fl_selection_set_len(set), "rows changed with no toggle to explain it");
 
-    selection_set_destroy(set);
+    fl_selection_set_destroy(set);
 }
 
 UTEST(tree_virtual, an_ignored_toggle_leaves_the_selection_alone) {
     FlUiCtx* ctx = vtree_fixture();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
     const FlLayoutId tree = ID("vtree_ignored");
-    FlSelectionSet* set = selection_set_create(0);
+    FlSelectionSet* set = fl_selection_set_create(0);
     const VTreeModel open = { 4, s_vtree_first_open, sizeof_array(s_vtree_first_open), set };
 
     vtree_click(ctx, tree, open, (VTreeInput) { .at = vtree_body(1) });
@@ -261,11 +261,11 @@ UTEST(tree_virtual, an_ignored_toggle_leaves_the_selection_alone) {
     ASSERT_EQ_MSG(1u, r.toggled_row, "Right on a row with no children still asks, the tree cannot know");
 
     r = vtree_key(ctx, tree, open, (VTreeInput) { 0 });
-    ASSERT_EQ_MSG((u64)1, selection_set_len(set), "the selection is unchanged");
-    ASSERT_TRUE_MSG(selection_set_contains(set, 2), "the child row is still selected");
+    ASSERT_EQ_MSG((u64)1, fl_selection_set_len(set), "the selection is unchanged");
+    ASSERT_TRUE_MSG(fl_selection_set_contains(set, 2), "the child row is still selected");
     ASSERT_EQ_MSG((u64)2, r.list.focused_id, "the cursor is still on the child row");
 
-    selection_set_destroy(set);
+    fl_selection_set_destroy(set);
 }
 
 UTEST(tree_virtual, only_rows_with_children_get_an_arrow) {
@@ -290,7 +290,7 @@ UTEST(tree_virtual, a_declined_toggle_does_not_explain_a_later_row_change) {
     FlUiCtx* ctx = vtree_fixture();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
     const FlLayoutId tree = ID("vtree_declined");
-    FlSelectionSet* set = selection_set_create(0);
+    FlSelectionSet* set = fl_selection_set_create(0);
     const VTreeModel open = { 4, s_vtree_first_open, sizeof_array(s_vtree_first_open), set };
     const VTreeModel grown = { 6, s_vtree_first_open, sizeof_array(s_vtree_first_open), set };
 
@@ -300,9 +300,9 @@ UTEST(tree_virtual, a_declined_toggle_does_not_explain_a_later_row_change) {
     ASSERT_EQ_MSG(1u, r.toggled_row, "Right on the child row asks to expand it");
 
     vtree_frame(ctx, tree, grown, (VTreeInput) { .at = s_vtree_away });
-    ASSERT_EQ_MSG((u64)0, selection_set_len(set), "the toggled row did not expand, so the new rows are unexplained");
+    ASSERT_EQ_MSG((u64)0, fl_selection_set_len(set), "the toggled row did not expand, so the new rows are unexplained");
 
-    selection_set_destroy(set);
+    fl_selection_set_destroy(set);
 }
 
 UTEST(tree_virtual, a_focus_request_names_a_row_of_the_new_frame) {

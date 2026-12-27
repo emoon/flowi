@@ -777,7 +777,7 @@ static void tooltip_emit_frame(FlUiCtx* ctx, FlLayoutId anchor_id, FlString text
 }
 
 // True if the tooltip's floating element is in the layout just produced. The tip id is derived as in
-// ui_tooltip_impl (anchor name, with the anchor hash as sub-id), and Clay reports whether it was laid out this
+// fl_popup_tooltip (anchor name, with the anchor hash as sub-id), and Clay reports whether it was laid out this
 // frame.
 static bool tooltip_present(FlLayoutId anchor_id) {
     u32 anchor_clay_id = ui_layout_id_to_clay_id(anchor_id);

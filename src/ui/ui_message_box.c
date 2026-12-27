@@ -113,7 +113,9 @@ static bool message_box_claim_opening_frame(FlUiCtx* ctx) {
     return opening_frame;
 }
 
-FlDialogResult ui_message_box_impl(FlString title, FlString message, bool* open, FlMessageBoxConfig cfg) {
+// Call before the main content so the opening frame blocks background input. On later frames input is blocked
+// regardless of order.
+FlDialogResult fl_popup_message_box(FlString title, FlString message, bool* open, FlMessageBoxConfig config) {
     FlUiCtx* ctx = g_ui_ctx;
 
     if (open == nullptr || !*open) {
@@ -127,9 +129,9 @@ FlDialogResult ui_message_box_impl(FlString title, FlString message, bool* open,
     fl_modal_begin_frame(UI_MESSAGE_BOX_SCOPE_ID);
 
     const bool opening_frame = message_box_claim_opening_frame(ctx);
-    const MessageBoxSignals signals = message_box_backdrop(title, message, &cfg, theme);
+    const MessageBoxSignals signals = message_box_backdrop(title, message, &config, theme);
 
-    const FlDialogResult result = opening_frame ? FlDialogResult_None : message_box_dismissal(&cfg, &signals);
+    const FlDialogResult result = opening_frame ? FlDialogResult_None : message_box_dismissal(&config, &signals);
     if (result != FlDialogResult_None) {
         *open = false;
         fl_modal_close();
