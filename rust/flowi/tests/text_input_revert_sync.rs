@@ -5,7 +5,7 @@
 
 use flowi::{
     col, grow, Application, EmbeddedSettings, InputEvent, Key, KeyEvent, KeyEventType, KeyModifier,
-    RawStr, Signal, TextInput, TextInputConfig, TextInputEvent,
+    SafeTextInputEvent, Signal, TextInput, TextInputConfig,
 };
 use std::sync::Mutex;
 
@@ -375,8 +375,8 @@ fn emb_press_and_release(app: &mut Application, probe: &mut Probe, key: Key) {
 }
 
 fn emb_type(app: &mut Application, probe: &mut Probe, text: &str) {
-    app.push_input(InputEvent::TextInput(TextInputEvent {
-        text: RawStr::borrow(text),
+    app.push_input(InputEvent::TextInput(SafeTextInputEvent {
+        text,
         timestamp: 0,
     }));
     emb_tick(app, probe);

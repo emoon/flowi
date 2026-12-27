@@ -2,7 +2,84 @@
 
 #![allow(dead_code)]
 
-use flowi::{Application, ElementState, MouseButton, PixelView, Vec2};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+
+use flowi::{
+    Application, BackgroundMode, ElementState, Font, Icon, Image, ImageFormat, ImageHandle,
+    ImageLoadOptions, ImageLoadPriority, ImageOpts, MouseButton, PixelView, RawStr, ResizeFilter,
+    Vec2, Vfs,
+};
+
+/// Whether `f` panics with a message containing `needle`.
+pub fn panics<R>(needle: &str, f: impl FnOnce() -> R) -> bool {
+    catch_unwind(AssertUnwindSafe(f)).is_err_and(|payload| {
+        let message = payload
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| payload.downcast_ref::<&str>().copied());
+        message.is_some_and(|m| m.contains(needle))
+    })
+}
+
+/// Neutral `ImageLoadOptions` with an explicit `BackgroundMode` for tests.
+pub fn image_load_options(background_mode: BackgroundMode) -> ImageLoadOptions {
+    ImageLoadOptions {
+        target_width: 0,
+        target_height: 0,
+        max_width: 0,
+        max_height: 0,
+        format: ImageFormat::Default,
+        svg_scale_factor: 0.0,
+        svg_preserve_aspect_ratio: false,
+        detect_black_border: false,
+        preserve_aspect_ratio: false,
+        background_mode,
+        resize_filter: ResizeFilter::Linear,
+        apply_vertical_fade: false,
+        fade_start: 0.0,
+        fade_r: 0,
+        fade_g: 0,
+        fade_b: 0,
+        override_cache_path: RawStr::EMPTY,
+    }
+}
+
+/// Asserts that every safe `Font::load*` / `Image::*` entry point panics with `needle`.
+pub fn assert_safe_resource_calls_panic(needle: &str) {
+    assert!(panics(needle, || Font::load("missing.ttf", 16)));
+    assert!(panics(needle, || Font::load_default(16)));
+    assert!(panics(needle, || Image::load("missing.png")));
+    assert!(panics(needle, || {
+        Image::from_pixels(&[0u8; 4], 1, 1, ImageFormat::RGBA)
+    }));
+    assert!(panics(needle, || Image::is_ready(ImageHandle::INVALID)));
+    assert!(panics(needle, || Image::status(ImageHandle::INVALID)));
+    assert!(panics(needle, || {
+        Image::set_load_priority(ImageHandle::INVALID, ImageLoadPriority::Normal)
+    }));
+    assert!(panics(needle, || {
+        Image::new(ImageHandle::INVALID, ImageOpts::default())
+    }));
+}
+
+/// Asserts that every mount-taking `Font` / `Icon` / `Image` loader panics with `needle`.
+pub fn assert_mount_resource_calls_panic(needle: &str, background_mode: BackgroundMode) {
+    let mount = Vfs::mount(env!("CARGO_MANIFEST_DIR")).expect("mount crate dir");
+    assert!(panics(needle, || {
+        Font::load_mount(&mount, "tests/assets/test_font.ttf", 16)
+    }));
+    assert!(panics(needle, || {
+        Font::load_fallback(&mount, "tests/assets/test_font.ttf")
+    }));
+    assert!(panics(needle, || Icon::load(&mount)));
+    assert!(panics(needle, || {
+        Image::load_mount(
+            &mount,
+            "tests/assets/test_image.png",
+            image_load_options(background_mode),
+        )
+    }));
+}
 
 /// Runs `n` ticks of `frame`, asserting each one keeps the application running.
 pub fn tick_n<T>(

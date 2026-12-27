@@ -8,9 +8,12 @@
 //!
 //! The generated forwarders of every `#[frame_context]` api block, and the generated scope tokens'
 //! drops, open with [`frame_thread_guard`]; the hand-written entry points that reach the context
-//! ([`TextInput::show`], [`Theme::update`], [`Theme::colors`], `Slider`, `List`, `DynamicImage::new`,
-//! `Menu::region_begin` and the free element-state, nav and focus functions) do the same. Each runs
-//! the caller's own conversions first, then takes the guard, then converts into the C types.
+//! ([`TextInput::show`], [`Theme::update`], [`Theme::colors`], `Slider`, `List`, `Menu::region_begin`,
+//! and the free element-state, nav and focus functions) do the same, while frame-only draw entry points
+//! (`DynamicImage::new`, `Painter::dynamic_image`, `Image::new`, `ListUniform`, `DragInt`,
+//! `CollapsibleHeader`, `Button::styled`, `Modal`) open with [`open_frame_guard`] and resource loaders
+//! open with [`ui_context_or_open_frame_guard`]. Each runs the caller's own conversions first, then takes
+//! the guard, then converts into the C types.
 
 use std::cell::RefCell;
 use std::marker::PhantomData;
@@ -51,12 +54,16 @@ fn record_unwind_range(checkpoint: sys::LayoutCheckpoint, before: sys::LayoutChe
     });
 }
 
-pub(crate) fn guard_checkpoint() -> sys::LayoutCheckpoint {
+pub(crate) fn frame_is_open() -> bool {
     // SAFETY: `fl_frame_is_open` reads calling-thread-local state only.
-    if !unsafe { sys::fl_frame_is_open() } {
+    unsafe { sys::fl_frame_is_open() }
+}
+
+pub(crate) fn guard_checkpoint() -> sys::LayoutCheckpoint {
+    if !frame_is_open() {
         return sys::LayoutCheckpoint::INVALID;
     }
-    // SAFETY: `fl_frame_is_open` verified an active UI frame on the calling thread.
+    // SAFETY: `frame_is_open` verified an active UI frame on the calling thread.
     unsafe { sys::fl_layout_checkpoint() }
 }
 
@@ -114,6 +121,14 @@ impl FrameClaim {
         );
         FrameClaim(())
     }
+
+    /// Mark the application's UI context as unavailable while keeping the exclusive frame slot
+    /// claimed on this thread until this guard drops.
+    pub(crate) fn clear_ui_ctx(&mut self) {
+        if let Some(owner) = locked(&FRAME_THREAD).as_mut() {
+            owner.has_ui_ctx = false;
+        }
+    }
 }
 
 impl Drop for FrameClaim {
@@ -154,11 +169,9 @@ fn live_frame_guard(entry_point: &str) -> MutexGuard<'static, Option<FrameOwner>
 /// Works for both Rust `Application` frames and C-driven host frames (`fl_host_frame_begin` /
 /// `fl_app_tick`). `fl_frame_is_open` reads only calling-thread-local state, so worker threads
 /// never touch `g_ui_ctx` or race frame begin/end/teardown.
-fn open_frame_guard(entry_point: &str) -> MutexGuard<'static, Option<FrameOwner>> {
+pub(crate) fn open_frame_guard(entry_point: &str) -> MutexGuard<'static, Option<FrameOwner>> {
     let owner = frame_thread_guard(entry_point);
-    // SAFETY: `fl_frame_is_open` reads calling-thread-local state only (no shared global access).
-    let open = unsafe { sys::fl_frame_is_open() };
-    if !open {
+    if !frame_is_open() {
         drop(owner);
         panic!("flowi: {entry_point} requires an active UI frame");
     }
@@ -167,11 +180,12 @@ fn open_frame_guard(entry_point: &str) -> MutexGuard<'static, Option<FrameOwner>
 
 /// Panic unless a live [`Application`](crate::Application) with a UI context owns this thread or
 /// an active native UI frame is open on this thread (for C-driven hosts).
-fn ui_context_or_open_frame_guard(entry_point: &str) -> MutexGuard<'static, Option<FrameOwner>> {
+pub(crate) fn ui_context_or_open_frame_guard(
+    entry_point: &str,
+) -> MutexGuard<'static, Option<FrameOwner>> {
     let owner = frame_thread_guard(entry_point);
     let has_app_ui = owner.is_some_and(|o| o.has_ui_ctx);
-    // SAFETY: `fl_frame_is_open` reads calling-thread-local state only (no shared global access).
-    if !has_app_ui && !unsafe { sys::fl_frame_is_open() } {
+    if !has_app_ui && !frame_is_open() {
         drop(owner);
         panic!(
             "flowi: {entry_point} requires a live Application with a UI context or an active UI frame"
@@ -636,6 +650,43 @@ impl Layout {
 }
 
 impl Font {
+    /// Starts loading the font file at `path` and returns its id, or 0 if the load cannot start.
+    ///
+    /// The path is resolved in the host's asset mount, and the call returns 0 if the host has none.
+    /// Use [`Font::load_mount`] to load from a mount of your own.
+    ///
+    /// `default_size` is the font's default size in unscaled pixels (0 uses 28, and values below 8
+    /// become 8).
+    ///
+    /// # Panics
+    /// Panics unless a live [`Application`](crate::Application) with a UI context or an active UI
+    /// frame owns the calling thread.
+    #[inline]
+    pub fn load(path: impl AsRef<str>, default_size: u16) -> sys::FontId {
+        let path = path.as_ref();
+        let _frame = ui_context_or_open_frame_guard("Font::load");
+        // SAFETY: `_frame` verified a live UI context on this thread; `RawStr::borrow` is valid
+        // for the synchronous call and the C loader copies the path before returning.
+        unsafe { sys::fl_font_load(sys::RawStr::borrow(path), default_size) }
+    }
+
+    /// Loads the built-in font and returns its id, or 0 if the call fails.
+    ///
+    /// The font is ready at once. `default_size` is its size in unscaled pixels, rounded to the
+    /// nearest multiple of 8. A size halfway between two multiples rounds up (12 becomes 16), and
+    /// the smallest size is 8. 0 uses 16, the size of the built-in font the host sets at startup.
+    /// This differs from [`Font::load`], where 0 uses 28.
+    ///
+    /// # Panics
+    /// Panics unless a live [`Application`](crate::Application) with a UI context or an active UI
+    /// frame owns the calling thread.
+    #[inline]
+    pub fn load_default(default_size: u16) -> sys::FontId {
+        let _frame = ui_context_or_open_frame_guard("Font::load_default");
+        // SAFETY: `_frame` verified a live UI context on this thread.
+        unsafe { sys::fl_font_load_default(default_size) }
+    }
+
     /// Returns the default size of `font`, in unscaled pixels.
     ///
     /// Font 0 is the active font. A font that is not loaded gives 0.
@@ -660,6 +711,89 @@ impl Font {
         let _frame = live_frame_guard("Font::is_fixed_pitch");
         // SAFETY: _frame guarantees a live Application with a UI context owns the global context on this thread.
         unsafe { sys::fl_font_is_fixed_pitch(font) }
+    }
+}
+
+/// Image loading and drawing.
+///
+/// Call [`Image::load`] or [`Image::load_mount`] to start a load and keep the returned handle.
+/// Poll it with [`Image::status`] or [`Image::is_ready`], and draw it each frame with
+/// [`Image::new`].
+pub struct Image;
+
+impl Image {
+    /// Draws an image as a layout widget.
+    ///
+    /// Nothing is drawn until the image is ready. Call it inside a frame callback.
+    ///
+    /// # Panics
+    /// Panics unless an active UI frame is open on the calling thread.
+    #[allow(clippy::new_ret_no_self)]
+    #[inline]
+    pub fn new(handle: sys::ImageHandle, opts: sys::ImageOpts) {
+        let _frame = open_frame_guard("Image::new");
+        // SAFETY: `_frame` verified an active native UI frame on this thread.
+        unsafe { sys::fl_image(handle, opts) }
+    }
+
+    /// Starts loading the image at `path` and returns its handle.
+    ///
+    /// The path is read from the application's asset mount. The handle is 0 if there is no asset
+    /// mount.
+    ///
+    /// # Panics
+    /// Panics unless a live [`Application`](crate::Application) with a UI context or an active UI
+    /// frame owns the calling thread.
+    #[inline]
+    pub fn load(path: impl AsRef<str>) -> sys::ImageHandle {
+        let path = path.as_ref();
+        let _frame = ui_context_or_open_frame_guard("Image::load");
+        // SAFETY: `_frame` verified a live UI context on this thread and serializes access to the
+        // image system; `RawStr::borrow` is valid for the synchronous call.
+        unsafe { sys::fl_image_load(sys::RawStr::borrow(path)) }
+    }
+
+    /// Returns true if the image has finished loading and can be drawn.
+    ///
+    /// # Panics
+    /// Panics unless a live [`Application`](crate::Application) with a UI context or an active UI
+    /// frame owns the calling thread.
+    #[inline]
+    pub fn is_ready(handle: sys::ImageHandle) -> bool {
+        let _frame = ui_context_or_open_frame_guard("Image::is_ready");
+        // SAFETY: `_frame` verified a live UI context on this thread and serializes access to the
+        // image system.
+        unsafe { sys::fl_image_is_ready(handle) }
+    }
+
+    /// Returns how far loading `handle` has got.
+    ///
+    /// A handle that is 0 or whose load failed reports [`ImageStatus::Error`](crate::ImageStatus::Error).
+    /// A failed load keeps reporting it.
+    ///
+    /// # Panics
+    /// Panics unless a live [`Application`](crate::Application) with a UI context or an active UI
+    /// frame owns the calling thread.
+    #[inline]
+    pub fn status(handle: sys::ImageHandle) -> sys::ImageStatus {
+        let _frame = ui_context_or_open_frame_guard("Image::status");
+        // SAFETY: `_frame` verified a live UI context on this thread and serializes access to the
+        // image system.
+        unsafe { sys::fl_image_status(handle) }
+    }
+
+    /// Changes how urgently a load that is still running is decoded.
+    ///
+    /// Does nothing if `handle` is 0.
+    ///
+    /// # Panics
+    /// Panics unless a live [`Application`](crate::Application) with a UI context or an active UI
+    /// frame owns the calling thread.
+    #[inline]
+    pub fn set_load_priority(handle: sys::ImageHandle, priority: sys::ImageLoadPriority) {
+        let _frame = ui_context_or_open_frame_guard("Image::set_load_priority");
+        // SAFETY: `_frame` verified a live UI context on this thread.
+        unsafe { sys::fl_image_set_load_priority(handle, priority) }
     }
 }
 

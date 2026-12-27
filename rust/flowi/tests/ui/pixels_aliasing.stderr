@@ -1,0 +1,9 @@
+error[E0499]: cannot borrow `*app` as mutable more than once at a time
+ --> tests/ui/pixels_aliasing.rs:5:18
+  |
+4 |     let first = app.pixels();
+  |                 --- first mutable borrow occurs here
+5 |     let second = app.pixels();
+  |                  ^^^ second mutable borrow occurs here
+6 |     drop((first, second));
+  |           ----- first borrow later used here

@@ -43,7 +43,7 @@ fn key_event(key: Key, event_type: KeyEventType) -> InputEvent<'static> {
     })
 }
 
-fn capture_pixels(app: &Application) -> Vec<u8> {
+fn capture_pixels(app: &mut Application) -> Vec<u8> {
     app.pixels()
         .expect("rendered pixels")
         .rows()
@@ -128,7 +128,7 @@ fn collapsible_header_renders_chevron_states_and_toggles_by_click_and_keyboard()
         },
     );
     assert!(!rest_sig.hovered && !rest_sig.clicked);
-    let collapsed_pixels = capture_pixels(&app);
+    let collapsed_pixels = capture_pixels(&mut app);
 
     // Frame 2: expanded at rest must render a different chevron.
     let _ = run_header(
@@ -138,7 +138,7 @@ fn collapsible_header_renders_chevron_states_and_toggles_by_click_and_keyboard()
             set_focus: false,
         },
     );
-    let expanded_pixels = capture_pixels(&app);
+    let expanded_pixels = capture_pixels(&mut app);
     assert_ne!(
         collapsed_pixels, expanded_pixels,
         "collapsed and expanded chevron states must differ"
@@ -180,7 +180,7 @@ fn collapsible_header_renders_chevron_states_and_toggles_by_click_and_keyboard()
     );
     assert_ne!(
         collapsed_pixels,
-        capture_pixels(&app),
+        capture_pixels(&mut app),
         "hovered header row must show visual feedback"
     );
 

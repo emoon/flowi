@@ -3,7 +3,7 @@
 
 use crate::sys;
 
-use crate::frame_thread::frame_thread_guard;
+use crate::frame_thread::open_frame_guard;
 use crate::{Color, ImageFilter, ImageOpts, Painter};
 
 pub use crate::sys::SrcRect;
@@ -76,7 +76,7 @@ impl DynamicImage {
     /// The renderer reads the pixels after the frame callback returns, straight out of the buffer.
     ///
     /// # Panics
-    /// Panics when called off the thread that owns the live [`Application`](crate::Application).
+    /// Panics unless an active UI frame is open on the calling thread.
     ///
     /// # Safety
     /// buffer must stay alive, and must not be written, from this call until the frame it was drawn in has
@@ -85,7 +85,7 @@ impl DynamicImage {
     /// of the next frame callback under [`Application::run`](crate::Application::run).
     #[allow(clippy::new_ret_no_self)]
     pub unsafe fn new(buffer: &DynamicImageBuffer, opts: ImageOpts) {
-        let _frame = frame_thread_guard("DynamicImage::new");
+        let _frame = open_frame_guard("DynamicImage::new");
         let mut image = sys::DynamicImage {
             user_buffer: buffer.pixels.as_ptr() as *mut u8,
             width: buffer.width as i32,
@@ -132,7 +132,7 @@ impl Painter {
     /// Call inside a frame callback while a layout element is open, after writing this frame's pixels.
     ///
     /// # Panics
-    /// Panics when called off the thread that owns the live [`Application`](crate::Application).
+    /// Panics unless an active UI frame is open on the calling thread.
     ///
     /// # Safety
     /// `draw.buffer` must stay alive, and must not be written, from this call until the frame it was drawn in
@@ -140,7 +140,7 @@ impl Painter {
     /// [`Application::end_frame`](crate::Application::end_frame) call that closed the frame, or the start
     /// of the next frame callback under [`Application::run`](crate::Application::run).
     pub unsafe fn dynamic_image(draw: PainterDynamicImage<'_>) {
-        let _frame = frame_thread_guard("Painter::dynamic_image");
+        let _frame = open_frame_guard("Painter::dynamic_image");
         let mut image = sys::DynamicImage {
             user_buffer: draw.buffer.pixels.as_ptr() as *mut u8,
             width: draw.buffer.width as i32,

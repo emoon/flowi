@@ -13,7 +13,7 @@ static APP_LOCK: Mutex<()> = Mutex::new(());
 const WIDTH: u32 = 64;
 const HEIGHT: u32 = 64;
 
-fn sample_rgb(app: &Application, x: usize, y: usize) -> [u8; 3] {
+fn sample_rgb(app: &mut Application, x: usize, y: usize) -> [u8; 3] {
     let pixels = app.pixels().expect("software backend reads back");
     let row = pixels.rows().nth(y).expect("row in bounds");
     let off = x * 3;
@@ -55,11 +55,11 @@ fn painter_dynamic_image_scales_with_nearest_filter_and_interleaves_with_painter
     Layout::end();
     app.end_frame();
 
-    assert_eq!(sample_rgb(&app, 31, 31), [255, 0, 0]);
-    assert_eq!(sample_rgb(&app, 32, 31), [0, 255, 0]);
-    assert_eq!(sample_rgb(&app, 31, 32), [0, 0, 255]);
-    assert_eq!(sample_rgb(&app, 32, 32), [255, 255, 255]);
-    assert_eq!(sample_rgb(&app, 56, 56), [255, 255, 0]);
+    assert_eq!(sample_rgb(&mut app, 31, 31), [255, 0, 0]);
+    assert_eq!(sample_rgb(&mut app, 32, 31), [0, 255, 0]);
+    assert_eq!(sample_rgb(&mut app, 31, 32), [0, 0, 255]);
+    assert_eq!(sample_rgb(&mut app, 32, 32), [255, 255, 255]);
+    assert_eq!(sample_rgb(&mut app, 56, 56), [255, 255, 0]);
 
     // First-frame fill_container on a GROW element resolves to the element's laid-out bounds.
     app.begin_frame(1.0 / 60.0);
@@ -85,10 +85,10 @@ fn painter_dynamic_image_scales_with_nearest_filter_and_interleaves_with_painter
     Layout::end();
     app.end_frame();
 
-    assert_eq!(sample_rgb(&app, 31, 31), [255, 0, 0]);
-    assert_eq!(sample_rgb(&app, 32, 31), [0, 255, 0]);
-    assert_eq!(sample_rgb(&app, 31, 32), [0, 0, 255]);
-    assert_eq!(sample_rgb(&app, 60, 60), [255, 255, 255]);
+    assert_eq!(sample_rgb(&mut app, 31, 31), [255, 0, 0]);
+    assert_eq!(sample_rgb(&mut app, 32, 31), [0, 255, 0]);
+    assert_eq!(sample_rgb(&mut app, 31, 32), [0, 0, 255]);
+    assert_eq!(sample_rgb(&mut app, 60, 60), [255, 255, 255]);
 }
 
 fn build_4x4_palette_buffer() -> DynamicImageBuffer {
@@ -165,12 +165,12 @@ fn painter_dynamic_image_src_rect_crops_clamps_and_scales() {
     Layout::end();
     app.end_frame();
 
-    assert_eq!(sample_rgb(&app, 0, 0), [255, 0, 0]);
-    assert_eq!(sample_rgb(&app, 8, 0), [0, 255, 0]);
-    assert_eq!(sample_rgb(&app, 0, 8), [0, 0, 255]);
-    assert_eq!(sample_rgb(&app, 15, 15), [255, 255, 0]);
-    assert_eq!(sample_rgb(&app, 24, 4), [255, 0, 255]);
-    assert_eq!(sample_rgb(&app, 36, 4), [10, 20, 30]);
-    assert_eq!(sample_rgb(&app, 0, 20), [80, 80, 80]);
-    assert_eq!(sample_rgb(&app, 5, 25), [255, 0, 0]);
+    assert_eq!(sample_rgb(&mut app, 0, 0), [255, 0, 0]);
+    assert_eq!(sample_rgb(&mut app, 8, 0), [0, 255, 0]);
+    assert_eq!(sample_rgb(&mut app, 0, 8), [0, 0, 255]);
+    assert_eq!(sample_rgb(&mut app, 15, 15), [255, 255, 0]);
+    assert_eq!(sample_rgb(&mut app, 24, 4), [255, 0, 255]);
+    assert_eq!(sample_rgb(&mut app, 36, 4), [10, 20, 30]);
+    assert_eq!(sample_rgb(&mut app, 0, 20), [80, 80, 80]);
+    assert_eq!(sample_rgb(&mut app, 5, 25), [255, 0, 0]);
 }

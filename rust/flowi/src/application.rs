@@ -7,7 +7,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::sys;
 
-use crate::frame_thread::FrameClaim;
+use crate::frame_thread::{frame_is_open, FrameClaim};
+use crate::window_ctx::{run_or_abort, validate_window_size, window_tramp, OwnedWindowCtx};
 use crate::{
     ensure_fl_init, Arena, BaseArena, CursorShape, InputEvent, Key, MouseButton, Pixels, Renderer,
     Vec2,
@@ -16,9 +17,12 @@ use crate::{
 /// Which tier an [`Application`] drives.
 enum Backing {
     /// flowi owns the window, the event pump and presentation, and calls back once per frame.
-    App(*mut sys::App),
+    App { raw: *mut sys::App, headless: bool },
     /// The caller owns the display, the input pump and presentation.
-    Embedded(*mut sys::Host),
+    Embedded {
+        raw: *mut sys::Host,
+        has_ui_ctx: bool,
+    },
 }
 
 /// An owned flowi application: the toolkit wiring plus as much of the OS integration as
@@ -41,12 +45,13 @@ pub struct Application {
     arena: BaseArena,
     /// Distinguishes this application's [`Window`]s from every other application's.
     id: u64,
-    /// One boxed frame context per [`open_window`](Self::open_window) call. C holds a raw
-    /// pointer into each box until fl_app_destroy, which [`Drop`] runs before this field drops.
-    window_ctxs: Vec<Box<dyn std::any::Any>>,
+    /// One heap-allocated frame context per live [`open_window`](Self::open_window) call. C holds
+    /// the raw pointer produced by `Box::into_raw` until the window closes (swept at the end of
+    /// [`tick`](Self::tick)) or `fl_app_destroy` runs in [`Drop`] before this field drops.
+    window_ctxs: Vec<OwnedWindowCtx>,
     /// Holds the process's one frame-driving slot; declared last so it is released only
     /// after everything above is torn down.
-    _claim: FrameClaim,
+    claim: FrameClaim,
 }
 
 /// The id the next [`Application`] takes.
@@ -86,10 +91,12 @@ impl EmbeddedSettings {
     /// Settings for rendering at width x height, with no working-directory asset mount
     /// and one background job worker.
     ///
-    /// A zero width or height asks for a surfaceless application: flowi brings the
-    /// resource tier, the VFS and the job system up but opens no render surface and no UI
-    /// context. Nothing can be drawn against one: [`begin_frame`](Application::begin_frame)
-    /// has no frame to open and [`pixels`](Application::pixels) reports None.
+    /// A zero width or height (or a value exceeding `i32::MAX`) asks for a surfaceless
+    /// application: flowi brings the resource tier, the VFS and the job system up but opens no
+    /// render surface and no UI context. Nothing can be drawn against one:
+    /// [`begin_frame`](Application::begin_frame), [`end_frame`](Application::end_frame),
+    /// [`push_input`](Application::push_input), and the UI resource loaders panic, and
+    /// [`pixels`](Application::pixels) reports `None`.
     pub fn new(width: u32, height: u32) -> EmbeddedSettings {
         EmbeddedSettings {
             render_width: width,
@@ -289,18 +296,12 @@ struct FrameCtx<S, F> {
 ///
 /// ud must be the `FrameCtx<S, F>` that [`tramp_for`] selected this instantiation for, live and uniquely
 /// borrowable for the call. fl_app hands back exactly the pointer it was registered with, and the context
-/// outlives the blocking fl_app_run / fl_app_tick call it was registered for.
+/// outlives the blocking `fl_app_tick` call it was registered for.
 unsafe extern "C" fn tramp<S, F: FnMut(&mut S)>(ud: *mut c_void) {
     // SAFETY: by the caller's contract, ud is the live, uniquely borrowable `FrameCtx<S, F>` this
     // instantiation was registered with.
     let ctx = unsafe { &mut *(ud as *mut FrameCtx<S, F>) };
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        (ctx.frame)(&mut ctx.state);
-    }));
-    if result.is_err() {
-        // The default panic hook has already printed the message/backtrace.
-        std::process::abort();
-    }
+    run_or_abort(|| (ctx.frame)(&mut ctx.state));
 }
 
 /// Select the monomorphised [`tramp`] for ctx's S and F, which cannot be named at the call site.
@@ -353,22 +354,28 @@ impl Application {
     /// are logical pixels: a windowed main window is created at that size times the
     /// display content scale.
     ///
-    /// Panics where [`with_renderer`](Self::with_renderer) does, or if `max_elements` /
-    /// `max_text_cache_words` are out of range.
+    /// Panics where [`with_renderer`](Self::with_renderer) does, if `width` or `height` is 0 or
+    /// exceeds `i32::MAX`, or if `max_elements` / `max_text_cache_words` are out of range.
     pub fn with_settings(settings: AppSettings) -> Application {
+        validate_window_size(
+            "Application::with_settings",
+            settings.width,
+            settings.height,
+        );
+        let headless = settings.headless;
         let claim = FrameClaim::acquire(true);
         let arena = ensure_fl_init();
-        let settings = settings.to_sys();
-        // SAFETY: settings is a live, fully-initialised value for the call, and its window_title is a
+        let sys_settings = settings.to_sys();
+        // SAFETY: sys_settings is a live, fully-initialised value for the call, and its window_title is a
         // 'static C string; fl_app_create copies what it keeps.
-        let app = unsafe { sys::fl_app_create(&settings) };
+        let app = unsafe { sys::fl_app_create(&sys_settings) };
         assert!(!app.is_null(), "fl_app_create failed");
         Application {
-            backing: Backing::App(app),
+            backing: Backing::App { raw: app, headless },
             arena,
             id: NEXT_APPLICATION_ID.fetch_add(1, Ordering::Relaxed),
             window_ctxs: Vec::new(),
-            _claim: claim,
+            claim,
         }
     }
 
@@ -377,10 +384,18 @@ impl Application {
     /// has no monitor, so its content scale is 1.0 and this is its UI scale.
     ///
     /// No-op on an embedded application, which has no window and no scale policy of its own.
+    ///
+    /// # Panics
+    /// Panics if `zoom` is not finite and strictly positive.
     pub fn set_ui_zoom(&self, zoom: f32) {
-        if let Backing::App(app) = self.backing {
-            // SAFETY: app is the live fl_app_create handle this Application owns.
-            unsafe { sys::fl_app_set_ui_zoom(app, zoom) };
+        assert!(
+            zoom.is_finite() && zoom > 0.0,
+            "flowi: set_ui_zoom requires a finite positive zoom multiplier, got {zoom}"
+        );
+        if let Backing::App { raw, .. } = self.backing {
+            // SAFETY: raw is the live fl_app_create handle this Application owns, and zoom is
+            // finite and strictly positive.
+            unsafe { sys::fl_app_set_ui_zoom(raw, zoom) };
         }
     }
 
@@ -427,11 +442,14 @@ impl Application {
         }
 
         Some(Application {
-            backing: Backing::Embedded(host),
+            backing: Backing::Embedded {
+                raw: host,
+                has_ui_ctx,
+            },
             arena,
             id: NEXT_APPLICATION_ID.fetch_add(1, Ordering::Relaxed),
             window_ctxs: Vec::new(),
-            _claim: claim,
+            claim,
         })
     }
 
@@ -445,14 +463,10 @@ impl Application {
         &self.arena
     }
 
-    /// The fl_app handle, for the entry points that only the window-owning mode has.
-    ///
-    /// # Panics
-    /// Panics on an [`embedded`](Self::embedded) application.
-    fn app(&self) -> *mut sys::App {
-        match self.backing {
-            Backing::App(app) => app,
-            Backing::Embedded(_) => panic!(
+    fn app_from(backing: &Backing) -> *mut sys::App {
+        match *backing {
+            Backing::App { raw, .. } => raw,
+            Backing::Embedded { .. } => panic!(
                 "flowi: this Application was created with `Application::embedded`, which \
                  leaves the window, the event pump and presentation to the caller — drive \
                  it with `begin_frame` / `end_frame` / `pixels` / `push_input` instead"
@@ -460,14 +474,36 @@ impl Application {
         }
     }
 
-    /// The fl_host handle, for the entry points that only the embedded mode has.
-    ///
-    /// # Panics
-    /// Panics on a window-owning application.
-    fn host(&self) -> *mut sys::Host {
-        match self.backing {
-            Backing::Embedded(host) => host,
-            Backing::App(_) => panic!(
+    fn headless_app_from(backing: &Backing) -> *mut sys::App {
+        match *backing {
+            Backing::App {
+                raw,
+                headless: true,
+            } => raw,
+            Backing::App {
+                headless: false, ..
+            } => panic!(
+                "flowi: headless harness entry points require a headless Application \
+                 (`AppSettings::headless(true)`)"
+            ),
+            Backing::Embedded { .. } => Self::app_from(backing),
+        }
+    }
+
+    fn host_from(backing: &Backing) -> *mut sys::Host {
+        match *backing {
+            Backing::Embedded {
+                raw,
+                has_ui_ctx: true,
+            } => raw,
+            Backing::Embedded {
+                has_ui_ctx: false, ..
+            } => panic!(
+                "flowi: this embedded Application is surfaceless (no render surface or UI \
+                 context) — create it with positive dimensions within i32::MAX to drive frames \
+                 or push input"
+            ),
+            Backing::App { .. } => panic!(
                 "flowi: this Application owns its window and frame loop — drive it with \
                  `run` / `tick`, or create it with `Application::embedded` to drive the \
                  frame yourself"
@@ -475,23 +511,33 @@ impl Application {
         }
     }
 
+    fn app(&self) -> *mut sys::App {
+        Self::app_from(&self.backing)
+    }
+
+    fn headless_app(&self) -> *mut sys::App {
+        Self::headless_app_from(&self.backing)
+    }
+
+    fn host(&self) -> *mut sys::Host {
+        Self::host_from(&self.backing)
+    }
+
     /// Run the frame loop, calling frame once per frame until the main window closes, then
     /// tear the application down. Blocks for the whole run.
-    pub fn run<S, F: FnMut(&mut S)>(self, state: S, frame: F) {
-        let mut ctx = FrameCtx { state, frame };
-        let tramp = tramp_for(&ctx);
-        // SAFETY: tramp_for selected the trampoline instantiation that matches ctx, satisfying tramp's
-        // contract. fl_app_run blocks, so ctx stays live on this stack frame for every callback it makes,
-        // and C retains neither the pointer nor the app handle afterwards.
-        unsafe {
-            sys::fl_app_run(self.app(), &mut ctx as *mut _ as *mut c_void, tramp);
-        }
+    pub fn run<S, F: FnMut(&mut S)>(mut self, mut state: S, mut frame: F) {
+        while self.tick(&mut state, &mut frame) {}
     }
 
     /// Drive a single frame. Returns false once a quit/window-close has been
     /// seen. Unlike [`run`](Self::run), the caller keeps ownership of state
     /// across ticks.
     pub fn tick<T, F: FnMut(&mut T)>(&mut self, state: &mut T, mut frame: F) -> bool {
+        let app = self.app();
+        for ctx in &self.window_ctxs {
+            // SAFETY: no callback is running yet, so no reference aliases any `WindowFrameCtx`.
+            unsafe { ctx.clear_ran_this_tick() };
+        }
         // state is already a &mut T, so the closure peels the extra reference the trampoline adds.
         let mut ctx = FrameCtx {
             state: &mut *state,
@@ -501,7 +547,15 @@ impl Application {
         // SAFETY: tramp_for selected the trampoline instantiation that matches ctx, satisfying tramp's
         // contract. fl_app_tick blocks for the frame, so ctx stays live on this stack frame for the
         // callback it makes, and C does not retain the pointer past the call.
-        unsafe { sys::fl_app_tick(self.app(), &mut ctx as *mut _ as *mut c_void, tramp) }
+        let running = unsafe { sys::fl_app_tick(app, &mut ctx as *mut _ as *mut c_void, tramp) };
+        if running {
+            // Drop contexts for secondary windows that did not run during `fl_app_tick`.
+            self.window_ctxs.retain(|ctx| {
+                // SAFETY: `fl_app_tick` has returned, so no reference aliases any `WindowFrameCtx`.
+                unsafe { ctx.ran_this_tick() }
+            });
+        }
+        running
     }
 
     /// Open a second (or further) window on this app, with its own per-frame
@@ -511,15 +565,19 @@ impl Application {
     /// Returns a [`Window`] handle for [`close_window`](Self::close_window).
     ///
     /// Multiple windows need a headless or a windowed-GPU application; a windowed software
-    /// application has only its main window. Panics if the open fails (e.g. on that path).
+    /// application has only its main window.
+    ///
+    /// # Panics
+    /// Panics on an embedded application, if `width` or `height` is 0 or exceeds `i32::MAX`, or
+    /// if the open fails (e.g. on a windowed software app).
     pub fn open_window<S, F>(&mut self, settings: WindowSettings, state: S, frame: F) -> Window
     where
         S: 'static,
         F: FnMut(&mut S) + 'static,
     {
-        let mut ctx = Box::new(FrameCtx { state, frame });
-        let tramp = tramp_for(&*ctx);
-        let user_data = &mut *ctx as *mut FrameCtx<S, F> as *mut c_void;
+        validate_window_size("Application::open_window", settings.width, settings.height);
+        let app = self.app();
+        let owned = OwnedWindowCtx::new(state, frame);
         let ws = sys::WindowSettings {
             title: sys::RawStr::from_static(settings.title),
             width: settings.width as i32,
@@ -527,13 +585,14 @@ impl Application {
             x: sys::FL_APP_WINDOW_POS_DEFAULT,
             y: sys::FL_APP_WINDOW_POS_DEFAULT,
         };
-        // SAFETY: tramp_for selected the trampoline instantiation that matches `*ctx`, satisfying tramp's
-        // contract, and user_data addresses that box, which is pushed into self.window_ctxs just below,
-        // so the heap allocation outlives every callback C makes against this window. ws is read during
-        // the call and its title is 'static.
-        let window = unsafe { sys::fl_app_window_open(self.app(), &ws, tramp, user_data) };
+        // SAFETY: `owned.as_ptr()` is a `WindowFrameCtx` created via `Box::into_raw` (so moving
+        // `owned` into `self.window_ctxs` preserves pointer provenance under Stacked Borrows),
+        // matching `window_tramp`, and `ws` is read synchronously with a `'static` title. If
+        // `fl_app_window_open` returns null, `owned` drops on unwind without leaking.
+        let window =
+            unsafe { sys::fl_app_window_open(app, &ws, Some(window_tramp), owned.as_ptr()) };
         assert!(!window.is_null(), "fl_app_window_open failed");
-        self.window_ctxs.push(ctx);
+        self.window_ctxs.push(owned);
         Window {
             window,
             app: self.id,
@@ -558,99 +617,132 @@ impl Application {
         unsafe { sys::fl_app_window_close(self.app(), window.window) };
     }
 
-    /// Headless harness: move the injected mouse cursor to (x, y) in window pixels. Only valid for a headless
-    /// app. The move is captured by the next [`tick`](Self::tick)'s input pump and
+    /// Headless harness: move the injected mouse cursor to (x, y) in window pixels.
+    /// The move is captured by the next [`tick`](Self::tick)'s input pump and
     /// becomes the hit-test position for the following frame, so move the cursor a tick before reading hover/
     /// click state on a widget.
+    ///
+    /// # Panics
+    /// Panics on a non-headless or embedded application.
     pub fn inject_mouse_move(&mut self, x: i32, y: i32) {
-        // SAFETY: the app handle is live (borrowed here) and only scalars cross.
-        unsafe { sys::fl_app_inject_mouse_move(self.app(), x, y) };
+        // SAFETY: `headless_app()` verified a live headless app handle and only scalars cross.
+        unsafe { sys::fl_app_inject_mouse_move(self.headless_app(), x, y) };
     }
 
-    /// Headless harness: inject a mouse-button press (down = true) or release (down = false). Only valid
-    /// for a headless app. Like [`inject_mouse_move`](Self::inject_mouse_move), the event is applied on the next
+    /// Headless harness: inject a mouse-button press (down = true) or release (down = false).
+    /// Like [`inject_mouse_move`](Self::inject_mouse_move), the event is applied on the next
     /// tick and drives click detection a frame later: a press tick followed by a release tick over a hovered
     /// widget yields a Signal.clicked shortly after.
+    ///
+    /// # Panics
+    /// Panics on a non-headless or embedded application.
     pub fn inject_mouse_button(&mut self, button: MouseButton, down: bool) {
-        // SAFETY: the app handle is live (borrowed here) and only scalars cross.
-        unsafe { sys::fl_app_inject_mouse_button(self.app(), button, down) };
+        // SAFETY: `headless_app()` verified a live headless app handle and only scalars cross.
+        unsafe { sys::fl_app_inject_mouse_button(self.headless_app(), button, down) };
     }
 
-    /// Headless harness: inject a key press (down = true) or release (down = false). Only valid for a headless
-    /// app. Like [`inject_mouse_button`](Self::inject_mouse_button), the event is applied
+    /// Headless harness: inject a key press (down = true) or release (down = false).
+    /// Like [`inject_mouse_button`](Self::inject_mouse_button), the event is applied
     /// on the next [`tick`](Self::tick) and observed that frame by the [`UiInput::key_pressed`](crate::UiInput::key_pressed) queries, so a
     /// press tick makes UiInput::key_pressed(key) read true on that tick, and UiInput::key_down(key) stays
     /// true until a release is injected.
+    ///
+    /// # Panics
+    /// Panics on a non-headless or embedded application.
     pub fn inject_key(&mut self, key: Key, down: bool) {
-        // SAFETY: the app handle is live (borrowed here) and only scalars cross.
-        unsafe { sys::fl_app_inject_key(self.app(), key, down) };
+        // SAFETY: `headless_app()` verified a live headless app handle and only scalars cross.
+        unsafe { sys::fl_app_inject_key(self.headless_app(), key, down) };
     }
 
-    /// Headless harness: inject a raw relative-motion delta (a hidden-drag scrub). Only valid for a headless app.
+    /// Headless harness: inject a raw relative-motion delta (a hidden-drag scrub).
     /// Like [`inject_mouse_move`](Self::inject_mouse_move), the delta is captured by the next [`tick`](Self::tick)'s
     /// input pump and read that frame (scaled by the [`UiInput::mouse_hidden_drag_begin`](crate::UiInput::mouse_hidden_drag_begin) sensitivity) via
     /// [`UiInput::mouse_drag_delta`](crate::UiInput::mouse_drag_delta), so begin the drag a tick before injecting deltas to scrub it.
+    ///
+    /// # Panics
+    /// Panics on a non-headless or embedded application.
     pub fn inject_mouse_delta(&mut self, delta_x: f32, delta_y: f32) {
-        // SAFETY: the app handle is live (borrowed here) and only scalars cross.
-        unsafe { sys::fl_app_inject_mouse_delta(self.app(), delta_x, delta_y) };
+        // SAFETY: `headless_app()` verified a live headless app handle and only scalars cross.
+        unsafe { sys::fl_app_inject_mouse_delta(self.headless_app(), delta_x, delta_y) };
     }
 
-    /// Headless harness: inject a mouse-wheel delta (x, y; positive y = scrolled up). Only valid for a
-    /// headless app. Like [`inject_mouse_move`](Self::inject_mouse_move), the delta is captured by the next
+    /// Headless harness: inject a mouse-wheel delta (x, y; positive y = scrolled up).
+    /// Like [`inject_mouse_move`](Self::inject_mouse_move), the delta is captured by the next
     /// [`tick`](Self::tick)'s input pump and read that frame via [`UiInput::mouse_wheel_delta`](crate::UiInput::mouse_wheel_delta), so inject
     /// the wheel a tick after the cursor is over the [`UiInput::scroll_target`](crate::UiInput::scroll_target) (the target must already be the hot
     /// element for the scoped read to return it).
+    ///
+    /// # Panics
+    /// Panics on a non-headless or embedded application.
     pub fn inject_wheel(&mut self, x: f32, y: f32) {
-        // SAFETY: the app handle is live (borrowed here) and only scalars cross.
-        unsafe { sys::fl_app_inject_wheel(self.app(), x, y) };
+        // SAFETY: `headless_app()` verified a live headless app handle and only scalars cross.
+        unsafe { sys::fl_app_inject_wheel(self.headless_app(), x, y) };
     }
 
-    /// Headless harness: inject an OS file drop of `path` released at (x, y) in window pixels. Only valid
-    /// for a headless app. Like [`inject_mouse_move`](Self::inject_mouse_move), the
+    /// Headless harness: inject an OS file drop of `path` released at (x, y) in window pixels.
+    /// Like [`inject_mouse_move`](Self::inject_mouse_move), the
     /// drop is captured by the next [`tick`](Self::tick)'s input pump and read that frame through
     /// [`UiInput::dropped_file_count`](crate::UiInput::dropped_file_count) and
     /// [`UiInput::dropped_file`](crate::UiInput::dropped_file); it is gone again on the tick after.
+    ///
+    /// # Panics
+    /// Panics on a non-headless or embedded application.
     pub fn inject_drop_file(&mut self, path: &str, x: f32, y: f32) {
-        // SAFETY: the app handle is live (borrowed here), and the borrowed path outlives the one call it
-        // crosses on: the headless backend copies the bytes into its own queue slot.
-        unsafe { sys::fl_app_inject_drop_file(self.app(), sys::RawStr::borrow(path), x, y) };
+        // SAFETY: `headless_app()` verified a live headless app handle, and the borrowed path
+        // outlives the one call it crosses on: the headless backend copies the bytes into its own
+        // queue slot.
+        unsafe {
+            sys::fl_app_inject_drop_file(self.headless_app(), sys::RawStr::borrow(path), x, y)
+        };
     }
 
     /// Headless harness: feed every [`tick`](Self::tick) a fixed dt in seconds instead of the wall clock;
-    /// 0.0 or less restores real timing. Only valid for a headless app. Anything flowi eases over time
+    /// 0.0 or less restores real timing. Anything flowi eases over time
     /// (dock tweens, smooth scroll, toggle animations) then advances by frame count, whatever speed the
     /// harness runs at.
+    ///
+    /// # Panics
+    /// Panics on a non-headless or embedded application.
     pub fn set_test_dt(&mut self, dt: f32) {
-        // SAFETY: the app handle is live (borrowed here) and only scalars cross.
-        unsafe { sys::fl_app_set_test_dt(self.app(), dt) };
+        // SAFETY: `headless_app()` verified a live headless app handle and only scalars cross.
+        unsafe { sys::fl_app_set_test_dt(self.headless_app(), dt) };
     }
 
     /// Headless harness: read back the [`CursorShape`] the core flushed to the input backend on the last
-    /// [`tick`](Self::tick); a value outside the real shapes reads back as [`CursorShape::Arrow`]. Only valid
-    /// for a headless app. The readback companion to the `inject_*` calls, for asserting per-frame cursor
+    /// [`tick`](Self::tick); a value outside the real shapes reads back as [`CursorShape::Arrow`].
+    /// The readback companion to the `inject_*` calls, for asserting per-frame cursor
     /// resolution (a [`Cursor::set`](crate::Cursor::set) request, or the arrow fallback when none).
+    ///
+    /// # Panics
+    /// Panics on a non-headless or embedded application.
     pub fn headless_cursor_shape(&self) -> CursorShape {
-        // SAFETY: the app handle is live (borrowed here); the C call range-checks the shape, so it only ever
-        // returns a valid CursorShape discriminant.
-        unsafe { sys::fl_app_headless_cursor_shape(self.app()) }
+        // SAFETY: `headless_app()` verified a live headless app handle; the C call range-checks
+        // the shape, so it only ever returns a valid CursorShape discriminant.
+        unsafe { sys::fl_app_headless_cursor_shape(self.headless_app()) }
     }
 
     /// Headless harness: read back whether the input backend is in relative-mouse mode (a hidden drag) after the
-    /// last [`tick`](Self::tick). Only valid for a headless app. The readback companion for asserting
+    /// last [`tick`](Self::tick). The readback companion for asserting
     /// [`UiInput::mouse_hidden_drag_begin`](crate::UiInput::mouse_hidden_drag_begin) / [`UiInput::mouse_hidden_drag_end`](crate::UiInput::mouse_hidden_drag_end).
+    ///
+    /// # Panics
+    /// Panics on a non-headless or embedded application.
     #[inline]
     pub fn headless_relative_mouse_mode(&self) -> bool {
-        // SAFETY: the app handle is live (borrowed here); the call returns a plain bool.
-        unsafe { sys::fl_app_headless_relative_mouse_mode(self.app()) }
+        // SAFETY: `headless_app()` verified a live headless app handle; the call returns a plain bool.
+        unsafe { sys::fl_app_headless_relative_mouse_mode(self.headless_app()) }
     }
 
     /// Headless harness: read back the most recent warp-back target the core flushed to the input backend (set on
     /// a [`UiInput::mouse_hidden_drag_end`](crate::UiInput::mouse_hidden_drag_end)), the press point the cursor
-    /// returns to when a hidden drag ends. Only valid for a headless app.
+    /// returns to when a hidden drag ends.
+    ///
+    /// # Panics
+    /// Panics on a non-headless or embedded application.
     #[inline]
     pub fn headless_last_warp(&self) -> Vec2 {
-        // SAFETY: the app handle is live (borrowed here); the call returns a Copy struct.
-        unsafe { sys::fl_app_headless_last_warp(self.app()) }
+        // SAFETY: `headless_app()` verified a live headless app handle; the call returns a Copy struct.
+        unsafe { sys::fl_app_headless_last_warp(self.headless_app()) }
     }
 
     /// Open an embedded frame. The input pushed since the last frame becomes this frame's
@@ -661,10 +753,15 @@ impl Application {
     /// on its own stack between the calls.
     ///
     /// # Panics
-    /// Panics on a window-owning application (use [`tick`](Self::tick) there).
+    /// Panics on a window-owning application (use [`tick`](Self::tick) there), on a surfaceless
+    /// embedded application, or if a frame is already open.
     pub fn begin_frame(&mut self, delta_time: f32) {
         let host = self.host();
-        // SAFETY: a live host with no frame open.
+        assert!(
+            !frame_is_open(),
+            "flowi: begin_frame called while a frame is already open"
+        );
+        // SAFETY: `self.host()` verified a live embedded host with a UI context, and no frame is open.
         unsafe { sys::fl_host_frame_begin(host, f64::from(delta_time)) };
     }
 
@@ -672,10 +769,15 @@ impl Application {
     /// are available from [`pixels`](Self::pixels) once it returns.
     ///
     /// # Panics
-    /// Panics on a window-owning application.
+    /// Panics on a window-owning application, on a surfaceless embedded application, or if no
+    /// frame is currently open.
     pub fn end_frame(&mut self) {
         let host = self.host();
-        // SAFETY: a live host with a frame open.
+        assert!(
+            frame_is_open(),
+            "flowi: end_frame called without an active frame"
+        );
+        // SAFETY: `self.host()` verified a live embedded host with a UI context, and a frame is open.
         unsafe { sys::fl_host_frame_end(host) };
     }
 
@@ -685,15 +787,20 @@ impl Application {
     ///
     /// # Panics
     /// Panics on a window-owning application, which pumps the OS itself (a headless one
-    /// synthesises input with the `inject_*` harness instead).
+    /// synthesises input with the `inject_*` harness instead), on a surfaceless embedded
+    /// application, or while a frame is open.
     pub fn push_input(&self, event: InputEvent<'_>) {
-        // Panics on a window-owning application.
         let _ = self.host();
-        // SAFETY: the events are plain PODs and target the host's own context.
+        assert!(
+            !frame_is_open(),
+            "flowi: push_input must be called between frames, before begin_frame"
+        );
+        // SAFETY: `self.host()` verified a live embedded host with a UI context, and borrowed
+        // strings in `TextInput` and `Window` events stay live for the synchronous C copy.
         unsafe {
             match event {
                 InputEvent::Key(event) => sys::fl_input_push_key_event(event),
-                InputEvent::TextInput(event) => sys::fl_input_push_text_input_event(event),
+                InputEvent::TextInput(event) => sys::fl_input_push_text_input_event(event.into()),
                 InputEvent::Mouse(event) => sys::fl_input_push_mouse_event(event.into()),
                 InputEvent::Gamepad(event) => sys::fl_input_push_gamepad_event(event.into()),
                 InputEvent::Window(event) => sys::fl_input_push_window_event(event.into()),
@@ -708,29 +815,39 @@ impl Application {
     /// render width divided by the window width.
     ///
     /// # Panics
-    /// Panics on a window-owning application, which pumps the OS itself, and if `mouse_scale` is not above 0.
+    /// Panics on a window-owning application, which pumps the OS itself, on a surfaceless embedded
+    /// application, while a frame is open, or if `mouse_scale` is not finite and above 0.
     pub fn pump_sdl_events(&mut self, pump: &mut crate::SdlEventPump, mouse_scale: f32) -> bool {
-        assert!(mouse_scale > 0.0, "flowi: mouse_scale must be above 0");
+        assert!(
+            mouse_scale.is_finite() && mouse_scale > 0.0,
+            "flowi: mouse_scale must be finite and above 0"
+        );
         let host = self.host();
-        // SAFETY: a live pump and a live host; the pad callback runs inside this call, under `&mut pump`.
+        assert!(
+            !frame_is_open(),
+            "flowi: pump_sdl_events must be called between frames, before begin_frame"
+        );
+        // SAFETY: a live pump and a live host with a UI context; the pad callback runs inside this
+        // call, under `&mut pump`.
         unsafe { sys::fl_sdl_pump_pump(pump.raw(), host, mouse_scale) }
     }
 
     /// The pixels of the frame just rendered, borrowed from the render backend until the
-    /// next frame overwrites them. This is the zero-copy sibling of [`read_pixels`](Self::read_pixels),
-    /// for an embedded application presenting every frame itself. [`None`] when the render
-    /// backend cannot read back. Works in either mode.
-    pub fn pixels(&self) -> Option<Pixels<'_>> {
+    /// next frame or readback overwrites them. This is the zero-copy sibling of
+    /// [`read_pixels`](Self::read_pixels), for an embedded application presenting every frame
+    /// itself. [`None`] when the render backend cannot read back. Works in either mode.
+    pub fn pixels(&mut self) -> Option<Pixels<'_>> {
         let rb = self.pixel_readback()?;
-        // SAFETY: a successful readback of a live backend, whose buffer stays valid until
-        // the next frame. tick / begin_frame / end_frame take &mut self, so this shared borrow
-        // excludes them for as long as the returned Pixels lives.
+        // SAFETY: a successful readback of a live backend, whose buffer stays valid until the
+        // next frame or readback. Taking `&mut self` statically excludes another `pixels`,
+        // `read_pixels`, `tick`, `begin_frame`, or `end_frame` call for as long as the returned
+        // `Pixels` lives.
         Some(unsafe { Pixels::from_readback(&rb) })
     }
 
     /// Ask the active tier's backend for the last-rendered pixels. [`None`] when the
     /// backend has no readback capability or handed back nothing.
-    fn pixel_readback(&self) -> Option<sys::PixelReadback> {
+    fn pixel_readback(&mut self) -> Option<sys::PixelReadback> {
         let mut rb = sys::PixelReadback {
             pixels: ptr::null_mut(),
             width: 0,
@@ -740,8 +857,8 @@ impl Application {
         // SAFETY: a live handle of the matching tier and a live out-param.
         let ok = unsafe {
             match self.backing {
-                Backing::App(app) => sys::fl_app_read_pixels(app, &mut rb),
-                Backing::Embedded(host) => sys::fl_host_read_pixels(host, &mut rb),
+                Backing::App { raw, .. } => sys::fl_app_read_pixels(raw, &mut rb),
+                Backing::Embedded { raw, .. } => sys::fl_host_read_pixels(raw, &mut rb),
             }
         };
         (ok && !rb.pixels.is_null()).then_some(rb)
@@ -777,12 +894,15 @@ impl Application {
 
 impl Drop for Application {
     fn drop(&mut self) {
+        // Mark the UI context unavailable before native teardown while keeping the exclusive
+        // frame claim alive until `window_ctxs` finishes dropping.
+        self.claim.clear_ui_ctx();
         // Runs before window_ctxs drops, so C never holds a freed per-window context.
         match self.backing {
             // SAFETY: created by with_settings and non-null, destroyed exactly once here.
-            Backing::App(app) => unsafe { sys::fl_app_destroy(app) },
+            Backing::App { raw, .. } => unsafe { sys::fl_app_destroy(raw) },
             // SAFETY: created by embedded and non-null, destroyed exactly once here.
-            Backing::Embedded(host) => unsafe { sys::fl_host_destroy(host) },
+            Backing::Embedded { raw, .. } => unsafe { sys::fl_host_destroy(raw) },
         }
     }
 }
@@ -814,27 +934,9 @@ pub struct PixelView {
 
 #[cfg(test)]
 mod tests {
-    use super::{pixel_readback_channels, AppSettings, Renderer};
+    use std::ptr;
 
-    #[test]
-    fn derives_channels_from_tight_stride() {
-        assert_eq!(pixel_readback_channels(64, 64 * 3), 3);
-        assert_eq!(pixel_readback_channels(64, 64 * 4), 4);
-        assert_eq!(pixel_readback_channels(37, 37 * 3), 3);
-    }
-
-    #[test]
-    fn zero_width_yields_zero_channels() {
-        assert_eq!(pixel_readback_channels(0, 0), 0);
-    }
-
-    #[test]
-    #[should_panic(expected = "tightly-packed readback contract")]
-    fn padded_stride_panics_rather_than_truncating() {
-        // A padded row (100 px RGB24 = 300 bytes rounded up to 302) is not a
-        // whole multiple of width; must fail loudly, not derive 3 and misread.
-        let _ = pixel_readback_channels(100, 302);
-    }
+    use super::{pixel_readback_channels, AppSettings, Application, Backing, Renderer};
 
     #[test]
     fn settings_defaults_match_the_forwarding_constructors() {
@@ -861,6 +963,55 @@ mod tests {
         assert_eq!(
             (sys.max_elements, sys.max_text_cache_words),
             (65536, 131072)
+        );
+    }
+
+    #[test]
+    fn derives_channels_from_tight_stride() {
+        assert_eq!(pixel_readback_channels(64, 64 * 3), 3);
+        assert_eq!(pixel_readback_channels(64, 64 * 4), 4);
+        assert_eq!(pixel_readback_channels(37, 37 * 3), 3);
+    }
+
+    #[test]
+    fn zero_width_yields_zero_channels() {
+        assert_eq!(pixel_readback_channels(0, 0), 0);
+    }
+
+    #[test]
+    #[should_panic(expected = "tightly-packed readback contract")]
+    fn padded_stride_panics_rather_than_truncating() {
+        // A padded row (100 px RGB24 = 300 bytes rounded up to 302) is not a
+        // whole multiple of width; must fail loudly, not derive 3 and misread.
+        let _ = pixel_readback_channels(100, 302);
+    }
+
+    #[test]
+    fn backing_guards_reject_windowed_headless_calls_and_surfaceless_hosts() {
+        let windowed = Backing::App {
+            raw: ptr::null_mut(),
+            headless: false,
+        };
+        assert!(
+            std::panic::catch_unwind(|| Application::headless_app_from(&windowed)).is_err(),
+            "headless_app must panic on a windowed (non-headless) app"
+        );
+        assert!(
+            std::panic::catch_unwind(|| Application::host_from(&windowed)).is_err(),
+            "host must panic on a windowed app"
+        );
+
+        let surfaceless = Backing::Embedded {
+            raw: ptr::null_mut(),
+            has_ui_ctx: false,
+        };
+        assert!(
+            std::panic::catch_unwind(|| Application::host_from(&surfaceless)).is_err(),
+            "host must panic on a surfaceless embedded app"
+        );
+        assert!(
+            std::panic::catch_unwind(|| Application::headless_app_from(&surfaceless)).is_err(),
+            "headless_app must panic on an embedded app"
         );
     }
 }

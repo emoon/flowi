@@ -37,7 +37,7 @@ fn mouse_btn(down: bool, x: f32, y: f32, timestamp: u64) -> InputEvent<'static> 
     })
 }
 
-fn capture_pixels(app: &Application) -> Vec<u8> {
+fn capture_pixels(app: &mut Application) -> Vec<u8> {
     app.pixels()
         .expect("rendered pixels")
         .rows()
@@ -57,7 +57,7 @@ fn cursor_and_point_tooltips_render_immediately_and_clamp_at_edges() {
     app.begin_frame(1.0 / 60.0);
     col! { width: grow!(), height: grow!() {} }
     app.end_frame();
-    let baseline = capture_pixels(&app);
+    let baseline = capture_pixels(&mut app);
 
     app.push_input(mouse_move(396.0, 296.0, 1));
     app.begin_frame(1.0 / 60.0);
@@ -74,7 +74,7 @@ fn cursor_and_point_tooltips_render_immediately_and_clamp_at_edges() {
     app.end_frame();
     assert_ne!(
         baseline,
-        capture_pixels(&app),
+        capture_pixels(&mut app),
         "cursor-anchored tooltip near bottom-right corner must flip inside viewport and render"
     );
 
@@ -93,7 +93,7 @@ fn cursor_and_point_tooltips_render_immediately_and_clamp_at_edges() {
     app.end_frame();
     assert_ne!(
         baseline,
-        capture_pixels(&app),
+        capture_pixels(&mut app),
         "point-anchored tooltip must render immediately"
     );
 }
@@ -162,9 +162,9 @@ fn styled_button_supports_compact_selected_and_disabled() {
     };
 
     run_buttons(&mut app, false);
-    let unselected_px = capture_pixels(&app);
+    let unselected_px = capture_pixels(&mut app);
     let (_, _, toggle_el, disabled_el) = run_buttons(&mut app, true);
-    let selected_px = capture_pixels(&app);
+    let selected_px = capture_pixels(&mut app);
     assert_ne!(
         unselected_px, selected_px,
         "selected styled button must change rendered pixels"

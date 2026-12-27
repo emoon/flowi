@@ -22,7 +22,7 @@ fn fill(buffer: &mut DynamicImageBuffer, rgb: [u8; 3]) {
     }
 }
 
-fn count_pixels(app: &Application, rgb: [u8; 3]) -> usize {
+fn count_pixels(app: &mut Application, rgb: [u8; 3]) -> usize {
     let pixels = app.pixels().expect("software backend reads back");
     pixels
         .rows()
@@ -72,7 +72,7 @@ fn the_renderer_reads_the_pixels_the_buffer_owns() {
     fill(&mut buffer, RED);
     frame(&mut app, || draw(&buffer));
     assert_eq!(
-        count_pixels(&app, RED),
+        count_pixels(&mut app, RED),
         (SIDE * SIDE) as usize,
         "the image covers exactly its own pixels, in the buffer's colour"
     );
@@ -80,12 +80,12 @@ fn the_renderer_reads_the_pixels_the_buffer_owns() {
     fill(&mut buffer, GREEN);
     frame(&mut app, || draw(&buffer));
     assert_eq!(
-        count_pixels(&app, GREEN),
+        count_pixels(&mut app, GREEN),
         (SIDE * SIDE) as usize,
         "the rewrite is what renders"
     );
     assert_eq!(
-        count_pixels(&app, RED),
+        count_pixels(&mut app, RED),
         0,
         "nothing of the previous frame's pixels remains"
     );

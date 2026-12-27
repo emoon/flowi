@@ -84,9 +84,9 @@ typedef bool (*FlAppCloseFn)(void* user_data);
 // data. The hook is consulted on every close path for that window.
 void fl_app_window_set_on_close(FlApp* app, FlAppWindow* window, FlAppCloseFn on_close, void* user_data);
 
-// One frame across every window, on one shared delta-time. The main window uses the frame callback passed here;
-// every other window uses the one it was opened with. Returns false once the main window's close has been seen and
-// not vetoed (the app quit).
+// One frame across every window, on one shared delta-time. The main window and promoted dock windows use
+// the frame callback and user data passed here; windows opened with fl_app_window_open use their own
+// bindings. Returns false once the main window's close has been seen and not vetoed (the app quit).
 bool fl_app_tick(FlApp* app, void* user_data, FlAppFrameFn frame);
 
 // Blocking convenience: while (fl_app_tick(...)) {}

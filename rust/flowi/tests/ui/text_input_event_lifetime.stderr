@@ -1,0 +1,9 @@
+error[E0515]: cannot return value referencing local variable `local`
+ --> tests/ui/text_input_event_lifetime.rs:5:5
+  |
+5 | /     InputEvent::TextInput(SafeTextInputEvent {
+6 | |         text: &local,
+  | |               ------ `local` is borrowed here
+7 | |         timestamp: 0,
+8 | |     })
+  | |______^ returns a value referencing data owned by the current function

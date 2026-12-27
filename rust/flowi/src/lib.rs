@@ -288,17 +288,20 @@ mod host;
 pub use crate::sys::PadType;
 /// The embedded-mode vocabulary: the events an embedding host pushes in, and the pixels
 /// it presents itself. The tier they drive is [`Application::embedded`].
-pub use host::{InputEvent, PadCallback, PadInfo, Pixels, SdlEventPump, SdlPumpConfig};
+pub use host::{
+    InputEvent, PadCallback, PadInfo, Pixels, SafeTextInputEvent, SdlEventPump, SdlPumpConfig,
+};
 
-/// The decoded-event vocabulary [`Application::push_input`] takes. The mouse, gamepad and window
-/// events are safe: a [`SafeMouseEvent`] holds a [`MouseEventKind`] whose variants carry their payload,
-/// so a host builds and reads one without `unsafe`, and the same goes for the gamepad and window
-/// events. A dropped file's path is a `&str` the event borrows.
+/// The decoded-event vocabulary [`Application::push_input`] takes. The text-input, mouse, gamepad
+/// and window events are safe: a [`SafeMouseEvent`] holds a [`MouseEventKind`] whose variants carry
+/// their payload, so a host builds and reads one without `unsafe`, and the same goes for the
+/// gamepad, window and text-input ([`SafeTextInputEvent`]) events. Typed text and dropped file
+/// paths are `&str` slices the event borrows.
 pub use crate::sys::{
     GamepadEventKind, MouseEventKind, SafeGamepadEvent, SafeMouseEvent, SafeWindowEvent,
     WindowEventKind,
 };
-/// The keyboard and text input events, which are plain structs.
+/// The keyboard event and raw C text-input event struct.
 pub use crate::sys::{KeyEvent, KeyEventType, TextInputEvent};
 
 /// The C structs behind the safe events, and the error naming the field of one that held a value no
@@ -418,7 +421,9 @@ pub fn natural_cmp_bytes(a: &[u8], b: &[u8]) -> std::cmp::Ordering {
 pub use crate::sys::DockSide;
 /// The fill/close flags [`Painter::polyline`] takes.
 pub use crate::sys::PolylineFlags;
-pub use frame_thread::{CollapsibleHeader, DragInt, ListUniform, Modal, ModalScope, PopupScope};
+pub use frame_thread::{
+    CollapsibleHeader, DragInt, Image, ListUniform, Modal, ModalScope, PopupScope,
+};
 pub use generated::background::Background;
 pub use generated::button::Button;
 pub use generated::cell::Cell;
@@ -434,7 +439,6 @@ pub use generated::font::Font;
 /// animation integrator and a full-screen layout need.
 pub use generated::frame::Frame;
 pub use generated::icon::Icon;
-pub use generated::image::Image;
 pub use generated::item_behavior::Item;
 pub use generated::link::Link;
 pub use generated::painter::Painter;
@@ -779,26 +783,46 @@ pub use crate::sys::{
     BackgroundMode, ImageFormat, ImageLoadOptions, ImageLoadPriority, ImageStatus, ResizeFilter,
 };
 
+/// Run a mount-relative resource loader under `ui_context_or_open_frame_guard`.
+fn with_mount_loader<M, R>(
+    entry_point: &str,
+    mount: &Mount,
+    relative_path: impl AsRef<str>,
+    f: impl FnOnce(*mut M, crate::sys::RawStr) -> R,
+) -> R {
+    let relative_path = relative_path.as_ref();
+    let _frame = frame_thread::ui_context_or_open_frame_guard(entry_point);
+    f(
+        mount.as_raw().cast(),
+        crate::sys::RawStr::borrow(relative_path),
+    )
+}
+
 /// Mount-relative image loading, over the same [`Mount`] handle the VFS operations borrow.
 impl Image {
     /// Start an asynchronous image load of relative_path within mount, applying options. Returns the
     /// image handle to poll with [`Image::status`], or 0 when the request could not be started. The load
     /// keeps reading through mount after this returns, so keep the mount open until the load completes.
+    ///
+    /// # Panics
+    /// Panics unless a live [`Application`](crate::Application) with a UI context or an active UI
+    /// frame owns the calling thread.
     #[inline]
     pub fn load_mount(
         mount: &Mount,
         relative_path: impl AsRef<str>,
         options: ImageLoadOptions,
     ) -> crate::sys::ImageHandle {
-        // SAFETY: the cast is between two opaque declarations of the same C FlVfsMount. mount is live
-        // for the call, and the path is copied before the call returns.
-        unsafe {
-            crate::sys::fl_image_load_mount(
-                mount.as_raw().cast(),
-                crate::sys::RawStr::borrow(relative_path.as_ref()),
-                options,
-            )
-        }
+        with_mount_loader(
+            "Image::load_mount",
+            mount,
+            relative_path,
+            |raw_mount, path| {
+                // SAFETY: `with_mount_loader` holds the UI-context guard and borrows `mount` and `path`
+                // for this synchronous C call; the opaque `FlVfsMount` cast matches the C ABI.
+                unsafe { crate::sys::fl_image_load_mount(raw_mount, path, options) }
+            },
+        )
     }
 
     /// Upload pixels as a static image and return a handle that is ready immediately. Use it for an
@@ -811,8 +835,10 @@ impl Image {
     ///
     /// # Panics
     ///
-    /// When pixels.len() is not that exact size, when width or height is negative, or when format is
-    /// one the raw upload path does not accept ([`ImageFormat::Default`], [`ImageFormat::Deinterleaved`]).
+    /// When `pixels.len()` is not that exact size, when `width` or `height` is negative, when
+    /// `format` is one the raw upload path does not accept ([`ImageFormat::Default`],
+    /// [`ImageFormat::Deinterleaved`]), or when no live [`Application`](crate::Application) with a
+    /// UI context or active UI frame owns the calling thread.
     pub fn from_pixels(
         pixels: &[u8],
         width: i32,
@@ -839,10 +865,12 @@ impl Image {
             "Image::from_pixels got {} bytes for a {width}x{height} {format:?} image, expected {expected}",
             pixels.len()
         );
+        let _frame = frame_thread::ui_context_or_open_frame_guard("Image::from_pixels");
 
-        // SAFETY: the pointer addresses expected initialised bytes, which the assert above established is
-        // exactly the extent the C side reads for this size and format, and the image system copies them
-        // out before returning.
+        // SAFETY: `_frame` verified a live UI context on this thread and serializes access to the
+        // image system; the pointer addresses expected initialised bytes, which the assert above
+        // established is exactly the extent the C side reads for this size and format, and the
+        // image system copies them out before returning.
         unsafe {
             crate::sys::fl_image_create_from_pixels(pixels.as_ptr().cast(), width, height, format)
         }
@@ -859,45 +887,61 @@ pub use crate::sys::FontStyle;
 impl Font {
     /// Start loading a TTF from relative_path within mount at default_size (unscaled px; 0 selects a
     /// built-in default). Returns the font id to poll with [`Font::is_loaded`], or a zero (invalid) handle.
+    ///
+    /// # Panics
+    /// Panics unless a live [`Application`](crate::Application) with a UI context or an active UI
+    /// frame owns the calling thread.
     #[inline]
     pub fn load_mount(
         mount: &Mount,
         relative_path: impl AsRef<str>,
         default_size: u16,
     ) -> crate::sys::FontId {
-        // SAFETY: the same opaque FlVfsMount pointer cast as Image::load_mount, over a mount the &Mount
-        // borrow keeps live for the call, and a path the VFS copies before returning.
-        unsafe {
-            crate::sys::fl_font_load_mount(
-                mount.as_raw().cast(),
-                crate::sys::RawStr::borrow(relative_path.as_ref()),
-                default_size,
-            )
-        }
+        with_mount_loader(
+            "Font::load_mount",
+            mount,
+            relative_path,
+            |raw_mount, path| {
+                // SAFETY: `with_mount_loader` holds the UI-context guard and borrows `mount` and `path`
+                // for this synchronous C call; the opaque `FlVfsMount` cast matches the C ABI.
+                unsafe { crate::sys::fl_font_load_mount(raw_mount, path, default_size) }
+            },
+        )
     }
 
     /// Register the face at relative_path within mount as the fallback flowi draws glyphs from when the
     /// primary font lacks them (typically Noto Sans, for full Latin Extended coverage). False on failure.
+    ///
+    /// # Panics
+    /// Panics unless a live [`Application`](crate::Application) with a UI context or an active UI
+    /// frame owns the calling thread.
     #[inline]
     pub fn load_fallback(mount: &Mount, relative_path: impl AsRef<str>) -> bool {
-        // SAFETY: the same per-module opaque FlVfsMount cast as Font::load_mount, over a mount held
-        // live by the borrow and a path the VFS copies during the call.
-        unsafe {
-            crate::sys::fl_font_load_fallback(
-                mount.as_raw().cast(),
-                crate::sys::RawStr::borrow(relative_path.as_ref()),
-            )
-        }
+        with_mount_loader(
+            "Font::load_fallback",
+            mount,
+            relative_path,
+            |raw_mount, path| {
+                // SAFETY: `with_mount_loader` holds the UI-context guard and borrows `mount` and `path`
+                // for this synchronous C call; the opaque `FlVfsMount` cast matches the C ABI.
+                unsafe { crate::sys::fl_font_load_fallback(raw_mount, path) }
+            },
+        )
     }
 }
 
 impl Icon {
     /// Load the standard toolkit icon set (checkmark, chevron, warning) from mount, so flowi's own chrome
     /// has images to draw. Fetch an individual one afterwards with [`Icon::get`].
+    ///
+    /// # Panics
+    /// Panics unless a live [`Application`](crate::Application) with a UI context or an active UI
+    /// frame owns the calling thread.
     #[inline]
     pub fn load(mount: &Mount) {
-        // SAFETY: the same per-module opaque FlVfsMount cast as Font::load_mount, over a mount the
-        // borrow keeps live for the call.
+        let _frame = frame_thread::ui_context_or_open_frame_guard("Icon::load");
+        // SAFETY: `_frame` verified a live UI context on this thread; the opaque FlVfsMount pointer
+        // cast borrows a live mount for the call.
         unsafe { crate::sys::fl_icon_load(mount.as_raw().cast()) };
     }
 }
@@ -1752,6 +1796,9 @@ mod frame_thread;
 
 /// The [`Application`] lifecycle, window-owning and embedded.
 mod application;
+
+/// Per-window heap context and C trampoline used by [`Application::open_window`].
+mod window_ctx;
 
 /// The application surface: the one application type, its settings, the per-window handle, and the
 /// frame snapshot [`Application::pixels`] returns.

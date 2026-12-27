@@ -19,7 +19,6 @@ pub mod focused;
 pub mod font;
 pub mod frame;
 pub mod icon;
-pub mod image;
 pub mod item_behavior;
 pub mod link;
 pub mod list_clipper;

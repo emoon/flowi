@@ -30,16 +30,36 @@
 
 use crate::sys;
 
+/// A [`TextInputEvent`](crate::TextInputEvent) as safe Rust: the composed UTF-8 text borrowed
+/// for `'a`, plus its timestamp.
+///
+/// `SafeTextInputEvent` converts into a [`TextInputEvent`](crate::TextInputEvent) with `From`.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct SafeTextInputEvent<'a> {
+    pub text: &'a str,
+    pub timestamp: u64,
+}
+
+impl<'a> From<SafeTextInputEvent<'a>> for sys::TextInputEvent {
+    fn from(event: SafeTextInputEvent<'a>) -> sys::TextInputEvent {
+        sys::TextInputEvent {
+            text: sys::RawStr::borrow(event.text),
+            timestamp: event.timestamp,
+        }
+    }
+}
+
 /// One decoded OS event, as [`Application::push_input`](crate::Application::push_input)
 /// takes it. The payload types are re-exported from the crate root.
 ///
-/// The mouse, gamepad and window events are safe enums whose variants carry their payload, so building
-/// and reading one takes no `unsafe`. The lifetime is the borrow of a dropped file's path.
+/// The text-input, mouse, gamepad and window events are safe types whose fields carry their
+/// payloads, so building and reading one takes no `unsafe`. The lifetime is the borrow of typed
+/// text or a dropped file's path.
 #[derive(Copy, Clone, Debug)]
 #[non_exhaustive]
 pub enum InputEvent<'a> {
     Key(sys::KeyEvent),
-    TextInput(sys::TextInputEvent),
+    TextInput(SafeTextInputEvent<'a>),
     Mouse(sys::SafeMouseEvent),
     Gamepad(sys::SafeGamepadEvent),
     Window(sys::SafeWindowEvent<'a>),

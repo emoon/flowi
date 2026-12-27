@@ -5,8 +5,8 @@ use std::sync::Mutex;
 use flowi::{
     col, element_state, grow, set_focus, Application, Color, DragInt, DragIntConfig, DragIntResult,
     ElementState, EmbeddedSettings, InputEvent, Key, KeyEvent, KeyEventType, KeyModifier, LayoutId,
-    MouseButton, MouseButtonData, MouseEventKind, MouseMoveData, RawStr, SafeMouseEvent,
-    TextInputEvent, Vec2, WidgetConfig,
+    MouseButton, MouseButtonData, MouseEventKind, MouseMoveData, SafeMouseEvent,
+    SafeTextInputEvent, Vec2, WidgetConfig,
 };
 
 mod common;
@@ -281,8 +281,8 @@ fn inline_edit_commit_and_escape_revert() {
     assert!(p.res().editing);
     emb_tick(&mut app, &mut p);
 
-    app.push_input(InputEvent::TextInput(TextInputEvent {
-        text: RawStr::borrow("142"),
+    app.push_input(InputEvent::TextInput(SafeTextInputEvent {
+        text: "142",
         timestamp: 0,
     }));
     emb_tick(&mut app, &mut p);
@@ -298,8 +298,8 @@ fn inline_edit_commit_and_escape_revert() {
     // Re-enter edit -> type "12" -> Escape reverts to 140 and cancels.
     emb_click(&mut app, &mut p, center);
     emb_tick(&mut app, &mut p);
-    app.push_input(InputEvent::TextInput(TextInputEvent {
-        text: RawStr::borrow("12"),
+    app.push_input(InputEvent::TextInput(SafeTextInputEvent {
+        text: "12",
         timestamp: 0,
     }));
     emb_tick(&mut app, &mut p);
@@ -442,8 +442,8 @@ fn disabled_suppresses_edits_and_releases_active_drag() {
 fn emb_inline_submit(app: &mut Application, p: &mut Probe, pos: Vec2, text: &str) {
     emb_click(app, p, pos);
     emb_tick(app, p);
-    app.push_input(InputEvent::TextInput(TextInputEvent {
-        text: RawStr::borrow(text),
+    app.push_input(InputEvent::TextInput(SafeTextInputEvent {
+        text,
         timestamp: 0,
     }));
     emb_tick(app, p);
@@ -566,8 +566,8 @@ fn inline_edit_up_down_stepping_and_escape_revert() {
     // Same-tick typed draft "72" + Up replaces selection first and steps onto 75 on Enter.
     emb_click(&mut app, &mut p, center);
     emb_tick(&mut app, &mut p);
-    app.push_input(InputEvent::TextInput(TextInputEvent {
-        text: RawStr::borrow("72"),
+    app.push_input(InputEvent::TextInput(SafeTextInputEvent {
+        text: "72",
         timestamp: 0,
     }));
     app.push_input(emb_key(Key::Up, KeyEventType::Down));

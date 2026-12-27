@@ -168,13 +168,13 @@ api Image {
     /// Draws an image as a layout widget.
     ///
     /// Nothing is drawn until the image is ready. Call it inside a frame callback.
-    [frame] new(handle: ImageHandle, opts: ImageOpts)
+    [manual] [frame] new(handle: ImageHandle, opts: ImageOpts)
     /// Starts loading the image at `path` and returns its handle.
     ///
     /// The path is read from the application's asset mount. The handle is 0 if there is no asset mount.
-    [borrowed] load(path: String) -> ImageHandle
+    [manual] [borrowed] load(path: String) -> ImageHandle
     /// Returns true if the image has finished loading and can be drawn.
-    is_ready(handle: ImageHandle) -> bool
+    [manual] is_ready(handle: ImageHandle) -> bool
     /// Creates an image from raw pixels and returns its handle, which is ready at once.
     ///
     /// `pixels` holds `width` by `height` pixels in `format`, which can be RGB, RGBA, Alpha or XRGB. The pixels are
@@ -200,9 +200,9 @@ api Image {
     /// Returns how far loading `handle` has got.
     ///
     /// A handle that is 0 or whose load failed reports `ImageStatus::Error`. A failed load keeps reporting it.
-    status(handle: ImageHandle) -> ImageStatus
+    [manual] status(handle: ImageHandle) -> ImageStatus
     /// Changes how urgently a load that is still running is decoded.
     ///
     /// Does nothing if `handle` is 0.
-    set_load_priority(handle: ImageHandle, priority: ImageLoadPriority)
+    [manual] set_load_priority(handle: ImageHandle, priority: ImageLoadPriority)
 }

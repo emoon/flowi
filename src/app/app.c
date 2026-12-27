@@ -34,9 +34,10 @@ struct FlAppWindow {
     FlWindow* os_window; // window-backend handle (every live window has one)
     FlSurface* surface;  // this window's backend-owned render target
     FlUiCtx* ctx;        // this window's UI context (its own Clay tree, input, focus)
-    FlAppFrameFn frame;  // per-window frame callback (nullptr for the main window; tick supplies it)
+    FlAppFrameFn frame;  // per-window frame callback (nullptr when uses_main_frame is true)
     void* user_data;
-    bool is_main; // closing the main window quits the app; closing any other closes just it
+    bool is_main;         // closing the main window quits the app; closing any other closes just it
+    bool uses_main_frame; // true for the main window and promoted dock windows; fl_app_tick supplies their callback
 
     // Optional close hook: consulted at the tick boundary when a close is seen; returning false vetoes it.
     // Its user data is independent of the per-frame callback's.
@@ -117,11 +118,8 @@ struct FlApp {
     bool use_test_dt;
     float test_dt;
 
-    // The main window's per-frame callback + user data captured each fl_app_tick. A promoted dock window reuses
-    // the same frame fn. dock_workspace_current() gates which panels emit, so the one fn renders whichever
-    // workspace the current window hosts.
-    FlAppFrameFn main_frame;
-    void* main_frame_user_data;
+    // True while fl_app_tick is running with a non-null main frame callback.
+    bool has_main_frame;
 };
 
 // A frame is active between fl_app_tick's ui_update_begin and ui_update_end. A file-static because fl_frame_str
@@ -205,6 +203,7 @@ static bool app_attach_window(FlApp* app, FlAppWindow* w, const WindowAttach* at
 
     w->os_window = attach->os_window;
     w->is_main = attach->is_main;
+    w->uses_main_frame = attach->is_main || attach->dock_workspace != nullptr;
     w->frame = attach->frame.fn;
     w->user_data = attach->frame.user_data;
     w->width = attach->width;
@@ -266,7 +265,7 @@ static FlAppWindow* app_window_open_impl(FlApp* app, const FlWindowSettings* set
 // and materialized at the next tick boundary.
 static void* app_dock_open_promoted_window(void* ud, struct FlDockWorkspace* ws, f32 w, f32 h) {
     FlApp* app = (FlApp*)ud;
-    if (!app->main_frame) {
+    if (!app->has_main_frame) {
         log_error("fl_app: cannot promote — no frame callback captured yet (promote from inside a frame)");
         return nullptr;
     }
@@ -275,8 +274,7 @@ static void* app_dock_open_promoted_window(void* ud, struct FlDockWorkspace* ws,
                                   .height = (int)h,
                                   .x = FL_APP_WINDOW_POS_DEFAULT, // compositor-placed
                                   .y = FL_APP_WINDOW_POS_DEFAULT };
-    FlAppWindow* win
-        = app_window_open_impl(app, &settings, (FrameBinding) { app->main_frame, app->main_frame_user_data }, ws);
+    FlAppWindow* win = app_window_open_impl(app, &settings, (FrameBinding) { nullptr, nullptr }, ws);
     if (!win) {
         return nullptr;
     }
@@ -944,11 +942,9 @@ static void fl_app_flush_pointer_capture(FlApp* app) {
 bool fl_app_tick(FlApp* app, void* user_data, FlAppFrameFn frame) {
     FL_ASSERT(app != nullptr);
 
-    // Capture the main window's callback for this tick so a promoted dock window opened during it reuses the same
-    // frame fn. Set before the per-window loop, where the docking flush may call the dock host's
-    // open_promoted_window (which reads these).
-    app->main_frame = frame;
-    app->main_frame_user_data = user_data;
+    // Track whether this tick carries a main frame callback; promoted dock windows resolve the
+    // current tick's callback and user_data in the loop below.
+    app->has_main_frame = (frame != nullptr);
 
     fl_app_pump_events(app);
 
@@ -959,6 +955,7 @@ bool fl_app_tick(FlApp* app, void* user_data, FlAppFrameFn frame) {
     // backends (SDL SDL_QUIT/WINDOWEVENT_CLOSE, headless inject_window_close, both via
     // platform_input_push_window_event).
     if (app_window_close_approved(app->windows[0])) {
+        app->has_main_frame = false;
         return false;
     }
 
@@ -982,12 +979,12 @@ bool fl_app_tick(FlApp* app, void* user_data, FlAppFrameFn frame) {
     // windows; the per-window ui_update_begin does not clear the tracker. Debug-only no-op.
     ui_app_frame_begin(app->windows[0]->ctx);
 
-    // The main window's frame callback is the one passed to fl_app_tick; every other window uses the callback it
-    // was opened with.
+    // The main window and promoted dock windows use this tick's frame callback and user_data;
+    // every other secondary window uses the callback it was opened with.
     for (int i = 0; i < app->window_count; i++) {
         FlAppWindow* win = app->windows[i];
-        FlAppFrameFn win_frame = win->is_main ? frame : win->frame;
-        void* win_user_data = win->is_main ? user_data : win->user_data;
+        FlAppFrameFn win_frame = win->uses_main_frame ? frame : win->frame;
+        void* win_user_data = win->uses_main_frame ? user_data : win->user_data;
         fl_app_tick_window(app, win, dt, (FrameBinding) { win_frame, win_user_data });
     }
 
@@ -996,6 +993,7 @@ bool fl_app_tick(FlApp* app, void* user_data, FlAppFrameFn frame) {
 
     fl_app_flush_pointer_capture(app);
 
+    app->has_main_frame = false;
     return true;
 }
 
