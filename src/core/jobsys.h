@@ -17,6 +17,13 @@ extern _Atomic(Jobs*) g_global_job_system;
 // True once fl_jobs_create has installed the global job system, false before it and after teardown.
 bool jobs_global_exists(void);
 
+// Total JobInfo slots allocated from the job arena so far (live plus recycled).
+u64 jobs_total_allocated(void);
+
+// Test-only internal hook: sets the generation (< UINT32_MAX) of the idle head slot on the free list; returns false
+// when empty or generation >= UINT32_MAX.
+bool jobs_set_free_head_generation(u32 generation);
+
 // Handle returned when the job already ran. Scheduling from a worker thread runs the job
 // synchronously and returns this.
 #define JOB_HANDLE_IMMEDIATE_COMPLETE ((FlJobHandle)0xFFFFFFFFFFFFFFFFULL)

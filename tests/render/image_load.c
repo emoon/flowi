@@ -418,12 +418,12 @@ UTEST(image_teardown, destroy_waits_for_worker_in_prepare) {
     check_bool_cases(utest_result, waited, sizeof_array(waited));
 }
 
-// A burst of more than 64 loads. Every load is tracked, and jobs still queued when teardown begins skip the
-// backend, which the caller is about to free.
+// A burst of concurrent loads. Every load is drained on teardown, and jobs still queued when teardown begins
+// skip the backend, which the caller is about to free.
 
 #define TEARDOWN_BURST 200
 
-UTEST(image_teardown, burst_past_pending_capacity_is_tracked_and_drained) {
+UTEST(image_teardown, burst_loads_are_drained_on_teardown) {
     GatedBackend b = { 0 };
     FlRenderBackend backend = { .user_data = &b, .prepare_image = gated_prepare_image, .prepare_image_on_job = true };
     ImageSystem* sys = image_system_create(s_arena, &backend);
@@ -433,7 +433,6 @@ UTEST(image_teardown, burst_past_pending_capacity_is_tracked_and_drained) {
                   (FlImageLoadRequestId)FL_IMAGE_LOAD_REQUEST_ID_INVALID);
     }
     ASSERT_TRUE(wait_for_entered(&b, 1));
-    ASSERT_EQ(image_system_pending_job_count(sys), (u32)TEARDOWN_BURST);
 
     GatedDestroy g = { .destroy = { .sys = sys }, .backend = &b };
     gated_destroy_run(utest_result, &g);
@@ -497,6 +496,211 @@ UTEST(image_teardown, deferred_prepares_discarded_without_backend_call) {
 
     image_system_destroy(sys);
     ASSERT_EQ(atomic_load(&stats.call_count), 0);
+}
+
+// Saturates the Normal queue behind a gated worker so submit_memory_load stalls after releasing failed_lock, then
+// starts image_system_destroy and polls load refusal from the worker before opening the gate.
+
+typedef struct DeferredGate {
+    ImageSystem* sys;
+    FlJobHandle handle;
+    FlJobHandle last_filler;
+    _Atomic bool started;
+    _Atomic bool probe_close;
+    _Atomic bool close_observed;
+    _Atomic bool release;
+} DeferredGate;
+
+static void probe_close_entry(DeferredGate* gate) {
+    if (!atomic_load(&gate->probe_close) || atomic_load(&gate->close_observed)) {
+        return;
+    }
+    FlImageLoadRequestId id = image_system_load_from_memory(gate->sys, s_svg, sizeof(s_svg) - 1, nullptr, nullptr);
+    if (id == FL_IMAGE_LOAD_REQUEST_ID_INVALID) {
+        atomic_store(&gate->close_observed, true);
+    }
+}
+
+static void deferred_gate_job(void* user_data, FlJobsWorkerInfo info) {
+    (void)info;
+    DeferredGate* gate = (DeferredGate*)user_data;
+    atomic_store(&gate->started, true);
+    while (!atomic_load(&gate->release)) {
+        probe_close_entry(gate);
+        fl_os_sleep_us(200);
+    }
+}
+
+static void deferred_filler_job(void* user_data, FlJobsWorkerInfo info) {
+    (void)user_data;
+    (void)info;
+}
+
+typedef struct DeferredSubmitCtx {
+    ImageSystem* sys;
+    _Atomic(FlImageLoadRequestId) returned_id;
+    _Atomic bool done;
+} DeferredSubmitCtx;
+
+static void* deferred_submit_thread(void* arg) {
+    DeferredSubmitCtx* ctx = (DeferredSubmitCtx*)arg;
+    FlImageLoadRequestId id = image_system_load_from_memory(ctx->sys, s_svg, sizeof(s_svg) - 1, nullptr, nullptr);
+    atomic_store(&ctx->returned_id, id);
+    atomic_store(&ctx->done, true);
+    return nullptr;
+}
+
+typedef struct ActiveProbeCtx {
+    ImageSystem* sys;
+    FlImageLoadRequestId id;
+    _Atomic bool stop;
+    _Atomic bool observed;
+} ActiveProbeCtx;
+
+static void* active_probe_thread(void* arg) {
+    ActiveProbeCtx* ctx = (ActiveProbeCtx*)arg;
+    while (!atomic_load(&ctx->stop)) {
+        if (image_system_load_is_active_synthetic(ctx->sys, ctx->id)) {
+            atomic_store(&ctx->observed, true);
+            return nullptr;
+        }
+        fl_os_sleep_us(100);
+    }
+    return nullptr;
+}
+
+static bool wait_for_atomic_flag(_Atomic bool* flag) {
+    const u64 deadline = fl_os_monotonic_ns() + (u64)PREPARE_POLL_TIMEOUT_MS * 1000000ULL;
+    while (!atomic_load(flag)) {
+        if (fl_os_monotonic_ns() >= deadline) {
+            return false;
+        }
+        fl_os_sleep_us(100);
+    }
+    return true;
+}
+
+static bool wait_for_flag_before_done(_Atomic bool* flag, _Atomic bool* done) {
+    const u64 deadline = fl_os_monotonic_ns() + (u64)PREPARE_POLL_TIMEOUT_MS * 1000000ULL;
+    while (!atomic_load(done)) {
+        if (atomic_load(flag)) {
+            return true;
+        }
+        if (fl_os_monotonic_ns() >= deadline) {
+            return false;
+        }
+        fl_os_sleep_us(100);
+    }
+    return false;
+}
+
+static bool saturate_worker_for_deferred_race(DeferredGate* gate) {
+    gate->handle = fl_jobs_add_job(deferred_gate_job, gate);
+    if (gate->handle == 0 || !wait_for_atomic_flag(&gate->started)) {
+        return false;
+    }
+    for_count(i, SLOTS) {
+        FlJobHandle filler = fl_jobs_add_job(deferred_filler_job, nullptr);
+        if (filler == 0) {
+            return false;
+        }
+        gate->last_filler = filler;
+    }
+    return true;
+}
+
+typedef struct DeferredRaceResult {
+    bool saturated;
+    bool active_observed;
+    bool close_observed;
+    bool submit_done_while_gated;
+    bool destroy_done_while_gated;
+    bool destroy_done;
+    FlImageLoadRequestId returned_id;
+} DeferredRaceResult;
+
+typedef struct DeferredRaceThreads {
+    Thread submitter;
+    Thread prober;
+    Thread destroyer;
+    bool sub_running;
+    bool probe_running;
+    bool destroy_running;
+} DeferredRaceThreads;
+
+static void teardown_deferred_race(ImageSystem* sys, DeferredGate* gate, ActiveProbeCtx* probe,
+                                   DeferredRaceThreads* threads) {
+    atomic_store(&probe->stop, true);
+    atomic_store(&gate->release, true);
+    fl_jobs_wait(gate->handle);
+    if (threads->probe_running) {
+        os_thread_join(&threads->prober);
+    }
+    if (threads->destroy_running) {
+        os_thread_join(&threads->destroyer);
+        os_thread_join(&threads->submitter);
+    } else {
+        if (threads->sub_running) {
+            os_thread_join(&threads->submitter);
+        }
+        image_system_destroy(sys);
+    }
+    fl_jobs_wait(gate->last_filler);
+}
+
+static DeferredRaceResult run_gated_deferred_race(ImageSystem* sys, FlImageLoadRequestId expected_id) {
+    DeferredGate gate = { .sys = sys };
+    DeferredRaceResult r = { .submit_done_while_gated = true, .destroy_done_while_gated = true };
+    r.saturated = saturate_worker_for_deferred_race(&gate);
+
+    DeferredSubmitCtx sub = { .sys = sys };
+    ActiveProbeCtx probe = { .sys = sys, .id = expected_id };
+    DestroyThread destroy = { .sys = sys };
+    DeferredRaceThreads threads = { 0 };
+    threads.sub_running = r.saturated && os_thread_create(&threads.submitter, deferred_submit_thread, &sub);
+    threads.probe_running = threads.sub_running && os_thread_create(&threads.prober, active_probe_thread, &probe);
+    r.active_observed = threads.probe_running && wait_for_flag_before_done(&probe.observed, &sub.done);
+    if (r.active_observed) {
+        os_thread_join(&threads.prober);
+        threads.probe_running = false;
+    }
+    threads.destroy_running = r.active_observed && os_thread_create(&threads.destroyer, destroy_thread_main, &destroy);
+
+    if (threads.destroy_running) {
+        atomic_store(&gate.probe_close, true);
+        r.close_observed = wait_for_atomic_flag(&gate.close_observed);
+        r.submit_done_while_gated = atomic_load(&sub.done);
+        r.destroy_done_while_gated = atomic_load(&destroy.done);
+    }
+
+    teardown_deferred_race(sys, &gate, &probe, &threads);
+    r.destroy_done = atomic_load(&destroy.done);
+    r.returned_id = atomic_load(&sub.returned_id);
+    return r;
+}
+
+UTEST(image_teardown, close_races_with_deferred_memory_submission) {
+    PrepareStats stats = { 0 };
+    FlRenderBackend backend
+        = { .user_data = &stats, .prepare_image = stub_prepare_image, .prepare_image_on_job = false };
+    ImageSystem* sys = image_system_create(s_arena, &backend);
+
+    const FlImageLoadRequestId next_id = (FlImageLoadRequestId)image_system_alloc_backend_handle() + 1;
+    const FlImageLoadRequestId expected_id = next_id == FL_IMAGE_HANDLE_INVALID ? next_id + 1 : next_id;
+
+    const DeferredRaceResult r = run_gated_deferred_race(sys, expected_id);
+
+    const BoolCase checks[] = {
+        { r.saturated, true, "queue saturated while gate held the worker" },
+        { r.active_observed, true, "submit_memory_load registered expected_id and released failed_lock" },
+        { r.close_observed, true, "image_system_close began refusing new loads while producer was gated" },
+        { r.submit_done_while_gated, false, "submitter stayed gated inside submit_memory_load during teardown start" },
+        { r.destroy_done_while_gated, false, "image_system_destroy waited for the gated producer" },
+        { r.destroy_done, true, "image_system_destroy completed once gate opened" },
+        { r.returned_id == expected_id, true, "accepted submission returned expected_id" },
+        { atomic_load(&stats.call_count) == 0, true, "deferred prepares discarded without calling backend" },
+    };
+    check_bool_cases(utest_result, checks, sizeof_array(checks));
 }
 
 // VFS read callbacks also produce loads: teardown waits for one held in the backend and refuses new VFS loads.

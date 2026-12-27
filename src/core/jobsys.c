@@ -13,37 +13,35 @@
 #include "os/os.h"
 #include "pool_allocator.h"
 
-#define JOB_HANDLE_INDEX_MASK 0xFFFFFFFF00000000
-#define JOB_HANDLE_GEN_MASK 0x00000000FFFFFFFF
-#define JOB_HANDLE_INDEX_SHIFT 32
+#define JOB_DEP_HEAD_EMPTY 0xFFFFFFFFU
+#define JOB_DEP_HEAD_CLOSED 0xFFFFFFFEU
+
+_Static_assert(sizeof(FlJobHandle) == SLOT, "work queue slot must hold a FlJobHandle");
 
 enum JobStatus {
     JOB_STATUS_NOT_STARTED = 0,
     JOB_STATUS_CLAIMED = 1,
     JOB_STATUS_COMPLETED = 2,
-    JOB_STATUS_FREE = 3, // Job is completed and has been added to free list
-    JOB_STATUS_WAITING_FOR_DEPENDENCY = 4,
-    // Function has run and dependents are being drained. Treated as "done" by an adder's self-promotion
-    // check (so a late dependent still gets scheduled) but not as recyclable by fl_jobs_is_finished, so
-    // the slot stays pinned until promote_dependent_jobs finishes and JOB_STATUS_COMPLETED is published.
-    JOB_STATUS_PROMOTING = 5,
+    JOB_STATUS_WAITING_FOR_DEPENDENCY = 3,
 };
 
 typedef struct JobInfo {
     CACHE_ALIGNED _Atomic(FlJobsFunc) function;
     CACHE_ALIGNED _Atomic(void*) user_data;
-    CACHE_ALIGNED _Atomic u32 status;
-    CACHE_ALIGNED _Atomic u32 generation;
-    CACHE_ALIGNED _Atomic(struct JobInfo*) first_dependent; // Head of intrusive linked list of dependent jobs
-    CACHE_ALIGNED _Atomic u32 priority;                     // Current priority level (JobPriority enum)
+    // Packed (JobStatus << 32) | generation.
+    CACHE_ALIGNED _Atomic u64 status_gen;
+    // Packed (head_index << 32) | generation. head_index is an index into start_jobs,
+    // JOB_DEP_HEAD_EMPTY when open and empty, or JOB_DEP_HEAD_CLOSED once promotion has started.
+    CACHE_ALIGNED _Atomic u64 dependents_head;
+    // Packed (JobPriority << 32) | generation.
+    CACHE_ALIGNED _Atomic u64 priority_gen;
     struct JobInfo* next_dependent;
     struct JobInfo* next; // Free list pointer
 } JobInfo;
 
 struct WorkerData;
 
-static void promote_dependent_jobs(JobInfo* completed_job);
-static void execute_job(JobInfo* work_job, FlJobsWorkerInfo* worker_info, bool nested);
+static void execute_job(Jobs* self, JobInfo* work_job, FlJobsWorkerInfo* worker_info, bool nested);
 
 typedef struct {
     u8 data[1024];
@@ -54,14 +52,13 @@ typedef struct Jobs {
     FlArena* arena;
     queue_t work_queues[JOB_PRIORITY_COUNT]; // Lock-free queues per priority level (Low, Normal, High)
     JobInfo* first_free_entity;              // Free job objects, guarded by free_list_mutex
-    Mutex free_list_mutex; // Guards first_free_entity and job arena growth. Contended from any thread: jobs
-                           // are added and polled off the main thread (e.g. an I/O subsystem issuing work),
-                           // and a worker takes it too when it parks a dependent behind a live dependency
+    Mutex free_list_mutex;                   // Guards first_free_entity and job arena growth. Contended by producers
+                                             // acquiring slots and workers recycling completed slots via job_recycle.
     Thread* threads;
     bool* threads_created; // Per-slot creation success; failed slots must never be joined
     JobInfo* start_jobs;
     struct WorkerData* thread_info;
-    _Atomic u64 total_jobs_allocated; // Written by main thread, read by workers
+    _Atomic u64 total_jobs_allocated; // Incremented under free_list_mutex when allocating new slots
     int num_threads;
     FlArena* context_arena;
     pool(JobContext) context_pool;
@@ -95,32 +92,55 @@ void jobs_context_free(void* context) {
     // A pointer from outside the pool is ignored.
 }
 
+static u64 pack_u32_pair(u32 hi, u32 lo) {
+    return ((u64)hi << 32) | (u64)lo;
+}
+
+static u32 unpack_hi(u64 packed) {
+    return (u32)(packed >> 32);
+}
+
+static u32 unpack_lo(u64 packed) {
+    return (u32)(packed & 0xFFFFFFFFULL);
+}
+
+static FlJobHandle job_handle_of(const Jobs* self, JobInfo* job) {
+    u32 job_index = (u32)(job - self->start_jobs);
+    u32 generation = unpack_lo(atomic_load_explicit(&job->status_gen, memory_order_relaxed));
+    return pack_u32_pair(job_index, generation);
+}
+
+static bool job_claim(JobInfo* job, u32 expected_gen) {
+    u64 expected = pack_u32_pair(JOB_STATUS_NOT_STARTED, expected_gen);
+    u64 desired = pack_u32_pair(JOB_STATUS_CLAIMED, expected_gen);
+    return atomic_compare_exchange_strong(&job->status_gen, &expected, desired);
+}
+
 // An out-of-range priority (including FlJobPriority_Invalid) runs as High. Applied before the priority is stored so
 // the stored value always names the queue the job sits in.
 static JobPriority clamp_priority(JobPriority priority) {
     return (u32)priority >= JOB_PRIORITY_COUNT ? JobPriority_High : priority;
 }
 
-static void schedule_job_with_priority(Jobs* self, JobInfo* job, JobPriority priority) {
+static void schedule_job_with_priority(Jobs* self, FlJobHandle handle, JobPriority priority) {
     u32 queue = (u32)priority;
 
-    if (!try_enqueue(&self->work_queues[queue], &job)) {
+    if (!try_enqueue(&self->work_queues[queue], &handle)) {
         // The queue is saturated and a worker must not block on a slot: with every worker stuck
         // promoting dependents into full queues, nothing is left to drain them. Claim the job with the
-        // same status CAS a dequeuing worker would use and run it inline. The queue never saw it, so
-        // it cannot run twice. This recurses one stack frame per chained dependent while saturation
-        // persists.
+        // same generation-checked CAS a dequeuing worker uses and run it inline. This recurses one
+        // stack frame per chained dependent while saturation persists.
         if (s_current_worker_info != nullptr) {
-            u32 expected = JOB_STATUS_NOT_STARTED;
-            if (atomic_compare_exchange_strong(&job->status, &expected, JOB_STATUS_CLAIMED)) {
-                execute_job(job, s_current_worker_info, true);
+            JobInfo* job = &self->start_jobs[unpack_hi(handle)];
+            if (job_claim(job, unpack_lo(handle))) {
+                execute_job(self, job, s_current_worker_info, true);
             }
-            // A failed CAS means another thread already owns the job.
+            // A failed CAS means another thread already owns or recycled the job.
             return;
         }
         // Non-worker producer (main thread, a subsystem's own threads): apply backpressure until a slot frees.
         // Workers never block on a full queue, so the queue keeps draining while queued jobs terminate.
-        while (!try_enqueue(&self->work_queues[queue], &job)) {
+        while (!try_enqueue(&self->work_queues[queue], &handle)) {
             fl_os_sleep_us(50);
         }
     }
@@ -135,57 +155,65 @@ static void schedule_job_with_priority(Jobs* self, JobInfo* job, JobPriority pri
     }
 }
 
-static void schedule_job(Jobs* self, JobInfo* job) {
-    JobPriority priority = (JobPriority)atomic_load(&job->priority);
-    schedule_job_with_priority(self, job, priority);
-}
+static void promote_dependent_jobs(Jobs* self, JobInfo* completed_job) {
+    u32 gen = unpack_lo(atomic_load_explicit(&completed_job->status_gen, memory_order_relaxed));
+    u64 closed = pack_u32_pair(JOB_DEP_HEAD_CLOSED, gen);
 
-static void promote_dependent_jobs(JobInfo* completed_job) {
-    Jobs* self = g_global_job_system;
-    FL_VALIDATE(self != nullptr);
+    // Atomically close the list and take exclusive ownership of all registered dependents.
+    u64 old = atomic_exchange_explicit(&completed_job->dependents_head, closed, memory_order_acq_rel);
+    u32 head_idx = unpack_hi(old);
+    if (head_idx == JOB_DEP_HEAD_EMPTY || head_idx == JOB_DEP_HEAD_CLOSED) {
+        return;
+    }
 
-    // Taking the whole list at once prevents new dependents from being added and gives us
-    // exclusive access
-    JobInfo* dependent = atomic_exchange(&completed_job->first_dependent, nullptr);
-
+    JobInfo* dependent = &self->start_jobs[head_idx];
     while (dependent != nullptr) {
         JobInfo* next = dependent->next_dependent;
-
-        // The CAS handles the race with self-promotion (see fl_jobs_add_job_with_dependency)
-        u32 expected = JOB_STATUS_WAITING_FOR_DEPENDENCY;
-        if (atomic_compare_exchange_strong(&dependent->status, &expected, JOB_STATUS_NOT_STARTED)) {
-            schedule_job(self, dependent);
+        FlJobHandle dep_handle = job_handle_of(self, dependent);
+        u32 dep_gen = unpack_lo(dep_handle);
+        atomic_store(&dependent->status_gen, pack_u32_pair(JOB_STATUS_NOT_STARTED, dep_gen));
+        u64 pg = atomic_load(&dependent->priority_gen);
+        if (unpack_lo(pg) == dep_gen) {
+            schedule_job_with_priority(self, dep_handle, (JobPriority)unpack_hi(pg));
         }
-        // A failed CAS means the job already promoted itself.
-
         dependent = next;
     }
 }
 
-// Dequeues from the priority queues, High first. An entry whose job->priority no longer matches its
-// queue is stale (reprioritization left it behind) and is skipped.
+static void job_recycle(Jobs* self, JobInfo* job) {
+    u32 gen = unpack_lo(atomic_load_explicit(&job->status_gen, memory_order_relaxed));
+    mutex_lock(&self->free_list_mutex);
+    if (gen < UINT32_MAX) {
+        job->next = self->first_free_entity;
+        self->first_free_entity = job;
+    }
+    atomic_store_explicit(&job->status_gen, pack_u32_pair(JOB_STATUS_COMPLETED, gen), memory_order_release);
+    mutex_unlock(&self->free_list_mutex);
+}
+
+// Dequeues from the priority queues, High first. An entry whose slot generation or current priority no
+// longer matches its queue is skipped.
 static bool try_dequeue_prioritized(Jobs* self, JobInfo** out_job) {
     for (int p = JOB_PRIORITY_COUNT - 1; p >= 0; p--) {
-        JobInfo* job = nullptr;
-        while (try_dequeue(&self->work_queues[p], &job)) {
-            u32 current_priority = atomic_load(&job->priority);
-            if (current_priority != (u32)p) {
-                // Stale entry: the job is picked up from its current queue.
+        FlJobHandle handle = 0;
+        while (try_dequeue(&self->work_queues[p], &handle)) {
+            JobInfo* job = &self->start_jobs[unpack_hi(handle)];
+            u32 expected_gen = unpack_lo(handle);
+            u64 pg = atomic_load(&job->priority_gen);
+            if (pg != pack_u32_pair((u32)p, expected_gen)) {
                 continue;
             }
 
-            u32 expected = JOB_STATUS_NOT_STARTED;
-            if (atomic_compare_exchange_strong(&job->status, &expected, JOB_STATUS_CLAIMED)) {
+            if (job_claim(job, expected_gen)) {
                 *out_job = job;
                 return true;
             }
-            // Job was already claimed or completed (possible due to race), try next
         }
     }
     return false;
 }
 
-static void execute_job(JobInfo* work_job, FlJobsWorkerInfo* worker_info, bool nested) {
+static void execute_job(Jobs* self, JobInfo* work_job, FlJobsWorkerInfo* worker_info, bool nested) {
     FlJobsFunc func = atomic_load(&work_job->function);
     void* user_data = atomic_load(&work_job->user_data);
     FlTempArena scratch_scope = fl_arena_temp_begin(worker_info->scratch);
@@ -200,15 +228,9 @@ static void execute_job(JobInfo* work_job, FlJobsWorkerInfo* worker_info, bool n
     } else {
         fl_arena_rewind(worker_info->scratch);
     }
-    // Publish PROMOTING (release) before draining dependents: it is the release point for the job's
-    // writes, and the signal a racing fl_jobs_add_job_with_dependency needs to self-promote a dependent
-    // prepended after the drain below. PROMOTING is not recyclable (fl_jobs_is_finished reports it as
-    // not finished), so the slot cannot be freed while promote_dependent_jobs still walks the list.
-    atomic_store_explicit(&work_job->status, JOB_STATUS_PROMOTING, memory_order_release);
-    // Promote any jobs that were waiting for this one to complete, while the slot is still pinned.
-    promote_dependent_jobs(work_job);
-    // Dependents are drained; only now is the job fully done and eligible for recycling.
-    atomic_store_explicit(&work_job->status, JOB_STATUS_COMPLETED, memory_order_release);
+    // Close and drain dependents while status is still CLAIMED, then return the slot and publish COMPLETED.
+    promote_dependent_jobs(self, work_job);
+    job_recycle(self, work_job);
 }
 
 static void wait_for_work(Jobs* self, FlJobsWorkerInfo* worker_info) {
@@ -224,7 +246,7 @@ static void wait_for_work(Jobs* self, FlJobsWorkerInfo* worker_info) {
     if (try_dequeue_prioritized(self, &work_job)) {
         atomic_fetch_sub(&self->idle_workers, 1);
         mutex_unlock(&self->idle_mutex);
-        execute_job(work_job, worker_info, false);
+        execute_job(self, work_job, worker_info, false);
         return;
     }
 
@@ -276,7 +298,7 @@ static void* worker_thread(void* arg) {
 
         JobInfo* work_job = nullptr;
         if (try_dequeue_prioritized(self, &work_job)) {
-            execute_job(work_job, &info, false);
+            execute_job(self, work_job, &info, false);
         } else {
             wait_for_work(self, &info);
         }
@@ -339,60 +361,70 @@ void fl_jobs_create(FlArena* arena, const int num_threads) {
 static JobInfo* job_acquire(Jobs* self, FlJobsFunc func, void* user_data, JobPriority priority) {
     mutex_lock(&self->free_list_mutex);
     JobInfo* job = self->first_free_entity;
+    u32 gen;
     if (job != nullptr) {
         self->first_free_entity = self->first_free_entity->next;
-        atomic_fetch_add(&job->generation, 1); // Increment generation to invalidate old handles
+        gen = unpack_lo(atomic_load_explicit(&job->status_gen, memory_order_relaxed)) + 1;
+        atomic_store_explicit(&job->status_gen, pack_u32_pair(JOB_STATUS_COMPLETED, gen), memory_order_release);
     } else {
         job = arena_alloc_zero(self->arena, JobInfo);
-        atomic_fetch_add(&job->generation, 1);
-        atomic_fetch_add(&self->total_jobs_allocated, 1);
+        gen = 1;
+        atomic_store_explicit(&job->status_gen, pack_u32_pair(JOB_STATUS_COMPLETED, gen), memory_order_release);
+        atomic_fetch_add_explicit(&self->total_jobs_allocated, 1, memory_order_release);
     }
     mutex_unlock(&self->free_list_mutex);
 
-    atomic_store(&job->function, func);
-    atomic_store(&job->user_data, user_data);
-    atomic_store(&job->first_dependent, nullptr);
-    atomic_store(&job->priority, (u32)priority); // Store priority for stale entry detection
+    atomic_store_explicit(&job->function, func, memory_order_relaxed);
+    atomic_store_explicit(&job->user_data, user_data, memory_order_relaxed);
+    atomic_store_explicit(&job->priority_gen, pack_u32_pair((u32)priority, gen), memory_order_release);
+    atomic_store_explicit(&job->dependents_head, pack_u32_pair(JOB_DEP_HEAD_EMPTY, gen), memory_order_release);
     job->next_dependent = nullptr;
 
     return job;
 }
 
-static FlJobHandle job_handle_of(const Jobs* self, JobInfo* job) {
-    u64 job_index = (u64)(job - self->start_jobs);
-    u64 generation = atomic_load(&job->generation);
-    return (job_index << JOB_HANDLE_INDEX_SHIFT) | generation;
+static JobInfo* get_job_from_handle(Jobs* self, FlJobHandle handle, u64* out_status_gen) {
+    if (handle == 0 || handle == JOB_HANDLE_IMMEDIATE_COMPLETE) {
+        return nullptr;
+    }
+
+    const u64 index = unpack_hi(handle);
+    const u32 generation = unpack_lo(handle);
+
+    if (index >= atomic_load_explicit(&self->total_jobs_allocated, memory_order_acquire)) {
+        return nullptr;
+    }
+
+    JobInfo* job = &self->start_jobs[index];
+    u64 sg = atomic_load_explicit(&job->status_gen, memory_order_acquire);
+    if (unpack_lo(sg) != generation) {
+        return nullptr;
+    }
+
+    if (out_status_gen) {
+        *out_status_gen = sg;
+    }
+    return job;
 }
 
-static bool job_status_is_done(u32 status) {
-    return status == JOB_STATUS_COMPLETED || status == JOB_STATUS_FREE || status == JOB_STATUS_PROMOTING;
-}
+static bool try_attach_dependent(Jobs* self, JobInfo* dep_job, u32 dep_generation, JobInfo* dependent) {
+    u32 dependent_index = (u32)(dependent - self->start_jobs);
+    u64 expected = atomic_load_explicit(&dep_job->dependents_head, memory_order_acquire);
 
-static JobInfo* live_dependency_job(Jobs* self, FlJobHandle dependency) {
-    if (dependency == 0 || dependency == JOB_HANDLE_IMMEDIATE_COMPLETE) {
-        return nullptr;
+    for (;;) {
+        u32 head_idx = unpack_hi(expected);
+        u32 head_gen = unpack_lo(expected);
+        if (head_gen != dep_generation || head_idx == JOB_DEP_HEAD_CLOSED) {
+            return false;
+        }
+
+        dependent->next_dependent = head_idx == JOB_DEP_HEAD_EMPTY ? nullptr : &self->start_jobs[head_idx];
+        u64 desired = pack_u32_pair(dependent_index, dep_generation);
+        if (atomic_compare_exchange_weak_explicit(&dep_job->dependents_head, &expected, desired, memory_order_acq_rel,
+                                                  memory_order_acquire)) {
+            return true;
+        }
     }
-
-    const u64 dep_index = (dependency & JOB_HANDLE_INDEX_MASK) >> JOB_HANDLE_INDEX_SHIFT;
-    const u64 dep_generation = dependency & JOB_HANDLE_GEN_MASK;
-
-    if (dep_index >= atomic_load(&self->total_jobs_allocated)) {
-        return nullptr;
-    }
-
-    JobInfo* dep_job = &self->start_jobs[dep_index];
-
-    // Not paired with the status read below: the dependency can finish and its slot be reused across the
-    // free-list section, leaving that read and the prepend on the new occupant. That is harmless: a slot is
-    // only recycled after its job completed, so the dependency is done, and the re-check after the prepend
-    // releases the job when the occupant reports COMPLETED/FREE/PROMOTING. It can cost a wait but never
-    // breaks the ordering.
-    if (atomic_load(&dep_job->generation) != dep_generation) {
-        // The dependency was recycled: treat as no dependency.
-        return nullptr;
-    }
-
-    return dep_job;
 }
 
 FlJobHandle fl_jobs_add_job_with_priority(FlJobsFunc func, void* user_data, JobPriority priority) {
@@ -414,12 +446,12 @@ FlJobHandle fl_jobs_add_job_with_priority(FlJobsFunc func, void* user_data, JobP
 
     // Get a job from the free list or allocate. Guarded: jobs are added from any non-worker thread.
     JobInfo* job = job_acquire(self, func, user_data, priority);
-    u64 handle = job_handle_of(self, job);
+    FlJobHandle handle = job_handle_of(self, job);
     // Status must be the last write: NOT_STARTED makes the job claimable by any worker, so every
     // field a worker reads when executing must already be published (matches the dependency path).
-    atomic_store(&job->status, JOB_STATUS_NOT_STARTED);
+    atomic_store(&job->status_gen, pack_u32_pair(JOB_STATUS_NOT_STARTED, unpack_lo(handle)));
 
-    schedule_job_with_priority(self, job, priority);
+    schedule_job_with_priority(self, handle, priority);
 
     return handle;
 }
@@ -436,45 +468,29 @@ FlJobHandle fl_jobs_add_job_with_priority_and_dependency(FlJobsFunc func, void* 
     FL_VALIDATE_RET(self != nullptr, 0);
     FL_VALIDATE_RET(func != nullptr, 0);
 
-    JobInfo* dep_job = live_dependency_job(self, dependency);
-    if (dep_job == nullptr) {
+    u64 dep_sg = 0;
+    JobInfo* dep_job = get_job_from_handle(self, dependency, &dep_sg);
+    if (dep_job == nullptr || unpack_hi(dep_sg) == JOB_STATUS_COMPLETED) {
         return fl_jobs_add_job_with_priority(func, user_data, priority);
     }
 
     // Get a job from the free list or allocate. Guarded: a worker reaches this too, so the free list is
     // contended by workers and producers alike.
     JobInfo* job = job_acquire(self, func, user_data, priority);
-    u64 handle = job_handle_of(self, job);
+    FlJobHandle handle = job_handle_of(self, job);
+    u32 gen = unpack_lo(handle);
+    u32 dep_generation = unpack_lo(dependency);
 
-    // PROMOTING counts as complete: its function has run and its dependent list has been, or is being,
-    // drained, so a new dependent must be scheduled directly rather than enqueued onto that list.
-    u32 dep_status = atomic_load_explicit(&dep_job->status, memory_order_acquire);
-    if (job_status_is_done(dep_status)) {
-        atomic_store(&job->status, JOB_STATUS_NOT_STARTED);
-        schedule_job_with_priority(self, job, priority);
+    atomic_store_explicit(&job->status_gen, pack_u32_pair(JOB_STATUS_WAITING_FOR_DEPENDENCY, gen),
+                          memory_order_release);
+
+    if (try_attach_dependent(self, dep_job, dep_generation, job)) {
         return handle;
     }
 
-    atomic_store(&job->status, JOB_STATUS_WAITING_FOR_DEPENDENCY);
-
-    // Add this job to the dependency's dependent list (lock-free prepend)
-    JobInfo* expected_head = atomic_load(&dep_job->first_dependent);
-    do {
-        job->next_dependent = expected_head;
-    } while (!atomic_compare_exchange_weak(&dep_job->first_dependent, &expected_head, job));
-
-    // The dependency can complete between the check above and the list insert. PROMOTING is published
-    // (release) before the drain, so if the drain already passed the just-added job this re-check
-    // observes at least PROMOTING and self-promotes it here.
-    dep_status = atomic_load_explicit(&dep_job->status, memory_order_acquire);
-    if (job_status_is_done(dep_status)) {
-        u32 expected_status = JOB_STATUS_WAITING_FOR_DEPENDENCY;
-        if (atomic_compare_exchange_strong(&job->status, &expected_status, JOB_STATUS_NOT_STARTED)) {
-            schedule_job_with_priority(self, job, priority);
-        }
-        // A failed CAS means promote_dependent_jobs() already scheduled this job.
-    }
-
+    // The dependency already closed its list or was recycled, so this job was never linked and runs now.
+    atomic_store(&job->status_gen, pack_u32_pair(JOB_STATUS_NOT_STARTED, gen));
+    schedule_job_with_priority(self, handle, priority);
     return handle;
 }
 
@@ -491,50 +507,12 @@ FlJobsResult fl_jobs_is_finished(FlJobHandle handle) {
 
     FL_VALIDATE_RET(self != nullptr, FlJobsResult_Invalid);
 
-    const u64 index = (handle & JOB_HANDLE_INDEX_MASK) >> JOB_HANDLE_INDEX_SHIFT;
-    const u64 generation = handle & JOB_HANDLE_GEN_MASK;
-
-    if (index >= atomic_load(&self->total_jobs_allocated)) {
+    u64 sg = 0;
+    if (!get_job_from_handle(self, handle, &sg)) {
         return FlJobsResult_Invalid;
     }
 
-    JobInfo* job = &self->start_jobs[index];
-
-    // (generation, status) must be read as a pair. A concurrent allocation recycles the slot by bumping
-    // the generation and only then republishing status, so a status load straddling a recycle describes
-    // the slot's new occupant, not this handle's job. Re-reading the generation after the status and
-    // requiring it unchanged rejects those reads. A stale handle settles on Invalid, so there is no retry.
-    if (atomic_load_explicit(&job->generation, memory_order_acquire) != generation) {
-        return FlJobsResult_Invalid;
-    }
-
-    u32 status = atomic_load_explicit(&job->status, memory_order_acquire);
-
-    if (atomic_load_explicit(&job->generation, memory_order_acquire) != generation) {
-        return FlJobsResult_Invalid;
-    }
-
-    if (status == JOB_STATUS_COMPLETED) {
-        // The CAS is the exactly-once gate on the free-list push, which makes repeated calls idempotent
-        // and makes a recycle landing between the re-check above and here harmless: the worst case is
-        // performing the recycle the new occupant's owner would have performed, never a double push.
-        u32 expected = JOB_STATUS_COMPLETED;
-        if (atomic_compare_exchange_strong(&job->status, &expected, JOB_STATUS_FREE)) {
-            // The CAS lets exactly one caller recycle the slot. The push takes the mutex because any
-            // non-worker thread may poll.
-            mutex_lock(&self->free_list_mutex);
-            job->next = self->first_free_entity;
-            self->first_free_entity = job;
-            mutex_unlock(&self->free_list_mutex);
-        }
-        return FlJobsResult_Finished;
-    }
-
-    if (status == JOB_STATUS_FREE) {
-        return FlJobsResult_Finished;
-    }
-
-    return FlJobsResult_NotFinished;
+    return unpack_hi(sg) == JOB_STATUS_COMPLETED ? FlJobsResult_Finished : FlJobsResult_NotFinished;
 }
 
 #define JOBS_WAIT_YIELD_NS 1000000ULL
@@ -599,6 +577,28 @@ bool jobs_global_exists(void) {
     return atomic_load(&g_global_job_system) != nullptr;
 }
 
+u64 jobs_total_allocated(void) {
+    Jobs* self = g_global_job_system;
+    FL_VALIDATE_RET(self != nullptr, 0);
+    return atomic_load_explicit(&self->total_jobs_allocated, memory_order_acquire);
+}
+
+bool jobs_set_free_head_generation(u32 generation) {
+    Jobs* self = g_global_job_system;
+    FL_VALIDATE_RET(self != nullptr, false);
+    if (generation >= UINT32_MAX) {
+        return false;
+    }
+
+    mutex_lock(&self->free_list_mutex);
+    JobInfo* job = self->first_free_entity;
+    if (job != nullptr) {
+        atomic_store_explicit(&job->status_gen, pack_u32_pair(JOB_STATUS_COMPLETED, generation), memory_order_release);
+    }
+    mutex_unlock(&self->free_list_mutex);
+    return job != nullptr;
+}
+
 int fl_jobs_num_threads(void) {
     Jobs* self = g_global_job_system;
     FL_VALIDATE_RET(self != nullptr, 0);
@@ -622,29 +622,22 @@ bool fl_jobs_is_main_thread(void) {
     return s_is_main_thread;
 }
 
-static JobInfo* get_job_from_handle(FlJobHandle handle) {
-    if (handle == 0 || handle == JOB_HANDLE_IMMEDIATE_COMPLETE) {
-        return nullptr;
+static bool job_reprioritize_cas(JobInfo* job, u32 generation, JobPriority new_priority, bool* changed) {
+    u64 cur = atomic_load(&job->priority_gen);
+    for (;;) {
+        if (unpack_lo(cur) != generation) {
+            return false;
+        }
+        if (unpack_hi(cur) == (u32)new_priority) {
+            *changed = false;
+            return true;
+        }
+        u64 desired = pack_u32_pair((u32)new_priority, generation);
+        if (atomic_compare_exchange_weak(&job->priority_gen, &cur, desired)) {
+            *changed = true;
+            return true;
+        }
     }
-
-    Jobs* self = g_global_job_system;
-
-    FL_VALIDATE_RET(self != nullptr, nullptr);
-
-    const u64 index = (handle & JOB_HANDLE_INDEX_MASK) >> JOB_HANDLE_INDEX_SHIFT;
-    const u64 generation = handle & JOB_HANDLE_GEN_MASK;
-
-    if (index >= atomic_load(&self->total_jobs_allocated)) {
-        return nullptr;
-    }
-
-    JobInfo* job = &self->start_jobs[index];
-
-    if (atomic_load(&job->generation) != generation) {
-        return nullptr; // Handle has been recycled
-    }
-
-    return job;
 }
 
 bool fl_jobs_set_priority(FlJobHandle handle, JobPriority new_priority) {
@@ -653,30 +646,30 @@ bool fl_jobs_set_priority(FlJobHandle handle, JobPriority new_priority) {
 
     FL_VALIDATE_RET(self != nullptr, false);
 
-    JobInfo* job = get_job_from_handle(handle);
+    u64 sg = 0;
+    JobInfo* job = get_job_from_handle(self, handle, &sg);
     if (!job) {
         return false;
     }
 
-    u32 status = atomic_load(&job->status);
+    u32 status = unpack_hi(sg);
     if (status != JOB_STATUS_NOT_STARTED && status != JOB_STATUS_WAITING_FOR_DEPENDENCY) {
         return false; // Too late: the job is running or done
     }
 
-    u32 old_priority = atomic_load(&job->priority);
-    if (old_priority == (u32)new_priority) {
+    u32 generation = unpack_lo(handle);
+    bool changed = false;
+    if (!job_reprioritize_cas(job, generation, new_priority, &changed)) {
+        return false;
+    }
+    if (!changed) {
         return true;
     }
 
-    // Update the priority field first: this marks the old queue entry as stale
-    atomic_store(&job->priority, (u32)new_priority);
-
-    // Re-check status after updating priority: a worker might have claimed the job since the first
-    // check.
-    status = atomic_load(&job->status);
-    if (status == JOB_STATUS_NOT_STARTED) {
-        // The old entry remains but will be skipped by workers (stale entry detection)
-        schedule_job_with_priority(self, job, new_priority);
+    // Re-check status and generation after updating priority: a worker may have claimed or
+    // recycled the job since the first check.
+    if (atomic_load(&job->status_gen) == pack_u32_pair(JOB_STATUS_NOT_STARTED, generation)) {
+        schedule_job_with_priority(self, handle, new_priority);
     }
 
     // A WAITING_FOR_DEPENDENCY job is in no work queue yet, so its new priority takes effect when it
@@ -686,10 +679,19 @@ bool fl_jobs_set_priority(FlJobHandle handle, JobPriority new_priority) {
 }
 
 FlJobPriority fl_jobs_get_priority(FlJobHandle handle) {
-    JobInfo* job = get_job_from_handle(handle);
+    Jobs* self = g_global_job_system;
+    FL_VALIDATE_RET(self != nullptr, FlJobPriority_Invalid);
+
+    JobInfo* job = get_job_from_handle(self, handle, nullptr);
     if (!job) {
         return FlJobPriority_Invalid;
     }
 
-    return (FlJobPriority)atomic_load(&job->priority);
+    u32 generation = unpack_lo(handle);
+    u64 pg = atomic_load_explicit(&job->priority_gen, memory_order_acquire);
+    if (unpack_lo(pg) != generation) {
+        return FlJobPriority_Invalid;
+    }
+
+    return (FlJobPriority)unpack_hi(pg);
 }

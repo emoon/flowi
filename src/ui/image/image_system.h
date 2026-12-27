@@ -117,6 +117,3 @@ FlImageHandle image_system_alloc_backend_handle(void);
 // UI scale, used for resolution-aware loading.
 void image_system_set_ui_scale(ImageSystem* sys, float scale);
 float image_system_get_ui_scale(ImageSystem* sys);
-
-// Memory-load job handles still tracked (submitted and not yet recycled).
-u32 image_system_pending_job_count(ImageSystem* sys);

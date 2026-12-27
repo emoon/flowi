@@ -70,12 +70,12 @@ typedef struct {
     _Atomic u32 next_order;
 } DependencyTestData;
 
-#define DEFINE_ORDERED_JOB(name, slot)                                     \
-    static void name(void* data, FlJobsWorkerInfo info) {                  \
-        (void)info;                                                        \
-        DependencyTestData* test_data = (DependencyTestData*)data;         \
-        int order = atomic_fetch_add(&test_data->next_order, 1);           \
-        atomic_store(&test_data->execution_order[slot], order);            \
+#define DEFINE_ORDERED_JOB(name, slot)                             \
+    static void name(void* data, FlJobsWorkerInfo info) {          \
+        (void)info;                                                \
+        DependencyTestData* test_data = (DependencyTestData*)data; \
+        int order = atomic_fetch_add(&test_data->next_order, 1);   \
+        atomic_store(&test_data->execution_order[slot], order);    \
     }
 
 DEFINE_ORDERED_JOB(ordered_job_a, 0)
@@ -123,13 +123,13 @@ static void priority_order_job(void* data, FlJobsWorkerInfo info) {
     atomic_fetch_add(&test_data->total_completed, 1);
 }
 
-#define DEFINE_PRIORITY_COUNT_JOB(name, field)                          \
-    static void name(void* data, FlJobsWorkerInfo info) {               \
-        (void)info;                                                     \
-        PriorityOrderData* test_data = (PriorityOrderData*)data;        \
-        burn_cpu(500);                                                  \
-        atomic_fetch_add(&test_data->field, 1);                         \
-        atomic_fetch_add(&test_data->total_completed, 1);               \
+#define DEFINE_PRIORITY_COUNT_JOB(name, field)                   \
+    static void name(void* data, FlJobsWorkerInfo info) {        \
+        (void)info;                                              \
+        PriorityOrderData* test_data = (PriorityOrderData*)data; \
+        burn_cpu(500);                                           \
+        atomic_fetch_add(&test_data->field, 1);                  \
+        atomic_fetch_add(&test_data->total_completed, 1);        \
     }
 
 DEFINE_PRIORITY_COUNT_JOB(priority_high_job, high_count)
@@ -538,10 +538,10 @@ UTEST_F(jobs_2t, worker_submitted_dependent_waits_for_its_dependency) {
                     "the dependent ran before the dependency it was ordered after");
 }
 
-// fl_jobs_is_finished() recycles the slot of a completed job. A completed job that is never queried keeps
-// its JobInfo allocation.
+// Completed jobs recycle their slots automatically on completion, and the next allocation bumps the slot's
+// generation so old handles report Invalid.
 
-UTEST_F(jobs_2t, is_finished_recycles_job_slot) {
+UTEST_F(jobs_2t, completed_job_recycles_job_slot) {
     (void)utest_fixture;
 
     int value = 0;
@@ -563,8 +563,8 @@ UTEST_F(jobs_2t, is_finished_recycles_job_slot) {
 }
 
 // A handle whose job has completed must never answer NotFinished, however often its slot is recycled
-// underneath it. fl_jobs_is_finished reads the slot's generation and status as two separate loads, and a
-// status load that straddles a recycle must not report the slot's new occupant.
+// underneath it. fl_jobs_is_finished reads the packed status and generation snapshot atomically so a
+// completed handle never observes a recycled slot's new occupant.
 
 #define STALE_HANDLE_THREADS 6
 #define STALE_HANDLE_TARGET_CYCLES 40000
@@ -585,7 +585,7 @@ static void* stale_handle_race_thread(void* user_data) {
     while (!atomic_load(&ctx->stop) && !atomic_load(&ctx->saw_not_finished)) {
         FlJobHandle handle = fl_jobs_add_job(simple_job, &value);
         while (fl_jobs_is_finished(handle) == FlJobsResult_NotFinished) {
-            // Spin until done; the call that observes completion also frees the slot to the free list
+            // Spin until done; completion recycles the slot to the free list automatically.
         }
         // A peer may claim that slot at any instant from here. Re-querying the same handle must answer
         // Finished or Invalid. NotFinished would be the new occupant's status leaking out.
@@ -647,7 +647,7 @@ UTEST_F(jobs_4t, global_system) {
 
     for (int i = 0; i < 50; i++) {
         fl_jobs_wait(handles[i]);
-        expect_status(utest_result, handles[i], (int)FlJobsResult_Finished);
+        ASSERT_NE((int)fl_jobs_is_finished(handles[i]), (int)FlJobsResult_NotFinished);
     }
 
     ASSERT_EQ((int)atomic_load(&test_data.counter), 50);
@@ -861,7 +861,7 @@ UTEST_F(jobs_4t, priority_stress_rapid_changes) {
     ASSERT_EQ(atomic_load(&test_data.total_completed), 1u);
 
     for (int i = 0; i < 4; i++) {
-        ASSERT_EQ(fl_jobs_is_finished(blockers[i]), FlJobsResult_Finished);
+        ASSERT_NE(fl_jobs_is_finished(blockers[i]), FlJobsResult_NotFinished);
     }
 
     ASSERT_EQ(fl_jobs_is_finished(job), FlJobsResult_Finished);
@@ -1015,4 +1015,184 @@ UTEST_F(jobs_8t, priority_stress_with_dependencies) {
     for (int chain = 0; chain < num_chains; chain++) {
         ASSERT_EQ((int)atomic_load(&test_data[chain].counter), chain_length);
     }
+}
+
+#define ABA_PRODUCER_THREADS 4
+#define ABA_CHURN_THREADS 2
+#define ABA_ITERS_PER_PRODUCER 2500
+#define JOBS_WAIT_TIMEOUT_NS 5000000000ULL
+
+typedef struct AbaStressCtx {
+    _Atomic bool stop;
+    _Atomic bool timed_out;
+    _Atomic u32 ordering_violations;
+    _Atomic u32 pairs_completed;
+} AbaStressCtx;
+
+typedef struct AbaPair {
+    AbaStressCtx* ctx;
+    _Atomic bool dep_done;
+    _Atomic u32 dependents_done;
+} AbaPair;
+
+static void aba_churn_job(void* data, FlJobsWorkerInfo info) {
+    (void)data;
+    (void)info;
+}
+
+static void aba_dep_job(void* data, FlJobsWorkerInfo info) {
+    (void)info;
+    AbaPair* pair = (AbaPair*)data;
+    burn_cpu(40);
+    atomic_store_explicit(&pair->dep_done, true, memory_order_release);
+}
+
+static void aba_dependent_job(void* data, FlJobsWorkerInfo info) {
+    (void)info;
+    AbaPair* pair = (AbaPair*)data;
+    if (!atomic_load_explicit(&pair->dep_done, memory_order_acquire)) {
+        atomic_fetch_add(&pair->ctx->ordering_violations, 1);
+    }
+    atomic_fetch_add(&pair->dependents_done, 1);
+}
+
+static void* aba_churn_thread(void* arg) {
+    AbaStressCtx* ctx = (AbaStressCtx*)arg;
+    while (!atomic_load(&ctx->stop)) {
+        fl_jobs_add_job(aba_churn_job, nullptr);
+    }
+    return nullptr;
+}
+
+static bool wait_counter_u32(_Atomic u32* counter, u32 target, u64 timeout_ns) {
+    u64 deadline = fl_os_monotonic_ns() + timeout_ns;
+    while (atomic_load(counter) < target) {
+        if (fl_os_monotonic_ns() >= deadline) {
+            return false;
+        }
+        os_thread_yield();
+    }
+    return true;
+}
+
+static void* aba_producer_thread(void* arg) {
+    AbaPair* pair = (AbaPair*)arg;
+    AbaStressCtx* ctx = pair->ctx;
+
+    for_count(i, ABA_ITERS_PER_PRODUCER) {
+        if (atomic_load(&ctx->stop)) {
+            break;
+        }
+        atomic_store(&pair->dep_done, false);
+        atomic_store(&pair->dependents_done, 0);
+
+        FlJobHandle dep = fl_jobs_add_job(aba_dep_job, pair);
+        fl_jobs_add_job_with_dependency(aba_dependent_job, pair, dep);
+        fl_jobs_add_job_with_dependency(aba_dependent_job, pair, dep);
+
+        if (!wait_counter_u32(&pair->dependents_done, 2, JOBS_WAIT_TIMEOUT_NS)) {
+            atomic_store(&ctx->timed_out, true);
+            atomic_store(&ctx->stop, true);
+            break;
+        }
+        atomic_fetch_add(&ctx->pairs_completed, 1);
+    }
+    return nullptr;
+}
+
+static int aba_start_churners(Thread* churners, AbaStressCtx* ctx) {
+    int started = 0;
+    for_count(i, ABA_CHURN_THREADS) {
+        if (!os_thread_create(&churners[i], aba_churn_thread, ctx)) {
+            break;
+        }
+        started++;
+    }
+    return started;
+}
+
+static int aba_start_producers(Thread* producers, AbaPair* pairs, AbaStressCtx* ctx) {
+    int started = 0;
+    for_count(i, ABA_PRODUCER_THREADS) {
+        pairs[i].ctx = ctx;
+        if (!os_thread_create(&producers[i], aba_producer_thread, &pairs[i])) {
+            break;
+        }
+        started++;
+    }
+    return started;
+}
+
+// Four producer threads pair dependency/dependent submissions against two churn threads recycling slots.
+UTEST_F(jobs_4t, aba_dependent_never_hangs_under_concurrent_slot_recycling) {
+    (void)utest_fixture;
+
+    static AbaPair s_pairs[ABA_PRODUCER_THREADS];
+    static AbaStressCtx s_ctx;
+    atomic_store(&s_ctx.stop, false);
+    atomic_store(&s_ctx.timed_out, false);
+    atomic_store(&s_ctx.ordering_violations, 0);
+    atomic_store(&s_ctx.pairs_completed, 0);
+
+    Thread producers[ABA_PRODUCER_THREADS];
+    Thread churners[ABA_CHURN_THREADS];
+
+    int churners_started = aba_start_churners(churners, &s_ctx);
+    int producers_started = churners_started == ABA_CHURN_THREADS ? aba_start_producers(producers, s_pairs, &s_ctx) : 0;
+    const bool all_started = churners_started == ABA_CHURN_THREADS && producers_started == ABA_PRODUCER_THREADS;
+    if (!all_started) {
+        atomic_store(&s_ctx.stop, true);
+    }
+
+    for_count(i, producers_started) {
+        os_thread_join(&producers[i]);
+    }
+    atomic_store(&s_ctx.stop, true);
+    for_count(i, churners_started) {
+        os_thread_join(&churners[i]);
+    }
+
+    ASSERT_TRUE(all_started);
+    ASSERT_FALSE_MSG(atomic_load(&s_ctx.timed_out),
+                     "dependent was stuck in WAITING_FOR_DEPENDENCY under concurrent slot recycling");
+    ASSERT_EQ_MSG(atomic_load(&s_ctx.ordering_violations), 0u, "dependent ran before its dependency completed");
+    ASSERT_EQ(atomic_load(&s_ctx.pairs_completed), (u32)(ABA_PRODUCER_THREADS * ABA_ITERS_PER_PRODUCER));
+}
+
+// Primes the free-list head to UINT32_MAX - 1, runs it once to reach UINT32_MAX, and verifies the next job allocates a
+// fresh slot rather than aliasing old_handle.
+UTEST_F(jobs_2t, generation_wrap_retires_slot_instead_of_reusing_old_handles) {
+    (void)utest_fixture;
+
+    int value = 0;
+    FlJobHandle old_handle = fl_jobs_add_job(simple_job, &value);
+    fl_jobs_wait(old_handle);
+
+    ASSERT_TRUE(jobs_set_free_head_generation(UINT32_MAX - 1));
+    FlJobHandle max_handle = fl_jobs_add_job(simple_job, &value);
+    fl_jobs_wait(max_handle);
+    ASSERT_EQ(value, 2);
+
+    const u64 slots_before = jobs_total_allocated();
+    static GatedJob s_gate;
+    atomic_store(&s_gate.release, false);
+    FlJobHandle blocker = fl_jobs_add_job(gated_job, &s_gate);
+    const u64 slots_after = jobs_total_allocated();
+
+    // Dependent on old_handle must run immediately without waiting on blocker. Wait with a bounded
+    // deadline so a regression releases the gate instead of hanging.
+    TestData dep_data = { .counter = 0, .expected_increments = 1 };
+    FlJobHandle dep = fl_jobs_add_job_with_dependency(increment_counter, &dep_data, old_handle);
+    const bool dep_ran = wait_counter_u32(&dep_data.counter, 1, JOBS_WAIT_TIMEOUT_NS);
+    const FlJobsResult old_status = fl_jobs_is_finished(old_handle);
+    const FlJobsResult max_status = fl_jobs_is_finished(max_handle);
+
+    atomic_store(&s_gate.release, true);
+    fl_jobs_wait(blocker);
+    fl_jobs_wait(dep);
+
+    ASSERT_EQ(slots_after, slots_before + 1);
+    ASSERT_TRUE_MSG(dep_ran, "dependent on pre-wrap handle stalled behind recycled slot");
+    ASSERT_EQ((int)old_status, (int)FlJobsResult_Invalid);
+    ASSERT_EQ((int)max_status, (int)FlJobsResult_Finished);
 }

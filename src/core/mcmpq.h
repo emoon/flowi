@@ -7,7 +7,7 @@
 #include <string.h>
 
 #define SLOTS 8192
-#define SLOT sizeof(void*)
+#define SLOT sizeof(u64)
 
 typedef struct {
     CACHE_ALIGNED

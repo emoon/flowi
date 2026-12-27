@@ -13,11 +13,6 @@
 #include <vfs/vfs.h>
 #include <stdatomic.h>
 
-// In-memory load job handles are tracked (in a list that grows with the burst) so they can be recycled via
-// fl_jobs_is_finished() and waited on at teardown. Without this, fire-and-forget jobs leak JobInfo slots.
-
-#define IMAGE_PENDING_JOBS_INITIAL_CAPACITY 64
-
 // Cap the dedup cache to bound arena growth: past the limit the cache is flushed. With ~80 bytes per key this allows
 // ~800 KB before a flush.
 #define DEDUP_CACHE_MAX_ENTRIES 10000
@@ -56,11 +51,6 @@ struct ImageSystem {
     DeferredPrepare* deferred_tail;
 
     _Atomic float ui_scale;
-
-    // Memory-load job handles, main thread only.
-    FlJobHandle* pending_jobs;
-    u32 pending_job_count;
-    u32 pending_job_capacity;
 
     // Producers (memory-load jobs and VFS read callbacks) that have been submitted and not yet finished
     // touching this system. Raised on the submitting thread, lowered as the producer's last access.
@@ -153,8 +143,7 @@ static bool decode_and_dispatch(ImageSystem* sys, const void* data, size_t size,
     if (data && size > 0) {
         decoded = image_decode(decode_arena, data, size, &call->request.decode_options);
         // Thumbnail/preview finishing pass (no-op for SVG/waveform decodes), on the same job arena.
-        image_thumbnail_compose(decode_arena, decoded, &call->request.decode_options,
-                                &call->request.thumbnail_options);
+        image_thumbnail_compose(decode_arena, decoded, &call->request.decode_options, &call->request.thumbnail_options);
     }
     call->decoded = decoded;
 
@@ -271,8 +260,6 @@ static void settle_synthetic_load(ImageSystem* sys, FlImageLoadRequestId request
     }
 }
 
-static void wait_pending_jobs(ImageSystem* sys);
-
 void image_system_close(ImageSystem* sys) {
     atomic_store(&sys->closing, true);
 
@@ -280,7 +267,6 @@ void image_system_close(ImageSystem* sys) {
     while (atomic_load(&sys->producers_inflight) != 0) {
         fl_os_sleep_us(100);
     }
-    wait_pending_jobs(sys);
 
     // Nothing can enqueue any more. Release decodes still awaiting their deferred prepare_image call without
     // making it: the backend may already be going away. The entry arena owns the node, so grab next before
@@ -295,8 +281,6 @@ void image_system_close(ImageSystem* sys) {
 
 void image_system_destroy(ImageSystem* sys) {
     image_system_close(sys);
-    mi_free(sys->pending_jobs);
-    sys->pending_jobs = nullptr;
     mutex_destroy(&sys->deferred_lock);
     mutex_destroy(&sys->failed_lock);
 
@@ -360,8 +344,8 @@ FlImageLoadRequestId image_system_load(ImageSystem* sys, const ImageLoadSource* 
 
     // Two-phase VFS read: prepare the handle, store request_id, then dispatch; the worker reads request_id
     // only after it is stored.
-    FlVfsHandle vfs_handle = vfs_mount_read_all_prepare(source->mount, source->relative_path, image_system_vfs_callback, ctx, nullptr,
-                                                        (FlVfsHandle)reuse_handle);
+    FlVfsHandle vfs_handle = vfs_mount_read_all_prepare(source->mount, source->relative_path, image_system_vfs_callback,
+                                                        ctx, nullptr, (FlVfsHandle)reuse_handle);
 
     if (vfs_handle == FL_VFS_HANDLE_INVALID) {
         // image_system_vfs_callback never runs, so release what it would have released.
@@ -395,7 +379,8 @@ FlImageLoadRequestId image_system_load_dedup(ImageSystem* sys, const ImageLoadSo
     resolved.thumb_options = &thumb;
 
     arena_scratch_auto(scratch);
-    FlString cache_key = image_dedup_make_key(scratch.arena, source->mount, source->relative_path, source->options, &thumb);
+    FlString cache_key
+        = image_dedup_make_key(scratch.arena, source->mount, source->relative_path, source->options, &thumb);
 
     const FlImageLoadRequestId* cached = image_dedup_get(&sys->dedup, cache_key);
     if (cached != nullptr) {
@@ -420,44 +405,6 @@ void image_system_forget_dedup(ImageSystem* sys, FlImageLoadRequestId request_id
 
 u64 image_system_dedup_key_bytes(const ImageSystem* sys) {
     return image_dedup_key_bytes(&sys->dedup);
-}
-
-// Drain completed memory-load jobs so their JobInfo slots get recycled.
-
-static void drain_completed_jobs(ImageSystem* sys) {
-    u32 i = 0;
-    while (i < sys->pending_job_count) {
-        // Anything but NotFinished (finished, or the slot was recycled) means the job is no longer running.
-        if (fl_jobs_is_finished(sys->pending_jobs[i]) != FlJobsResult_NotFinished) {
-            sys->pending_jobs[i] = sys->pending_jobs[sys->pending_job_count - 1];
-            sys->pending_job_count--;
-        } else {
-            i++;
-        }
-    }
-}
-
-// Make room for one more tracked handle, so the list can take it after the job is submitted.
-static bool reserve_pending_job(ImageSystem* sys) {
-    if (sys->pending_job_count < sys->pending_job_capacity) {
-        return true;
-    }
-    u32 capacity = sys->pending_job_capacity ? sys->pending_job_capacity * 2 : IMAGE_PENDING_JOBS_INITIAL_CAPACITY;
-    FlJobHandle* jobs = (FlJobHandle*)mi_realloc(sys->pending_jobs, capacity * sizeof(FlJobHandle));
-    if (!jobs) {
-        log_error("image_system: out of memory tracking %u pending image jobs", capacity);
-        return false;
-    }
-    sys->pending_jobs = jobs;
-    sys->pending_job_capacity = capacity;
-    return true;
-}
-
-static void wait_pending_jobs(ImageSystem* sys) {
-    for (u32 i = 0; i < sys->pending_job_count; i++) {
-        fl_jobs_wait(sys->pending_jobs[i]);
-    }
-    drain_completed_jobs(sys);
 }
 
 // In-memory image loading (no VFS I/O). Synthetic handles start at 0x80000000; VFS handles start at 1.
@@ -540,30 +487,23 @@ static MemoryLoadContext* memory_load_context_create(ImageSystem* sys, const voi
     return ctx;
 }
 
-// Registers the synthetic handle as active and submits the job under one failed_lock hold, so the job cannot settle
-// the load before the active record exists. Needs a slot reserved by reserve_pending_job.
+// Registers the synthetic handle as active before submitting the job, releasing failed_lock before the
+// worker can run and decrement producers_inflight.
 static FlImageLoadRequestId submit_memory_load(ImageSystem* sys, MemoryLoadContext* ctx) {
     FlImageLoadRequestId request_id = alloc_synthetic_handle();
     atomic_store(&ctx->request_id, request_id);
 
-    mutex_lock_auto(&sys->failed_lock);
+    mutex_lock(&sys->failed_lock);
     bool active = true;
     hashmap_insert(&sys->active_synthetic_loads, request_id, active);
+    mutex_unlock(&sys->failed_lock);
 
-    FlJobHandle job_handle = fl_jobs_add_job(memory_load_job, ctx);
-    sys->pending_jobs[sys->pending_job_count++] = job_handle;
+    fl_jobs_add_job(memory_load_job, ctx);
     return request_id;
 }
 
 static bool memory_load_args_valid(const ImageSystem* sys, const void* data, size_t size) {
     return sys && data && size > 0;
-}
-
-static MemoryLoadContext* create_reserved_memory_load(ImageSystem* sys, const void* data, size_t size) {
-    if (!reserve_pending_job(sys)) {
-        return nullptr;
-    }
-    return memory_load_context_create(sys, data, size);
 }
 
 FlImageLoadRequestId image_system_load_from_memory(ImageSystem* sys, const void* data, size_t size,
@@ -577,8 +517,7 @@ FlImageLoadRequestId image_system_load_from_memory(ImageSystem* sys, const void*
         return FL_IMAGE_LOAD_REQUEST_ID_INVALID;
     }
 
-    drain_completed_jobs(sys);
-    MemoryLoadContext* ctx = create_reserved_memory_load(sys, data, size);
+    MemoryLoadContext* ctx = memory_load_context_create(sys, data, size);
     if (!ctx) {
         producer_end(sys);
         return FL_IMAGE_LOAD_REQUEST_ID_INVALID;
@@ -734,9 +673,4 @@ float image_system_get_ui_scale(ImageSystem* sys) {
         return atomic_load(&sys->ui_scale);
     }
     return 1.0f;
-}
-
-u32 image_system_pending_job_count(ImageSystem* sys) {
-    FL_VALIDATE_RET(sys != nullptr, 0);
-    return sys->pending_job_count;
 }
