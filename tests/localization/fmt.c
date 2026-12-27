@@ -394,8 +394,8 @@ UTEST(localization, a_macro_result_is_a_widget_text_argument) {
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
         ui_layout_area_id(resolve_widget_id(FL_S("loc_macro_probe"), string_empty(), 0),
                           .sizing = { sizing_fixed(1000), sizing_fixed(80) }, .color = ui_color(40, 200, 60, 255)) {
-            ui_text(FL_FMT("SID_greeting", "Ada"));
-            ui_text(FL_PLURAL("SID_file_count", 2));
+            fl_text_emit(FL_FMT("SID_greeting", "Ada"));
+            fl_text_emit(FL_PLURAL("SID_file_count", 2));
         }
     }
     ui_update_end(ctx, 1.0f / 60.0f);

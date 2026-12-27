@@ -783,6 +783,15 @@ static inline FlVec2 ui_to_logical(const FlUiCtx* ctx, float dx, float dy) {
     return (FlVec2) { .x = dx / ui_scale_x(ctx), .y = dy / ui_scale_y(ctx) };
 }
 
+// The one home of the font-id zero semantic (0 / FontId::INVALID = active font), shared by text draw, styled
+// draw, measurement, painter text draws, and font metrics.
+static inline FlFontId ui_resolve_font_id(const FlUiCtx* self, FlFontId font_id) {
+    return font_id != 0 ? font_id : self->active_font;
+}
+
+// Process-wide default filesystem mount registered via ui_set_asset_mount; nullptr if unset.
+FlVfsMount* ui_get_asset_mount(void);
+
 // Whether the left mouse button has travelled past logical_px from its press point in logical pixels.
 static inline bool ui_drag_past_threshold(const FlUiCtx* ctx, float logical_px) {
     return ctx->input_state.mouse.drag_max_distance_sqr[FlMouseButton_Left] > logical_px * logical_px;

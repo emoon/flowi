@@ -15,16 +15,15 @@ static void fl_app_gpu_frame(void* user_data) {
     // ui_zoom; a headless backend reports content scale 1.0 and the default zoom is 1.0, so the scale is 1.0
     // here and element-local painter coordinates map 1:1 to the 256x256 surface.
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
-        Painter* p = g_ui_ctx->painter;
-        painter_rect(p, (FlRect) { .x = 20.0f, .y = 20.0f, .w = 100.0f, .h = 100.0f }, ui_color(40, 60, 200, 255));
-        painter_circle(p, (FlVec2) { .x = 180.0f, .y = 180.0f }, 50.0f, ui_color(230, 80, 60, 255));
+        fl_painter_rect(20.0f, 20.0f, 100.0f, 100.0f, ui_color(40, 60, 200, 255));
+        fl_painter_circle(180.0f, 180.0f, 50.0f, ui_color(230, 80, 60, 255));
         // Two green outlines, the rect in the left half and the circle in the right; the readback counts each
         // half's green pixels to tell hollow from filled. A hard green shadow rides along: cast from the
         // ring it changes nothing, cast from the whole shape it would fill the interior.
         FlStroke outline = { .width = 6.0f, .color = ui_color(40, 220, 60, 255) };
-        painter_set_effect(p, (FlEffect) { .kind = FlEffectKind_DropShadow, .color = outline.color });
-        painter_circle_stroke(p, (FlVec2) { .x = 190.0f, .y = 60.0f }, 40.0f, outline);
-        painter_rect_stroke(p, (FlRect) { .x = 20.0f, .y = 150.0f, .w = 80.0f, .h = 80.0f }, 0.0f, outline);
+        fl_painter_set_effect((FlEffect) { .kind = FlEffectKind_DropShadow, .color = outline.color });
+        fl_painter_circle_stroke(190.0f, 60.0f, 40.0f, outline);
+        fl_painter_rect_stroke(20.0f, 150.0f, 80.0f, 80.0f, outline);
     }
 }
 

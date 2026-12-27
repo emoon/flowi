@@ -114,7 +114,7 @@ UTEST(render_ir, shaped_run_matches_measurement) {
 static void* paint_styled_text(Painter* p, FlVec2 at, FlString text, FlTextStyle style) {
     void* slot = nullptr;
     painter_scope_push(p, &slot);
-    painter_text_styled(p, at.x, at.y, text, style, ui_color(255, 255, 255, 255));
+    fl_painter_text_styled(at.x, at.y, text, style, ui_color(255, 255, 255, 255));
     painter_scope_pop(p);
     return slot;
 }
@@ -243,7 +243,7 @@ UTEST(render_ir, painter_text_size_and_spacing_follow_text_scale) {
     // painter_text: the authored 32px handle rasterizes at 64px.
     void* slot_plain = nullptr;
     painter_scope_push(p, &slot_plain);
-    painter_text(p, 0.0f, 0.0f, FL_S("A"), font, ui_color(255, 255, 255, 255));
+    fl_painter_text(0.0f, 0.0f, FL_S("A"), font, ui_color(255, 255, 255, 255));
     painter_scope_pop(p);
     const FlCmdHeader* hp = span_first_record(slot_plain);
     ASSERT_TRUE_MSG(hp != nullptr, "painter_text attached a paint span");

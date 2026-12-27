@@ -368,13 +368,13 @@ static void slider_header(FlString label, FlString value_str, FlColor text_color
     ui_layout_area(.sizing = { sizing_grow(0), sizing_fit() }, .direction = LayoutDirection_LeftToRight,
                    .child_alignment = ui_align(Left, Center)) {
         if (label.length > 0) {
-            ui_text_styled(label, .color = text_color);
+            fl_text_styled(label, (FlTextConfig) { .valign = FlTextVAlign_Center, .color = text_color });
         }
 
         // Spacer
         ui_layout_area(.sizing = { sizing_grow(), sizing_fit() }) {}
 
-        ui_text_styled(value_str, .color = text_color);
+        fl_text_styled(value_str, (FlTextConfig) { .valign = FlTextVAlign_Center, .color = text_color });
     }
 }
 

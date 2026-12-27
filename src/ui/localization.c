@@ -9,7 +9,7 @@
 #include "ui_private.h"
 
 // Localization: manifest + string-table loading and SID lookup. Widget text that starts with SID_ is resolved
-// here on its way into the display path (ui_text_styled_impl).
+// here on its way into the display path (fl_text_styled).
 
 // Longest language tag fl_localization_set_language accepts; BCP-47 tags are far shorter in practice.
 #define LOCALIZATION_TAG_MAX 64

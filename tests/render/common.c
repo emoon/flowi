@@ -27,7 +27,7 @@ const char k_svg_gradient[]
 
 // The frame capture owns the strings it returns.
 //
-// An element's name and text reach Clay as bare pointers into caller memory (ui_text_styled_impl passes
+// An element's name and text reach Clay as bare pointers into caller memory (fl_text_styled passes
 // string.data straight through), and the inspector's readers run between frames, after that memory has been
 // reused. The test uses two plain caller buffers in place of a per-frame arena and overwrites them once the
 // frame is captured, so a borrowed pointer fails as a wrong value in an ordinary build and not only under ASAN.
@@ -235,7 +235,7 @@ void render_mouse_away(FlUiCtx* ctx) {
 }
 
 void render_use_default_font(FlUiCtx* ctx, u32 scale) {
-    ui_font_set(font_cache_load_default_font(ctx->shared->font_cache, scale));
+    fl_font_set(font_cache_load_default_font(ctx->shared->font_cache, scale));
 }
 
 void read_frame(int* utest_result, FlUiCtx* ctx, FlPixelReadback* buf) {

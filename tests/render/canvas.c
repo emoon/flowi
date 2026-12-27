@@ -34,12 +34,11 @@ UTEST(render, canvas_paint_z_clip_and_one_span) {
         ui_layout_area_id(ID("clipbox"), .sizing = { sizing_fixed(120), sizing_fixed(120) },
                           .clip = { .horizontal = true, .vertical = true }) {
             ui_layout_area_id(ID("canvas"), .sizing = { sizing_fixed(200), sizing_fixed(200) }) {
-                Painter* p = g_ui_ctx->painter;
                 // Many primitives in one scope, which become a single CUSTOM span.
-                painter_rect(p, (FlRect) { .x = 0.0f, .y = 0.0f, .w = 200.0f, .h = 200.0f }, canvas_col);
-                painter_rect(p, (FlRect) { .x = 4.0f, .y = 4.0f, .w = 8.0f, .h = 8.0f }, canvas_col);
-                painter_circle(p, (FlVec2) { .x = 100.0f, .y = 100.0f }, 6.0f, canvas_col);
-                painter_rect(p, (FlRect) { .x = 20.0f, .y = 20.0f, .w = 6.0f, .h = 6.0f }, canvas_col);
+                fl_painter_rect(0.0f, 0.0f, 200.0f, 200.0f, canvas_col);
+                fl_painter_rect(4.0f, 4.0f, 8.0f, 8.0f, canvas_col);
+                fl_painter_circle(100.0f, 100.0f, 6.0f, canvas_col);
+                fl_painter_rect(20.0f, 20.0f, 6.0f, 6.0f, canvas_col);
 
                 // A child element laid out at the canvas origin, which draws over the paint.
                 ui_layout_area(.sizing = { sizing_fixed(60), sizing_fixed(60) }, .color = child_col) {}
@@ -388,9 +387,8 @@ UTEST(render, canvas_paint_over_fill_and_self_clip) {
         // clips (the root grow area is unclipped), so only the canvas's own clip can cut the paint.
         ui_layout_area_id(ID("fillcanvas"), .sizing = { sizing_fixed(100), sizing_fixed(100) }, .color = fill_col,
                           .border = fl_border(border_col, 4)) {
-            Painter* p = g_ui_ctx->painter;
             // A paint band that overshoots the element to the right: x 0..200, and the element is 100 wide.
-            painter_rect(p, (FlRect) { .x = 0.0f, .y = 0.0f, .w = 200.0f, .h = 50.0f }, paint_col);
+            fl_painter_rect(0.0f, 0.0f, 200.0f, 50.0f, paint_col);
             // A child box at the canvas origin, which draws over the paint.
             ui_layout_area(.sizing = { sizing_fixed(30), sizing_fixed(30) }, .color = child_col) {}
         }
@@ -431,7 +429,7 @@ UTEST(render, canvas_under_popup) {
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() },
                    .direction = FlLayoutDirection_TopToBottom) {
         ui_layout_area_id(ID("canvas3"), .sizing = { sizing_fixed(200), sizing_fixed(200) }) {
-            painter_rect(g_ui_ctx->painter, (FlRect) { .x = 0.0f, .y = 0.0f, .w = 200.0f, .h = 200.0f }, canvas_col);
+            fl_painter_rect(0.0f, 0.0f, 200.0f, 200.0f, canvas_col);
         }
         // The popup is a floating element attached to the root at the origin and declared after the canvas, so it
         // composes over the paint.
@@ -473,9 +471,8 @@ UTEST(render, canvas_custom_control) {
         ui_layout_area_id(ctrl_id, .sizing = { sizing_fixed(80), sizing_fixed(80) }) {
             FlSignal sig = ui_widget_behavior(ctrl_id, (FlWidgetConfig) { 0 });
             (void)sig;
-            Painter* p = g_ui_ctx->painter;
-            painter_valid_in_scope = painter_scope_depth(p) > 0;
-            painter_rect(p, (FlRect) { .x = 0.0f, .y = 0.0f, .w = 80.0f, .h = 80.0f }, ctrl_col);
+            painter_valid_in_scope = painter_scope_depth(g_ui_ctx->painter) > 0;
+            fl_painter_rect(0.0f, 0.0f, 80.0f, 80.0f, ctrl_col);
         }
     }
     ASSERT_EQ_MSG(painter_scope_depth(g_ui_ctx->painter), 0u, "no painting scope is open once the element closes");
@@ -519,11 +516,10 @@ UTEST(render, canvas_command_accounting) {
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() },
                    .direction = FlLayoutDirection_TopToBottom) {
         ui_layout_area_id(ID("acct"), .sizing = { sizing_fixed(100), sizing_fixed(100) }, .color = box_col) {
-            Painter* p = g_ui_ctx->painter;
-            painter_rect(p, (FlRect) { .x = 0.0f, .y = 0.0f, .w = 100.0f, .h = 100.0f }, paint_col);
-            painter_rect(p, (FlRect) { .x = 2.0f, .y = 2.0f, .w = 4.0f, .h = 4.0f }, paint_col);
-            painter_circle(p, (FlVec2) { .x = 50.0f, .y = 50.0f }, 6.0f, paint_col);
-            painter_rect(p, (FlRect) { .x = 8.0f, .y = 8.0f, .w = 4.0f, .h = 4.0f }, paint_col);
+            fl_painter_rect(0.0f, 0.0f, 100.0f, 100.0f, paint_col);
+            fl_painter_rect(2.0f, 2.0f, 4.0f, 4.0f, paint_col);
+            fl_painter_circle(50.0f, 50.0f, 6.0f, paint_col);
+            fl_painter_rect(8.0f, 8.0f, 4.0f, 4.0f, paint_col);
         }
     }
     ui_update_end(ctx, 1.0f / 60.0f);
@@ -555,7 +551,7 @@ UTEST(render, canvas_child_hit_test_matches_enclosing_clip) {
         ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() },
                        .direction = FlLayoutDirection_TopToBottom) {
             ui_layout_area_id(canvas_id, .sizing = { sizing_fixed(80), sizing_fixed(80) }) {
-                painter_rect(g_ui_ctx->painter, (FlRect) { .x = 0.0f, .y = 0.0f, .w = 80.0f, .h = 80.0f }, paint_col);
+                fl_painter_rect(0.0f, 0.0f, 80.0f, 80.0f, paint_col);
                 ui_layout_area_id(inside_id, .sizing = { sizing_fixed(30), sizing_fixed(30) }, .color = child_col) {
                     inside_sig = ui_item_behavior(inside_id, FlItemFlags_clickable, (FlWidgetConfig) { 0 });
                 }
@@ -592,8 +588,7 @@ UTEST(render, canvas_paint_translated_by_origin) {
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() },
                    .direction = FlLayoutDirection_TopToBottom, .padding = { .left = 40, .top = 30 }) {
         ui_layout_area_id(ID("offset_canvas"), .sizing = { sizing_fixed(80), sizing_fixed(80) }) {
-            painter_rect(g_ui_ctx->painter, (FlRect) { .x = 0.0f, .y = 0.0f, .w = 80.0f, .h = 80.0f },
-                         canvas_col); // element-local (0,0)
+            fl_painter_rect(0.0f, 0.0f, 80.0f, 80.0f, canvas_col); // element-local (0,0)
         }
     }
     ui_update_end(ctx, 1.0f / 60.0f);
@@ -625,8 +620,7 @@ UTEST(render, canvas_element_local_pointer_pos) {
             // A canvas registers by id as an ordinary interactive element, which records its resolved rect. The
             // paint emits a command carrying the element id, and that marks the rect as resolved (found).
             ui_widget_behavior(ID("ptr_canvas"), (FlWidgetConfig) { 0 });
-            painter_rect(g_ui_ctx->painter, (FlRect) { .x = 0.0f, .y = 0.0f, .w = 80.0f, .h = 80.0f },
-                         ui_color(40, 200, 120, 255));
+            fl_painter_rect(0.0f, 0.0f, 80.0f, 80.0f, ui_color(40, 200, 120, 255));
         }
     }
     ui_update_end(ctx, 1.0f / 60.0f);
@@ -664,8 +658,7 @@ UTEST(render, canvas_element_local_pointer_pos) {
                    .padding = { .left = 40, .top = 30 }) {
         ui_layout_area_id(ID("ptr_canvas"), .sizing = { sizing_fixed(80), sizing_fixed(80) }) {
             ui_widget_behavior(ID("ptr_canvas"), (FlWidgetConfig) { 0 });
-            painter_rect(g_ui_ctx->painter, (FlRect) { .x = 0.0f, .y = 0.0f, .w = 80.0f, .h = 80.0f },
-                         ui_color(40, 200, 120, 255));
+            fl_painter_rect(0.0f, 0.0f, 80.0f, 80.0f, ui_color(40, 200, 120, 255));
         }
     }
     ui_update_end(ctx, 1.0f / 60.0f);
@@ -702,9 +695,8 @@ UTEST(render, canvas_hover_highlight_tracks_pointer) {
                    .padding = { .left = 40, .top = 30 }) {
         ui_layout_area_id(ID("hover_canvas"), .sizing = { sizing_fixed(80), sizing_fixed(80) }) {
             ui_widget_behavior(ID("hover_canvas"), (FlWidgetConfig) { 0 });
-            Painter* p = g_ui_ctx->painter;
-            painter_rect(p, (FlRect) { .x = 0.0f, .y = 0.0f, .w = 40.0f, .h = 80.0f }, base);
-            painter_rect(p, (FlRect) { .x = 40.0f, .y = 0.0f, .w = 40.0f, .h = 80.0f }, base);
+            fl_painter_rect(0.0f, 0.0f, 40.0f, 80.0f, base);
+            fl_painter_rect(40.0f, 0.0f, 40.0f, 80.0f, base);
         }
     }
     ui_update_end(ctx, 1.0f / 60.0f);
@@ -720,9 +712,8 @@ UTEST(render, canvas_hover_highlight_tracks_pointer) {
             ui_widget_behavior(ID("hover_canvas"), (FlWidgetConfig) { 0 });
             FlVec2 local = ui_mouse_position(ID("hover_canvas"));
             bool right = local.x >= 40.0f;
-            Painter* p = g_ui_ctx->painter;
-            painter_rect(p, (FlRect) { .x = 0.0f, .y = 0.0f, .w = 40.0f, .h = 80.0f }, right ? base : hl);
-            painter_rect(p, (FlRect) { .x = 40.0f, .y = 0.0f, .w = 40.0f, .h = 80.0f }, right ? hl : base);
+            fl_painter_rect(0.0f, 0.0f, 40.0f, 80.0f, right ? base : hl);
+            fl_painter_rect(40.0f, 0.0f, 40.0f, 80.0f, right ? hl : base);
         }
     }
     ui_update_end(ctx, 1.0f / 60.0f);
@@ -742,9 +733,8 @@ UTEST(render, canvas_hover_highlight_tracks_pointer) {
             ui_widget_behavior(ID("hover_canvas"), (FlWidgetConfig) { 0 });
             FlVec2 local = ui_mouse_position(ID("hover_canvas"));
             bool right = local.x >= 40.0f;
-            Painter* p = g_ui_ctx->painter;
-            painter_rect(p, (FlRect) { .x = 0.0f, .y = 0.0f, .w = 40.0f, .h = 80.0f }, right ? base : hl);
-            painter_rect(p, (FlRect) { .x = 40.0f, .y = 0.0f, .w = 40.0f, .h = 80.0f }, right ? hl : base);
+            fl_painter_rect(0.0f, 0.0f, 40.0f, 80.0f, right ? base : hl);
+            fl_painter_rect(40.0f, 0.0f, 40.0f, 80.0f, right ? hl : base);
         }
     }
     ui_update_end(ctx, 1.0f / 60.0f);
@@ -916,7 +906,7 @@ UTEST(render, tooltip_point_and_cursor_flip_clamp_and_multiline) {
 
     FlFontId ttf_13 = font_cache_load_font_memory(ctx->shared->font_cache, k_glyph_test_ttf, k_glyph_test_ttf_size, 13);
     ASSERT_TRUE_MSG(ttf_13 != 0, "load scalable 13px test font");
-    ui_font_set(ttf_13);
+    fl_font_set(ttf_13);
     ui_set_scale(1.3f, 1.3f);
     FlTooltipConfig frac_mid = { .anchor = FlTooltipAnchor_Point, .point = { 246.0f, 180.0f } };
     Clay_ElementData frac_clamp = tooltip_point_layout(ctx, tip_id, FL_S("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"), frac_mid);
@@ -957,7 +947,7 @@ UTEST(render, snapped_line_crisp_at_fractional_dpi) {
         // The canvas is at the device origin (0,0). A hairline at local y=9 is at device y = 9 * 1.25 = 11.25,
         // which snaps to row 11. Local x 0..100 covers device x 0..125, so x=50 is in the middle of the line.
         ui_layout_area_id(ID("canvas"), .sizing = { sizing_fixed(200), sizing_fixed(200) }) {
-            painter_hline(g_ui_ctx->painter, 0.0f, 9.0f, 100.0f, line_col);
+            fl_painter_hline(0.0f, 9.0f, 100.0f, line_col);
         }
     }
     ui_update_end(ctx, 1.0f / 60.0f);

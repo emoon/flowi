@@ -143,7 +143,7 @@ static void emit_tab(const UiTabStrip* strip, const TabGeometry* geometry, int i
     {
         // Elide needs a width cap; a stretched tab has one in its share of the strip.
         const bool elide = strip->layout.max_width > 0.0f || strip->layout.stretch;
-        ui_text_styled_impl(strip->labels[i],
+        fl_text_styled(strip->labels[i],
                             (FlTextConfig){ .color = colors.text,
                                             .font_size = strip->cfg.font_size,
                                             .letter_spacing = strip->cfg.letter_spacing,

@@ -136,8 +136,7 @@ static void tooltip_emit_card(const FlThemeColors* theme, FlString text, Tooltip
                    .padding = fl_padding_hv(FlSpacing_SM, FlSpacing_XS), .color = theme->surface.overlay,
                    .radius = corner_radius(FlRadius_SM),
                    .border = fl_border(theme->border.default_color, FlBorderWidth_Thin), .clip = clip) {
-        ui_text_styled_impl(text,
-                            (FlTextConfig) { .color = theme->text.primary, .no_wrap = true, .overflow = overflow });
+        fl_text_styled(text, (FlTextConfig) { .color = theme->text.primary, .no_wrap = true, .overflow = overflow });
     }
 }
 

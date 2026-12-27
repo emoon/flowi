@@ -254,10 +254,10 @@ UTEST(dock_workspace, committed_split_inherits_the_gap_ratio) {
 static void dock_gaptab_frame(void* user_data) {
     FlDockWorkspace* ws = dock_fixture_emit((DockFixture*)user_data, dock_leaf(100, 101));
     dock_panel(100, FL_S("Alpha")) {
-        ui_text(FL_S("alpha-body"));
+        fl_text_emit(FL_S("alpha-body"));
     }
     dock_panel(101, FL_S("Beta")) {
-        ui_text(FL_S("beta-body"));
+        fl_text_emit(FL_S("beta-body"));
     }
     dock_workspace_end(ws);
 }

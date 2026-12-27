@@ -93,12 +93,12 @@ static void declare_panel(const FlDockWorkspace* ws, const DemoPanel* p, u32* fi
         ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }, .color = p->tint,
                        .padding = padding_all(12), .direction = LayoutDirection_TopToBottom, .child_gap = 6,
                        .child_alignment = ui_align(Left, Top)) {
-            ui_text(p->title);
+            fl_text_emit(p->title);
 
             char buf[96];
             int n = snprintf(buf, sizeof(buf), "%s | family %u | [%c] fired %u", active ? "ACTIVE" : "inactive",
                              p->family, (char)('A' + p->shortcut - FlKey_A), *fires);
-            ui_text(fl_frame_str(buf, (size_t)n));
+            fl_text_emit(fl_frame_str(buf, (size_t)n));
         }
     }
 }
@@ -128,7 +128,7 @@ static void apply_visibility_keys(FlDockWorkspace* ws) {
 
 static void dock_demo_frame(void* user_data) {
     DockDemoState* st = (DockDemoState*)user_data;
-    ui_font_set(st->font);
+    fl_font_set(st->font);
 
     FlDockWorkspace* ws = dock_workspace_current();
     apply_visibility_keys(ws);
@@ -138,9 +138,9 @@ static void dock_demo_frame(void* user_data) {
 
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }, .color = ui_color(22, 24, 30, 255),
                    .direction = LayoutDirection_TopToBottom, .child_gap = 12, .padding = padding_all(16)) {
-        ui_text_styled(FL_S("dock_demo — 1-7 hide/show, Shift+1-7 close, click a panel then press its bracketed "
+        fl_text_styled(FL_S("dock_demo — 1-7 hide/show, Shift+1-7 close, click a panel then press its bracketed "
                             "letter, drag a tab to re-dock"),
-                       .color = ui_color(235, 235, 245, 255));
+                       .valign = FlTextVAlign_Center, .color = ui_color(235, 235, 245, 255));
 
         // While a tab is being dragged, dock_workspace_emit tiles a provisional tree that makes space where the
         // panel would land and fills that gap with an overlay carrying the panel's title.
@@ -176,7 +176,7 @@ int main(void) {
 
     // The GPU backend rasterizes outlines, so load a TTF through the runner's working-directory asset mount.
     FlFontId font = fl_font_load(FL_S("examples/data/Roboto-Regular.ttf"), 18);
-    ui_font_set(font);
+    fl_font_set(font);
     ui_font_wait_load(font);
 
     // dock_tree_build returns nullptr when the literal fails the invariant check.

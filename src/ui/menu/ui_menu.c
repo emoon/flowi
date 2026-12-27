@@ -152,9 +152,8 @@ static void emit_trailer(const FlThemeColors* theme, const MenuRowSpec* row) {
     }
 
     ui_layout_area(.sizing = { sizing_grow(), sizing_fit() }) {}
-    ui_text_styled_impl(
-        row->is_submenu ? FL_S(">") : row->shortcut,
-        (FlTextConfig) { .color = theme->text.secondary, .valign = FlTextVAlign_Center, .no_wrap = true });
+    fl_text_styled(row->is_submenu ? FL_S(">") : row->shortcut,
+                   (FlTextConfig) { .color = theme->text.secondary, .valign = FlTextVAlign_Center, .no_wrap = true });
 }
 
 // Claim the next row index at the current build level, register its widget and record it.
@@ -195,8 +194,7 @@ static MenuRow emit_row(FlUiCtx* ctx, MenuRowSpec spec) {
         if (spec.marker != MenuMarker_None) {
             emit_marker(theme, spec.marker, spec.marked);
         }
-        ui_text_styled_impl(spec.label,
-                            (FlTextConfig) { .color = txt, .valign = FlTextVAlign_Center, .no_wrap = true });
+        fl_text_styled(spec.label, (FlTextConfig) { .color = txt, .valign = FlTextVAlign_Center, .no_wrap = true });
         emit_trailer(theme, &spec);
     }
 
@@ -522,7 +520,7 @@ void fl_menu_header(FlString label) {
     ui_layout_area_id(item_id, .sizing = { sizing_grow(), sizing_fixed(UI_MENU_HEADER_HEIGHT) },
                       .direction = LayoutDirection_LeftToRight, .child_alignment = ui_align(Left, Center),
                       .padding = fl_padding_hv(FlSpacing_SM, FlSpacing_XS), .color = theme->surface.elevated) {
-        ui_text_styled_impl(
+        fl_text_styled(
             label, (FlTextConfig) { .color = theme->text.secondary, .valign = FlTextVAlign_Center, .no_wrap = true });
     }
 }

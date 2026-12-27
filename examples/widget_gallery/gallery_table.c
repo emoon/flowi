@@ -39,12 +39,13 @@ void gallery_columns_status(const GalleryColumns* columns) {
     char buf[96];
     snprintf(buf, sizeof(buf), "column under mouse %u, header clicked %u, right-clicked %u", columns->hovered,
              columns->header_clicked, columns->menu);
-    ui_text(fl_frame_str(buf, strlen(buf)));
+    fl_text_emit(fl_frame_str(buf, strlen(buf)));
 }
 
 void gallery_cell_text(u32 column_id, FlString text) {
     fl_cell_begin(column_id);
-    ui_text_styled(text, .color = fl_theme_colors()->text.primary, .no_wrap = true, .overflow = FlOverflow_Elide);
+    fl_text_styled(text, .valign = FlTextVAlign_Center, .color = fl_theme_colors()->text.primary, .no_wrap = true,
+                   .overflow = FlOverflow_Elide);
     fl_cell_end();
 }
 
@@ -64,7 +65,8 @@ static void group_row(u32 row) {
     int n = snprintf(buf, sizeof(buf), "Process %u", row / GALLERY_TABLE_GROUP_EVERY + 1);
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_fixed(GALLERY_TABLE_ROW_HEIGHT) },
                    .padding = { 6, 6, 0, 0 }, .child_alignment = { .y = LayoutAlignmentY_Center }) {
-        ui_text_styled(fl_frame_str(buf, (size_t)n), .color = fl_theme_colors()->text.secondary);
+        fl_text_styled(fl_frame_str(buf, (size_t)n), .valign = FlTextVAlign_Center,
+                       .color = fl_theme_colors()->text.secondary);
     }
 }
 

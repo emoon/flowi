@@ -6,12 +6,12 @@
 #include "unit_tests_common.h"
 
 // Runs a helper that takes the case's utest_result, and returns from the enclosing case once it has failed.
-#define IR_EXPECT(helper, ...)                        \
-    do {                                              \
-        helper(utest_result, __VA_ARGS__);            \
-        if (*utest_result != UTEST_TEST_PASSED) {     \
-            return;                                   \
-        }                                             \
+#define IR_EXPECT(helper, ...)                    \
+    do {                                          \
+        helper(utest_result, __VA_ARGS__);        \
+        if (*utest_result != UTEST_TEST_PASSED) { \
+            return;                               \
+        }                                         \
     } while (0)
 
 // Painter frames.
@@ -20,9 +20,18 @@ static inline PainterFrame test_frame(FlArena* arena, FlFontCache* cache, float 
     return (PainterFrame) { .font_cache = cache, .ui_scale = ui_scale, .text_scale = text_scale, .state_arena = arena };
 }
 
+static inline FlUiCtx* test_painter_bind(FlUiCtx* ctx, Painter* p) {
+    FlUiCtx* prev = g_ui_ctx;
+    *ctx = (FlUiCtx) { .painter = p };
+    g_ui_ctx = ctx;
+    return prev;
+}
+
 static inline Painter* test_painter_begin(FlArena* arena, FlFontCache* cache, float ui_scale, float text_scale) {
+    static FlUiCtx s_ctx;
     Painter* p = painter_create(arena);
     painter_begin_frame(p, test_frame(arena, cache, ui_scale, text_scale));
+    (void)test_painter_bind(&s_ctx, p);
     return p;
 }
 

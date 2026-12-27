@@ -1,7 +1,9 @@
 #include "kb_route_fixture.h"
+#include <flowi/ui/painter.h>
 #include <ui/painter.h>
 #include <ui/color.h>
 #include <ui/render_ir.h>
+#include <ui/ui_private.h>
 
 #include "fixtures/fonts/fixed_pitch_test_fonts.h"
 
@@ -78,7 +80,8 @@ UTEST(shaped_run_tabs, proportional_text_lands_glyphs_after_a_tab_on_a_stop) {
     KbRoute route = kb_route_open();
     const i64 stop = 3 * advance(route.cache, route.roboto, ' ');
 
-    const FlShapedRun run = font_cache_shape_line(route.cache, route.roboto, Q4, (TabbedLine) { text_of("ii\tj"), 3.0f });
+    const FlShapedRun run
+        = font_cache_shape_line(route.cache, route.roboto, Q4, (TabbedLine) { text_of("ii\tj"), 3.0f });
     ASSERT_EQ((int)run.count, 4);
     ASSERT_TRUE(run.glyphs[3].x % stop == 0);
     ASSERT_TRUE(run.glyphs[3].x > run.glyphs[1].x);
@@ -95,12 +98,16 @@ UTEST(shaped_run_tabs, painter_draws_tabs_on_the_stops_that_measure_reports) {
     Painter* p = painter_create(arena);
     painter_begin_frame(
         p, (PainterFrame) { .font_cache = cache, .ui_scale = 1.0f, .text_scale = 1.0f, .state_arena = arena });
+    FlUiCtx ctx = { .painter = p };
+    FlUiCtx* prev = g_ui_ctx;
+    g_ui_ctx = &ctx;
 
     const FlTextStyle style = { .font_id = mono, .font_size = 16.0f, .tab_width = 4.0f };
     void* slot = nullptr;
     painter_scope_push(p, &slot);
-    painter_text_styled(p, 0.0f, 0.0f, FL_S("a\tb"), style, ui_color(255, 255, 255, 255));
+    fl_painter_text_styled(0.0f, 0.0f, FL_S("a\tb"), style, ui_color(255, 255, 255, 255));
     painter_scope_pop(p);
+    g_ui_ctx = prev;
 
     const FlPaintSpan* span = (const FlPaintSpan*)slot;
     ASSERT_TRUE(span != nullptr && span->first != nullptr);

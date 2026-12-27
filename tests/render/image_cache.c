@@ -226,8 +226,8 @@ UTEST(sr_image_cache, evict_reload_cycles_keep_pool_memory_bounded) {
 
     const FlImageLoadOptions opts_a = { .target_width = 64, .target_height = 64 };
     const FlImageLoadOptions opts_b = { .target_width = 64, .target_height = 64, .detect_black_border = true };
-    ImageHandle img_a = image_load_async_with_options(mount, FL_S(STUB_VFS_FILE), opts_a);
-    ImageHandle img_b = image_load_async_with_options(mount, FL_S(STUB_VFS_FILE), opts_b);
+    ImageHandle img_a = fl_image_load_mount(mount, FL_S(STUB_VFS_FILE), opts_a);
+    ImageHandle img_b = fl_image_load_mount(mount, FL_S(STUB_VFS_FILE), opts_b);
     ASSERT_TRUE_MSG(wait_image_ready(img_a) && wait_image_ready(img_b), "initial mounted images realize");
 
     u64 frame = 1;
@@ -271,7 +271,7 @@ UTEST(sr_image_cache, failed_reload_on_closed_mount_is_safe_and_surfaces_loss) {
     ASSERT_TRUE_MSG(scope.cache != nullptr, "small test cache must initialize");
 
     const FlImageLoadOptions opts = { .target_width = 64, .target_height = 64 };
-    ImageHandle handle = image_load_async_with_options(mount, FL_S(STUB_VFS_FILE), opts);
+    ImageHandle handle = fl_image_load_mount(mount, FL_S(STUB_VFS_FILE), opts);
     ASSERT_TRUE_MSG(wait_image_ready(handle), "initial mounted load realizes");
 
     image_cache_update(scope.cache, 2);
@@ -308,7 +308,7 @@ UTEST(sr_image_cache, async_reload_decode_failure_surfaces_loss_without_retry) {
     ASSERT_TRUE_MSG(scope.cache != nullptr, "small test cache must initialize");
 
     const FlImageLoadOptions opts = { .target_width = 64, .target_height = 64 };
-    ImageHandle handle = image_load_async_with_options(mount, FL_S(STUB_VFS_FILE), opts);
+    ImageHandle handle = fl_image_load_mount(mount, FL_S(STUB_VFS_FILE), opts);
     ASSERT_TRUE_MSG(wait_image_ready(handle), "initial mounted load realizes");
 
     image_cache_update(scope.cache, 2);

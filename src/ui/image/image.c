@@ -2,6 +2,7 @@
 #include <core/arena.h>
 #include <core/jobsys.h>
 #include <core/log.h>
+#include <flowi/ui/dynamic_image.h>
 #include "image_cache.h"
 #include "image_decode.h"
 #include "image_registry.h"
@@ -94,9 +95,16 @@ static void convert_load_options(const FlImageLoadOptions* options, ImageDecodeO
     set_thumbnail_tint_color(out_thumb, options->background_mode);
 }
 
-ImageHandle image_load_async_with_options(FlVfsMount* mount, FlString relative_path, FlImageLoadOptions options) {
+FlImageHandle fl_image_load(FlString path) {
+    return fl_image_load_mount(ui_get_asset_mount(), path, (FlImageLoadOptions) { 0 });
+}
+
+FlImageHandle fl_image_load_mount(FlVfsMount* mount, FlString relative_path, FlImageLoadOptions options) {
+    if (mount == nullptr) {
+        return IMAGE_HANDLE_INVALID;
+    }
     if (!s_image_system) {
-        log_error("image_load_async_with_options: image system not initialized. Call image_create_system() first.");
+        log_error("fl_image_load_mount: image system not initialized. Call image_create_system() first.");
         return IMAGE_HANDLE_INVALID;
     }
 
@@ -166,7 +174,7 @@ ImageHandle image_load_from_memory(const void* data, size_t size, FlImageLoadOpt
 
 static ImageHandle create_from_pixels(const void* pixels, RawPixelShape shape) {
     if (!s_image_system) {
-        log_error("image_create_from_pixels: image system not initialized. Call image_create_system() first.");
+        log_error("fl_image_create_from_pixels: image system not initialized. Call image_create_system() first.");
         return IMAGE_HANDLE_INVALID;
     }
 
@@ -178,20 +186,20 @@ static ImageHandle create_from_pixels(const void* pixels, RawPixelShape shape) {
     return (ImageHandle)request_id;
 }
 
-ImageHandle image_create_from_pixels(const void* pixels, int width, int height, FlImageFormat format) {
+FlImageHandle fl_image_create_from_pixels(const void* pixels, int32_t width, int32_t height, FlImageFormat format) {
     return create_from_pixels(pixels, (RawPixelShape) { width, height, format, false });
 }
 
-ImageHandle image_create_dedicated(const void* pixels, int width, int height, FlImageFormat format) {
+FlImageHandle fl_image_create_dedicated(const void* pixels, int32_t width, int32_t height, FlImageFormat format) {
     return create_from_pixels(pixels, (RawPixelShape) { width, height, format, true });
 }
 
-bool image_update_pixels(ImageHandle handle, const void* pixels) {
+bool fl_image_update_pixels(FlImageHandle handle, const void* pixels) {
     if (!s_image_system) {
-        log_error("image_update_pixels: image system not initialized. Call image_create_system() first.");
+        log_error("fl_image_update_pixels: image system not initialized. Call image_create_system() first.");
         return false;
     }
-    return image_system_update_pixels(s_image_system, (FlImageHandle)handle, pixels);
+    return image_system_update_pixels(s_image_system, handle, pixels);
 }
 
 // Success with the realized size when the registry reports the handle ready, else a pending placeholder.
@@ -275,7 +283,7 @@ ImageStatus image_get_status(ImageResult image) {
     }
 }
 
-FlImageStatus image_public_status(ImageHandle handle) {
+FlImageStatus fl_image_status(FlImageHandle handle) {
     if (handle == 0 || handle == UINT32_MAX) {
         return FlImageStatus_Error;
     }
@@ -288,6 +296,10 @@ FlImageStatus image_public_status(ImageHandle handle) {
             return FlImageStatus_Error;
     }
     return FlImageStatus_Error;
+}
+
+bool fl_image_is_ready(FlImageHandle handle) {
+    return fl_image_status(handle) == FlImageStatus_Ready;
 }
 
 static bool dynamic_image_args_valid(int width, int height, const FlArena* arena) {
@@ -316,7 +328,7 @@ ImageData* image_create_dynamic(const DynamicImageSource* source, FlArena* arena
     return image;
 }
 
-FlDynamicImage* dynamic_image_create(int width, int height, FlArena* arena) {
+FlDynamicImage* fl_dynamic_image_create(int32_t width, int32_t height, FlArena* arena) {
     if (!dynamic_image_args_valid(width, height, arena)) {
         return nullptr;
     }
@@ -338,7 +350,7 @@ FlDynamicImage* dynamic_image_create(int width, int height, FlArena* arena) {
     return image;
 }
 
-FlDynamicImage* dynamic_image_create_alpha(int width, int height, FlArena* arena) {
+FlDynamicImage* fl_dynamic_image_create_alpha(int32_t width, int32_t height, FlArena* arena) {
     if (!dynamic_image_args_valid(width, height, arena)) {
         return nullptr;
     }
@@ -368,12 +380,12 @@ void image_free(ImageHandle handle) {
     image_system_forget_dedup(s_image_system, (FlImageLoadRequestId)handle);
 }
 
-void image_set_load_priority(ImageHandle handle, ImageLoadPriority priority) {
+void fl_image_set_load_priority(FlImageHandle handle, FlImageLoadPriority priority) {
     if (handle == IMAGE_HANDLE_INVALID) {
         return;
     }
 
-    // ImageLoadPriority and FlVfsLoadPriority share the same values.
+    // FlImageLoadPriority and FlVfsLoadPriority share the same values.
     FlVfsLoadPriority vfs_priority = (FlVfsLoadPriority)priority;
     fl_vfs_set_priority((FlVfsHandle)handle, vfs_priority);
 }

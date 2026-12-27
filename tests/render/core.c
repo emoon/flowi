@@ -160,7 +160,7 @@ UTEST(render, inspector_capture_owns_strings) {
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
         ui_layout_area_id(dynamic_id, .sizing = { sizing_fixed(120), sizing_fixed(40) },
                           .color = ui_color(40, 200, 60, 255)) {
-            ui_text(string_from_cstr_len(text_storage, text_length));
+            fl_text_emit(string_from_cstr_len(text_storage, text_length));
         }
     }
     ui_update_end(ctx, 1.0f / 60.0f);
@@ -198,7 +198,7 @@ UTEST(render, inspector_capture_owns_strings) {
 
 #endif // FLOWI_UI_INSPECTOR
 
-// fl_icon_load and fl_icon_get over the stub VFS driver. image_load_async returns a request-id handle
+// fl_icon_load and fl_icon_get over the stub VFS driver. fl_image_load_mount returns a request-id handle
 // synchronously, so the handle is valid even though the stub serves no svg.
 
 UTEST(render, icon_registry) {
@@ -372,8 +372,11 @@ UTEST(render, tracked_single_word_element_width_matches_the_painted_extent) {
         ui_update_begin(ctx);
         fl_layout_start(ID("tracked_word_root"));
         fl_layout_configure((FlLayoutConfig) { .sizing = { .width = sizing_grow(), .height = sizing_grow() } });
-        ui_text_styled(FL_S("AoA"), .font_id = font, .font_size = size, .letter_spacing = spacings[i],
-                       .color = ui_color(255, 255, 255, 255));
+        fl_text_styled(FL_S("AoA"), (FlTextConfig) { .valign = FlTextVAlign_Center,
+                                                     .font_id = font,
+                                                     .font_size = size,
+                                                     .letter_spacing = spacings[i],
+                                                     .color = ui_color(255, 255, 255, 255) });
         fl_layout_end();
         ui_update_end(ctx, 1.0f / 60.0f);
 

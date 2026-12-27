@@ -188,14 +188,14 @@ static DropdownTrigger dropdown_draw_trigger(FlString label, const Dropdown* d, 
                       .child_alignment = ui_align(Left, Center), .child_gap = FlSpacing_SM,
                       .radius = corner_radius(radius), .color = w.colors.bg,
                       .border = fl_border(w.colors.border, FlBorderWidth_Medium)) {
-        ui_text_styled_impl(button_text, (FlTextConfig) { .color = w.colors.text, .valign = FlTextVAlign_Center });
+        fl_text_styled(button_text, (FlTextConfig) { .color = w.colors.text, .valign = FlTextVAlign_Center });
 
         // Spacer to push chevron to the right
         ui_layout_area(.sizing = { sizing_grow(0), sizing_fixed(1) }) {}
 
         ui_layout_area(.sizing = { sizing_fixed(UI_ICON_SIZE_SM), sizing_fixed(UI_ICON_SIZE_SM) },
                        .child_alignment = ui_align(Center, Center)) {
-            ui_image(self->shared->icons[FlIcon_ChevronDown], .color = w.theme.text.primary);
+            fl_image(self->shared->icons[FlIcon_ChevronDown], (FlImageOpts) { .color = w.theme.text.primary });
         }
     }
     return (DropdownTrigger) { .signal = w.signal, .popup_bg = w.theme.surface.base };

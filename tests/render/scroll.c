@@ -546,7 +546,7 @@ UTEST(render, snapped_line_crisp_at_fractional_scroll) {
         // x 0..100 with the x offset of 200 covers device x 200..300, so x=250 is in the middle of the line.
         ui_floating_area_id(ID("scrolled_canvas"), .attach_to = FlFloatingAttachTo_Root, .offset = { 200.0f, 10.4f },
                             .sizing = { sizing_fixed(200), sizing_fixed(200) }) {
-            painter_hline(g_ui_ctx->painter, 0.0f, 0.0f, 100.0f, line_col);
+            fl_painter_hline(0.0f, 0.0f, 100.0f, line_col);
         }
     }
     ui_update_end(ctx, 1.0f / 60.0f);
@@ -602,13 +602,11 @@ static void wheel_scroll_frame(void* user_data) {
             st->offset_y = WHEEL_SCROLL_MAX_OFFSET;
         }
 
-        Painter* p = st->ctx->painter;
-        painter_rect(p, (FlRect) { .x = 0.0f, .y = 0.0f, .w = (float)WHEEL_SCROLL_W, .h = (float)WHEEL_SCROLL_H },
-                     ui_color(18, 20, 26, 255));
+        fl_painter_rect(0.0f, 0.0f, (float)WHEEL_SCROLL_W, (float)WHEEL_SCROLL_H, ui_color(18, 20, 26, 255));
         for (int i = 0; i < WHEEL_SCROLL_BARS; i++) {
             float y = (float)i * WHEEL_SCROLL_PITCH - st->offset_y;
             FlColor color = ui_color((u8)(30 + i * 18), (u8)(210 - i * 14), (u8)(120 + i * 8), 255);
-            painter_rect(p, (FlRect) { .x = 0.0f, .y = y, .w = (float)WHEEL_SCROLL_W, .h = WHEEL_SCROLL_BAR_H }, color);
+            fl_painter_rect(0.0f, y, (float)WHEEL_SCROLL_W, WHEEL_SCROLL_BAR_H, color);
         }
     }
 }

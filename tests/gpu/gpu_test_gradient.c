@@ -253,16 +253,19 @@ typedef struct RectList {
 
 static void rects_test_record(Painter* p, bool batch, RectList list, void** slot) {
     FlColoredRect* rects = list.rects;
+    FlUiCtx ctx = { .painter = p };
+    FlUiCtx* prev = g_ui_ctx;
+    g_ui_ctx = &ctx;
     painter_scope_push(p, slot);
     if (batch) {
-        painter_rects(p, rects, list.count);
+        fl_painter_rects(rects, list.count);
     } else {
         for (u32 i = 0; i < list.count; i++) {
-            painter_rect(p, (FlRect) { .x = rects[i].x, .y = rects[i].y, .w = rects[i].w, .h = rects[i].h },
-                         rects[i].color);
+            fl_painter_rect(rects[i].x, rects[i].y, rects[i].w, rects[i].h, rects[i].color);
         }
     }
     painter_scope_pop(p);
+    g_ui_ctx = prev;
 }
 
 static void fill_rect_columns(RectColumns* cols) {

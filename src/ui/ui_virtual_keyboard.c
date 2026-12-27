@@ -230,9 +230,10 @@ static void vk_render_text_field(const VirtualKeyboard* self, FlUiCtx* ctx, cons
         if (self->buffer_length > 0) {
             const FlString display = text_buffer_display_copy(ctx->render_frame_allocator, vk_buffer_view(self),
                                                               self->config.password_mode);
-            ui_text_styled(display, .color = theme->text.primary);
+            fl_text_styled(display, (FlTextConfig) { .valign = FlTextVAlign_Center, .color = theme->text.primary });
         } else {
-            ui_text_styled(FL_S("(empty)"), .color = theme->text.secondary);
+            fl_text_styled(FL_S("(empty)"),
+                           (FlTextConfig) { .valign = FlTextVAlign_Center, .color = theme->text.secondary });
         }
     }
 }
@@ -241,12 +242,12 @@ static void vk_render_status_lines(const VirtualKeyboard* self, FlUiCtx* ctx, co
     if (self->config.show_character_count && self->config.max_length > 0) {
         const u32 count = (u32)utf8_codepoint_count(vk_buffer_view(self));
         const FlString counter = fl_sprintf_arena(ctx->render_frame_allocator, "%u/%u", count, self->config.max_length);
-        ui_text_styled(counter, .color = theme->text.secondary);
+        fl_text_styled(counter, (FlTextConfig) { .valign = FlTextVAlign_Center, .color = theme->text.secondary });
     }
 
     const FlString page_text
         = fl_sprintf_arena(ctx->render_frame_allocator, "Page: %s (LB/RB to switch)", page_name(self->current_page));
-    ui_text_styled(page_text, .color = theme->text.secondary);
+    fl_text_styled(page_text, (FlTextConfig) { .valign = FlTextVAlign_Center, .color = theme->text.secondary });
 }
 
 static void vk_render_key(const VirtualKeyboard* self, FlUiCtx* ctx, int32_t x, int32_t y) {
@@ -265,7 +266,7 @@ static void vk_render_key(const VirtualKeyboard* self, FlUiCtx* ctx, int32_t x, 
     ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }, .color = key_bg, .padding = padding_all(4),
                    .child_alignment = ui_align(Center, Center)) {
         FlString key_str = get_key_display_string(ctx->render_frame_allocator, key);
-        ui_text_styled(key_str, .color = key_text);
+        fl_text_styled(key_str, (FlTextConfig) { .valign = FlTextVAlign_Center, .color = key_text });
     }
 }
 
@@ -288,15 +289,15 @@ static void vk_render_panel(const VirtualKeyboard* self, FlUiCtx* ctx) {
 
     if (self->config.title.length > 0) {
         const FlString title = fl_string_copy(ctx->render_frame_allocator, self->config.title);
-        ui_text_styled(title, .color = theme->text.primary);
+        fl_text_styled(title, (FlTextConfig) { .valign = FlTextVAlign_Center, .color = theme->text.primary });
     }
 
     vk_render_text_field(self, ctx, theme);
     vk_render_status_lines(self, ctx, theme);
     vk_render_key_grid(self, ctx);
 
-    ui_text_styled(FL_S("D-Pad: Move | A: Select | Y: Space | B: Back | Start: Submit"),
-                   .color = theme->text.secondary);
+    fl_text_styled(FL_S("D-Pad: Move | A: Select | Y: Space | B: Back | Start: Submit"),
+                   (FlTextConfig) { .valign = FlTextVAlign_Center, .color = theme->text.secondary });
 }
 
 static void vk_render(VirtualKeyboard* self, FlUiCtx* ctx) {

@@ -37,34 +37,11 @@ typedef struct ImageResult {
     VfsOpStatus status;
 } ImageResult;
 
-/// Load async from VFS mount with options. Use image_get_data to get data back (or error)
-ImageHandle image_load_async_with_options(FlVfsMount* mount, FlString relative_path, FlImageLoadOptions options);
-
-/// Load async from VFS mount with options. Use image_get_data to get data back (or error)
-
-#define image_load_async(mount, path, ...) \
-    image_load_async_with_options(mount, path, (FlImageLoadOptions) { __VA_ARGS__ })
-
 /// Load image from encoded data already in memory (PNG, JPEG, SVG, waveform, etc.)
 /// Returns a handle immediately; poll with image_get_data().
 /// The data is copied internally; caller can free it after this call.
 
 ImageHandle image_load_from_memory(const void* data, size_t size, FlImageLoadOptions options);
-
-/// Create a backend-owned static image from raw pixels already in memory.
-/// Supports FlImageFormat_RGB, FlImageFormat_RGBA, FlImageFormat_Alpha, and FlImageFormat_XRGB.
-/// Pixels are copied before return; the handle is ready immediately on success.
-
-ImageHandle image_create_from_pixels(const void* pixels, int width, int height, FlImageFormat format);
-
-/// As above, but the image always gets a texture of its own and never enters a shared image atlas. Required
-/// for anything a mesh samples, since mesh UVs address the whole texture.
-
-ImageHandle image_create_dedicated(const void* pixels, int width, int height, FlImageFormat format);
-
-/// Re-upload into an image previously created from raw pixels, keeping the handle, dimensions, and format.
-
-bool image_update_pixels(ImageHandle handle, const void* pixels);
 
 /// Get data from an async load.
 
@@ -84,22 +61,7 @@ typedef enum ImageStatus {
 
 ImageStatus image_get_status(ImageResult image);
 
-/// Semantic public status for a load handle. Invalid and failed handles are Error; terminal states are stable.
-
-FlImageStatus image_public_status(ImageHandle handle);
-
 void image_free(ImageHandle handle);
-
-// Set the load priority for a pending image load, e.g. to promote a prefetch image once it becomes visible.
-// Has no effect if the image has already finished loading.
-
-typedef enum ImageLoadPriority {
-    ImageLoadPriority_Low = 0,    // Background/prefetch
-    ImageLoadPriority_Normal = 1, // Default priority
-    ImageLoadPriority_High = 2,   // Visible content
-} ImageLoadPriority;
-
-void image_set_load_priority(ImageHandle handle, ImageLoadPriority priority);
 
 // Create an image that wraps an existing 4-byte-per-pixel buffer (FlImageFormat_RGBA or FlImageFormat_XRGB).
 // The buffer stays caller-owned and must remain valid while the ImageData is used; the arena allocates only
@@ -114,15 +76,6 @@ typedef struct DynamicImageSource {
 } DynamicImageSource;
 
 ImageData* image_create_dynamic(const DynamicImageSource* source, struct FlArena* arena);
-
-// Create a dynamic image with a pre-allocated interleaved RGBA buffer. Returns nullptr on error.
-
-FlDynamicImage* dynamic_image_create(int width, int height, struct FlArena* arena);
-
-// Create a single-channel alpha dynamic image (is_alpha_only=true) for monochrome rendering; nullptr on error.
-// Use with painter_dynamic_image() supplying a color to colorize the alpha mask.
-
-FlDynamicImage* dynamic_image_create_alpha(int width, int height, struct FlArena* arena);
 
 // Create the image system (call once at startup, bound to the render backend that realizes images).
 // Returns true if this call created the system (the caller owns it and should call image_destroy_system),

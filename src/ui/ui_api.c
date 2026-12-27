@@ -1,12 +1,11 @@
 // fl_* public API forwarders: the thin hand-written bodies behind the api_gen direct API. Every
-// fl_<domain>_* here forwards to the real ui_* / text_* / font_* / image_* free function that does the work;
-// fl_format_frame_string is the one variadic exception (a forwarding function cannot pass varargs).
+// fl_<domain>_* here forwards to the real ui_* / list_uniform_* / platform_input_* free function that does
+// the work; fl_format_frame_string is the one variadic exception (a forwarding function cannot pass varargs).
 
 #include "ui.h"
 #include <platform/clipboard.h>
 #include <platform/input_types.h>
 #include <core/sprintf.h>
-#include "font_cache.h"
 // Prototypes for the fl_<domain>_* bodies defined in this file.
 #include <flowi/ui/button.h>
 #include <flowi/ui/checkbox.h>
@@ -14,14 +13,10 @@
 #include <flowi/ui/clipboard.h>
 #include <flowi/ui/cursor.h>
 #include <flowi/ui/dropdown.h>
-#include <flowi/ui/dynamic_image.h>
-#include <flowi/ui/font.h>
 #include <flowi/ui/format.h>
 #include <flowi/ui/frame.h>
-#include <flowi/ui/image.h>
 #include <flowi/ui/item_behavior.h>
 #include <flowi/ui/link.h>
-#include <flowi/ui/painter.h>
 #include <flowi/ui/pill.h>
 #include <flowi/ui/progress_bar.h>
 #include <flowi/ui/radio_group.h>
@@ -30,7 +25,6 @@
 #include <flowi/ui/spacer.h>
 #include <flowi/ui/switch.h>
 #include <flowi/ui/tab_bar.h>
-#include <flowi/ui/text.h>
 #include <flowi/ui/text_input.h>
 #include <flowi/ui/ui_floating.h>
 #include <flowi/ui/ui_input.h>
@@ -38,9 +32,7 @@
 #include <flowi/ui/ui_list.h>
 #include <flowi/ui/ui_scroll.h>
 #include <flowi/ui/ui_selection.h>
-#include "image/image.h"
 #include "list/list_uniform.h"
-#include "painter.h"
 #include <ui/render_backend.h>
 #include "list/ui_list.h"
 #include "ui_private.h"
@@ -134,194 +126,11 @@ bool fl_cursor_get_visible(void) {
     return self->cursor_visible;
 }
 
-// Hand-written bodies for the generated Painter api. The painter always exists; a primitive outside an open
-// layout element is a no-op inside the painter itself.
-
-// The one home of the font-id zero semantic (0 / FontId::INVALID = active font), shared by text draw, styled
-// draw, measurement, and font metrics.
-static FlFontId resolve_font_id(const FlUiCtx* self, FlFontId font_id) {
-    return font_id != 0 ? font_id : self->active_font;
-}
-
-void fl_painter_set_effect(FlEffect effect) {
-    painter_set_effect(g_ui_ctx->painter, effect);
-}
-
-void fl_painter_rect(float x, float y, float w, float h, FlColor color) {
-    painter_rect(g_ui_ctx->painter, (FlRect) { .x = x, .y = y, .w = w, .h = h }, color);
-}
-
-void fl_painter_rects(const FlColoredRect* rects, uint32_t rects_size) {
-    painter_rects(g_ui_ctx->painter, rects, rects_size);
-}
-
-void fl_painter_rect_rounded(float x, float y, float w, float h, float radius, FlColor color) {
-    painter_rect_rounded(g_ui_ctx->painter, (FlRect) { .x = x, .y = y, .w = w, .h = h }, radius, color);
-}
-
-void fl_painter_rect_stroke(float x, float y, float w, float h, FlStroke stroke) {
-    painter_rect_stroke(g_ui_ctx->painter, (FlRect) { .x = x, .y = y, .w = w, .h = h }, 0.0f, stroke);
-}
-
-void fl_painter_rect_rounded_stroke(float x, float y, float w, float h, float radius, FlStroke stroke) {
-    painter_rect_stroke(g_ui_ctx->painter, (FlRect) { .x = x, .y = y, .w = w, .h = h }, radius, stroke);
-}
-
-void fl_painter_gradient_rect(float x, float y, float w, float h, FlCornerColors colors) {
-    painter_gradient_rect(g_ui_ctx->painter, (FlRect) { .x = x, .y = y, .w = w, .h = h }, colors);
-}
-
-void fl_painter_rect_styled(float x, float y, float w, float h, FlRectConfig config) {
-    painter_rect_styled(g_ui_ctx->painter, (FlRect) { .x = x, .y = y, .w = w, .h = h }, config);
-}
-
-void fl_painter_hline(float x, float y, float length, FlColor color) {
-    painter_hline(g_ui_ctx->painter, x, y, length, color);
-}
-
-void fl_painter_vline(float x, float y, float length, FlColor color) {
-    painter_vline(g_ui_ctx->painter, x, y, length, color);
-}
-
-void fl_painter_line(float x0, float y0, float x1, float y1, FlStroke stroke) {
-    painter_line(g_ui_ctx->painter, (FlVec2) { .x = x0, .y = y0 }, (FlVec2) { .x = x1, .y = y1 }, stroke);
-}
-
-void fl_painter_text(float x, float y, FlString text, uint32_t font, FlColor color) {
-    FlUiCtx* self = g_ui_ctx;
-    painter_text(g_ui_ctx->painter, x, y, text, resolve_font_id(self, font), color);
-}
-
-void fl_painter_text_styled(float x, float y, FlString text, FlTextStyle style, FlColor color) {
-    FlUiCtx* self = g_ui_ctx;
-    style.font_id = resolve_font_id(self, style.font_id);
-    painter_text_styled(g_ui_ctx->painter, x, y, text, style, color);
-}
-
-void fl_painter_text_spans(float x, float y, FlString text, FlTextStyle style, const FlTextSpan* spans,
-                           uint32_t spans_size) {
-    FlUiCtx* self = g_ui_ctx;
-    style.font_id = resolve_font_id(self, style.font_id);
-    painter_text_spans(g_ui_ctx->painter, x, y,
-                       (SpannedText) { .text = text, .spans = spans, .span_count = spans != nullptr ? spans_size : 0 },
-                       style);
-}
-
-bool fl_painter_image(FlPainterImage draw) {
-    return painter_image(g_ui_ctx->painter, (FlRect) { .x = draw.x, .y = draw.y, .w = draw.w, .h = draw.h }, draw.image,
-                         draw.color, draw.filter);
-}
-
-void fl_painter_dynamic_image(FlPainterDynamicImage draw) {
-    if (draw.image == nullptr || draw.image->is_alpha_only) {
-        return;
-    }
-    painter_dynamic_image(g_ui_ctx->painter, draw);
-}
-
-bool fl_painter_image_sub(FlImageSub sub) {
-    return painter_image_sub(g_ui_ctx->painter, sub);
-}
-
-void fl_painter_circle(float cx, float cy, float radius, FlColor color) {
-    painter_circle(g_ui_ctx->painter, (FlVec2) { .x = cx, .y = cy }, radius, color);
-}
-
-void fl_painter_circle_stroke(float cx, float cy, float radius, FlStroke stroke) {
-    painter_circle_stroke(g_ui_ctx->painter, (FlVec2) { .x = cx, .y = cy }, radius, stroke);
-}
-
-void fl_painter_circle_bordered(float cx, float cy, float radius, FlColor color, FlStroke border) {
-    painter_circle_bordered(g_ui_ctx->painter, (FlVec2) { .x = cx, .y = cy }, radius, color, border);
-}
-
-void fl_painter_diamond(float cx, float cy, float rx, float ry, FlColor color) {
-    painter_diamond(g_ui_ctx->painter, (FlVec2) { .x = cx, .y = cy }, (FlVec2) { .x = rx, .y = ry }, color);
-}
-
-void fl_painter_diamond_stroke(float cx, float cy, float rx, float ry, FlStroke stroke) {
-    painter_diamond_stroke(g_ui_ctx->painter, (FlVec2) { .x = cx, .y = cy }, (FlVec2) { .x = rx, .y = ry }, stroke);
-}
-
-void fl_painter_diamond_bordered(float cx, float cy, float rx, float ry, FlColor color, FlStroke border) {
-    painter_diamond_bordered(g_ui_ctx->painter, (FlVec2) { .x = cx, .y = cy }, (FlVec2) { .x = rx, .y = ry }, color,
-                             border);
-}
-
-void fl_painter_arc(float cx, float cy, float radius, float start_angle, float sweep, FlStroke stroke) {
-    painter_arc(g_ui_ctx->painter, (FlVec2) { .x = cx, .y = cy }, radius, start_angle, sweep, stroke);
-}
-
-void fl_painter_polyline(const FlPolyPoint* points, uint32_t points_size, FlPolylineStyle style) {
-    painter_polyline(g_ui_ctx->painter, points, points_size, style);
-}
-
-void fl_painter_bars(float baseline_y, const FlBar* bars, uint32_t bars_size, FlColor color) {
-    painter_bars(g_ui_ctx->painter, baseline_y, bars, bars_size, color);
-}
-
-// Hand-written bodies for the generated Text api. emit is a plain layout element in the theme primary
-// color; styled consumes the authored FlTextConfig directly.
-
-void fl_text_emit(FlString text) {
-    ui_text(text);
-}
-
-void fl_text_styled(FlString text, FlTextConfig config) {
-    ui_text_styled_impl(text, config);
-}
-
-typedef struct TextScale {
-    float ui_y;
-    float ui_x;
-    float text;
-} TextScale;
-
-static TextScale active_text_scale(const FlUiCtx* self) {
-    return (TextScale) {
-        .ui_y = ui_scale_y(self),
-        .ui_x = ui_scale_x(self),
-        .text = self->text_scale,
-    };
-}
-
-static FlTextStyle to_physical_text_style(const FlUiCtx* self, FlTextStyle style, TextScale s) {
-    style.font_id = resolve_font_id(self, style.font_id);
-    style.font_size = font_cache_resolve_size_px(self->shared->font_cache, style.font_id, style.font_size, s.text);
-    style.letter_spacing = ui_scale_letter_spacing(style.letter_spacing, s.text, self->pixel_aspect);
-    return style;
-}
-
-FlTextMetrics fl_text_measure(FlString text, FlTextStyle style) {
-    FlUiCtx* self = g_ui_ctx;
-    const TextScale s = active_text_scale(self);
-    style = to_physical_text_style(self, style, s);
-    FlTextMetrics m = font_cache_measure_text(self->shared->font_cache, text, style);
-    m.width /= s.ui_x;
-    m.height /= s.ui_y;
-    m.ascent /= s.ui_y;
-    m.descent /= s.ui_y;
-    return m;
-}
-
-uint32_t fl_text_x_to_offset(FlString text, FlTextStyle style, float x) {
-    FlUiCtx* self = g_ui_ctx;
-    const TextScale s = active_text_scale(self);
-    style = to_physical_text_style(self, style, s);
-    return font_cache_x_to_offset_scaled(self->shared->font_cache, text, style, x, s.ui_x);
-}
-
-float fl_text_offset_to_x(FlString text, FlTextStyle style, uint32_t offset) {
-    FlUiCtx* self = g_ui_ctx;
-    const TextScale s = active_text_scale(self);
-    style = to_physical_text_style(self, style, s);
-    return font_cache_offset_to_x(self->shared->font_cache, text, style, offset) / s.ui_x;
-}
-
 // The scroll (fl_scroll_area_*), floating (fl_floating_*), layout (fl_layout_*), theme (fl_theme_*),
 // background (fl_background_*), selection (fl_selection_set_*), menu (fl_menu_* / fl_submenu_* /
-// fl_menubar_*), and popup (fl_popup_*) families are defined directly in their owning .c files, with no
-// forwarder here.
+// fl_menubar_*), popup (fl_popup_*), painter (fl_painter_*), text (fl_text_*), font (fl_font_*), and
+// image / dynamic_image (fl_image* / fl_dynamic_image*) families are defined directly in their owning .c
+// files, with no forwarder here.
 
 // Frame API. The frame envelope owns UI opacity; delta time and screen size are defined directly in ui/ui.c.
 
@@ -537,104 +346,10 @@ FlListUniformResult fl_list_uniform_end_result(void) {
     return list_uniform_end(self->list_uniform_ctx);
 }
 
-// Font / Image (font.def / image.def). The font id / image handle round-trips as a u32 (FlFontId / ImageHandle
-// are u32-wide).
-
-static FlVfsMount* s_asset_mount = nullptr;
-
-void ui_set_asset_mount(FlVfsMount* mount) {
-    s_asset_mount = mount;
-}
-
-uint32_t fl_font_load(FlString path, uint16_t default_size) {
-    if (s_asset_mount == nullptr) {
-        return FONT_ID_INVALID;
-    }
-    return ui_font_load(s_asset_mount, path, default_size);
-}
-
-void fl_font_set(uint32_t font) {
-    ui_font_set(font);
-}
-
-bool fl_font_is_loaded(uint32_t font) {
-    return ui_font_is_loaded(font);
-}
-
-uint16_t fl_font_get_size(FlFontId font) {
-    FlUiCtx* self = g_ui_ctx;
-    FlFontCache* cache = self->shared->font_cache;
-    FlFontId resolved = resolve_font_id(self, font);
-    if (!font_cache_metrics_ready(cache, resolved)) {
-        return 0;
-    }
-    return (uint16_t)font_cache_get_size(cache, resolved);
-}
-
-bool fl_font_is_fixed_pitch(FlFontId font) {
-    FlUiCtx* self = g_ui_ctx;
-    return font_cache_is_fixed_pitch(self->shared->font_cache, resolve_font_id(self, font));
-}
-
-bool fl_font_ensure_loaded(void) {
-    return ui_font_ensure_loaded();
-}
-
-FlFontMetrics fl_font_metrics(FlFontId font, float size) {
-    FlUiCtx* self = g_ui_ctx;
-    const TextScale s = active_text_scale(self);
-    const FlFontId resolved = resolve_font_id(self, font);
-    const float size_px = font_cache_resolve_size_px(self->shared->font_cache, resolved, size, s.text);
-    FlFontMetrics m = font_cache_get_font_metrics(self->shared->font_cache, resolved, size_px);
-    m.ascent /= s.ui_y;
-    m.descent /= s.ui_y;
-    m.line_height /= s.ui_y;
-    m.advance /= s.ui_x;
-    return m;
-}
-
-uint32_t fl_image_load(FlString path) {
-    if (s_asset_mount == nullptr) {
-        return IMAGE_HANDLE_INVALID;
-    }
-    return image_load_async_with_options(s_asset_mount, path, (FlImageLoadOptions) { 0 });
-}
-
-uint32_t fl_image_load_mount(FlVfsMount* mount, FlString relative_path, FlImageLoadOptions options) {
-    if (mount == nullptr) {
-        return 0;
-    }
-    return image_load_async_with_options(mount, relative_path, options);
-}
-
-FlImageStatus fl_image_status(uint32_t handle) {
-    return image_public_status(handle);
-}
-
-void fl_image_set_load_priority(uint32_t handle, FlImageLoadPriority priority) {
-    image_set_load_priority(handle, (ImageLoadPriority)priority);
-}
-
-bool fl_image_is_ready(uint32_t handle) {
-    return image_public_status(handle) == FlImageStatus_Ready;
-}
-
-FlImageHandle fl_image_create_from_pixels(const void* pixels, int32_t width, int32_t height, FlImageFormat format) {
-    return image_create_from_pixels(pixels, width, height, format);
-}
-
-FlImageHandle fl_image_create_dedicated(const void* pixels, int32_t width, int32_t height, FlImageFormat format) {
-    return image_create_dedicated(pixels, width, height, format);
-}
-
-bool fl_image_update_pixels(FlImageHandle handle, const void* pixels) {
-    return image_update_pixels(handle, pixels);
-}
-
 // Generated widget API (checkbox / switch / radio_group / pill / chip / progress_bar / scrollbar / dropdown /
-// tab_bar / link / image / dynamic_image / spacer defs). The array widgets take a `[*const String]` slice, so
-// the generated prototype carries an options_size/tabs_size length companion that lowers to the internal
-// int count (the slices are read-only, hence the const cast).
+// tab_bar / link / spacer defs). The array widgets take a `[*const String]` slice, so the generated prototype
+// carries an options_size/tabs_size length companion that lowers to the internal int count (the slices are
+// read-only, hence the const cast).
 
 FlSignal fl_checkbox_impl(FlString label, bool* checked, FlCheckboxConfig config) {
     return ui_checkbox_impl(label, checked, config);
@@ -676,22 +391,6 @@ bool fl_tab_bar_impl(const FlString* tabs, uint32_t tabs_size, int32_t* selected
 
 FlSignal fl_link_impl(FlString text, FlLinkConfig config) {
     return ui_link_impl(text, config);
-}
-
-void fl_image(FlImageHandle handle, FlImageOpts opts) {
-    ui_image_impl(handle, opts);
-}
-
-void fl_dynamic_image(FlDynamicImage* image, FlImageOpts opts) {
-    ui_dynamic_image_impl(image, opts);
-}
-
-FlDynamicImage* fl_dynamic_image_create(int32_t width, int32_t height, FlArena* arena) {
-    return dynamic_image_create(width, height, arena);
-}
-
-FlDynamicImage* fl_dynamic_image_create_alpha(int32_t width, int32_t height, FlArena* arena) {
-    return dynamic_image_create_alpha(width, height, arena);
 }
 
 void fl_spacer(float height) {

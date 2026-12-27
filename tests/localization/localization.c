@@ -89,7 +89,7 @@ UTEST(localization, widget_identity_is_the_raw_sid) {
 static void localization_barrier_frame(void* user_data) {
     (void)user_data;
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
-        ui_text(FL_S("SID_settings_title"));
+        fl_text_emit(FL_S("SID_settings_title"));
     }
 }
 
@@ -176,12 +176,12 @@ static bool s_localization_switch_requested;
 static void localization_switch_frame(void* user_data) {
     (void)user_data;
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
-        ui_text(FL_S("SID_settings_title"));
+        fl_text_emit(FL_S("SID_settings_title"));
         if (!s_localization_switch_requested) {
             fl_localization_set_language(FL_S("de"));
             s_localization_switch_requested = true;
         }
-        ui_text(FL_S("SID_greeting"));
+        fl_text_emit(FL_S("SID_greeting"));
     }
 }
 
@@ -501,7 +501,7 @@ static void localization_interactive_emit(FlUiCtx* ctx) {
                           .sizing = { sizing_fixed(200), sizing_fixed(40) }, .color = ui_color(40, 200, 60, 255)) {
             ui_item_behavior(resolve_widget_id(FL_S("SID_settings_title"), string_empty(), 0),
                              FlItemFlags_clickable | FlItemFlags_focusable, (FlWidgetConfig) { 0 });
-            ui_text(FL_S("SID_settings_title"));
+            fl_text_emit(FL_S("SID_settings_title"));
         }
     }
     ui_update_end(ctx, 1.0f / 60.0f);

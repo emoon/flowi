@@ -83,7 +83,10 @@ static void emit_scaled_text_frame(FlUiCtx* ctx, FlLayoutId root, FlFontId font,
     ui_update_begin(ctx);
     fl_layout_start(root);
     fl_layout_configure((FlLayoutConfig) { .sizing = { .width = sizing_grow(), .height = sizing_grow() } });
-    ui_text_styled(FL_S("Ao"), .font_id = font, .font_size = font_size, .color = ui_color(255, 255, 255, 255));
+    fl_text_styled(FL_S("Ao"), (FlTextConfig) { .valign = FlTextVAlign_Center,
+                                                .font_id = font,
+                                                .font_size = font_size,
+                                                .color = ui_color(255, 255, 255, 255) });
     fl_layout_end();
     ui_update_end(ctx, 1.0f / 60.0f);
 }
@@ -446,7 +449,8 @@ UTEST(render, bitmap_font_baseline_sits_a_cell_below_the_box_top) {
     ui_update_begin(ctx);
     fl_layout_start(ID("bitmap_top_root"));
     fl_layout_configure((FlLayoutConfig) { .sizing = { .width = sizing_grow(), .height = sizing_grow() } });
-    ui_text_styled(FL_S("A"), .font_id = font, .valign = FlTextVAlign_Top, .color = ui_color(255, 255, 255, 255));
+    fl_text_styled(FL_S("A"), (FlTextConfig) {
+                                  .font_id = font, .valign = FlTextVAlign_Top, .color = ui_color(255, 255, 255, 255) });
     fl_layout_end();
     ui_update_end(ctx, 1.0f / 60.0f);
 
@@ -458,7 +462,9 @@ UTEST(render, bitmap_font_baseline_sits_a_cell_below_the_box_top) {
     fl_layout_start(ID("bitmap_center_root"));
     fl_layout_configure((FlLayoutConfig) { .sizing = { .width = sizing_grow(), .height = sizing_fixed(row) },
                                            .child_alignment = ui_align(Left, Center) });
-    ui_text_styled(FL_S("A"), .font_id = font, .valign = FlTextVAlign_Center, .color = ui_color(255, 255, 255, 255));
+    fl_text_styled(
+        FL_S("A"),
+        (FlTextConfig) { .font_id = font, .valign = FlTextVAlign_Center, .color = ui_color(255, 255, 255, 255) });
     fl_layout_end();
     ui_update_end(ctx, 1.0f / 60.0f);
 
@@ -536,9 +542,12 @@ UTEST(render, text_letter_spacing_and_line_height_follow_the_scale) {
         ui_update_begin(ctx);
         fl_layout_start(ID("spaced_text_root"));
         fl_layout_configure((FlLayoutConfig) { .sizing = { .width = sizing_grow(), .height = sizing_grow() } });
-        ui_text_styled(FL_S("AA"), .font_id = font, .font_size = frames[i].font_size,
-                       .letter_spacing = frames[i].spacing, .line_height = frames[i].line_height,
-                       .color = ui_color(255, 255, 255, 255));
+        fl_text_styled(FL_S("AA"), (FlTextConfig) { .valign = FlTextVAlign_Center,
+                                                    .font_id = font,
+                                                    .font_size = frames[i].font_size,
+                                                    .letter_spacing = frames[i].spacing,
+                                                    .line_height = frames[i].line_height,
+                                                    .color = ui_color(255, 255, 255, 255) });
         fl_layout_end();
         ui_update_end(ctx, 1.0f / 60.0f);
 
@@ -715,33 +724,37 @@ static void emit_primitives_frame(int* utest_result, FlUiCtx* ctx, const Primiti
 
         // Gradient: the IR's gradient has no widget or Clay emitter, so this is the only path that reaches
         // RenderMask_ColorGradient.
-        painter_gradient_rect(p, (FlRect) { .x = 100.0f, .y = 400.0f, .w = 320.0f, .h = 200.0f },
-                              (FlCornerColors) { .top_left = ui_color(255, 0, 0, 255),
-                                                 .top_right = ui_color(0, 255, 0, 255),
-                                                 .bottom_left = ui_color(0, 0, 255, 255),
-                                                 .bottom_right = ui_color(255, 255, 0, 255) });
+        fl_painter_gradient_rect(100.0f, 400.0f, 320.0f, 200.0f,
+                                 (FlCornerColors) { .top_left = ui_color(255, 0, 0, 255),
+                                                    .top_right = ui_color(0, 255, 0, 255),
+                                                    .bottom_left = ui_color(0, 0, 255, 255),
+                                                    .bottom_right = ui_color(255, 255, 0, 255) });
 
         // Static image, drawn at native size.
-        ASSERT_TRUE_MSG(painter_image(p, (FlRect) { .x = 470.0f, .y = 400.0f, .w = 0.0f, .h = 0.0f },
-                                      (FlImageHandle)images->fg, (FlColor) { 255, 255, 255, 255 },
-                                      FlImageFilter_Linear),
-                        "painter_image: foreground not ready");
+        ASSERT_TRUE_MSG(fl_painter_image((FlPainterImage) { .x = 470.0f,
+                                                            .y = 400.0f,
+                                                            .w = 0.0f,
+                                                            .h = 0.0f,
+                                                            .image = (FlImageHandle)images->fg,
+                                                            .color = (FlColor) { 255, 255, 255, 255 },
+                                                            .filter = FlImageFilter_Linear }),
+                        "fl_painter_image: foreground not ready");
 
-        painter_dynamic_image(p, (FlPainterDynamicImage) { .x = 540.0f,
+        fl_painter_dynamic_image((FlPainterDynamicImage) { .x = 540.0f,
                                                            .y = 400.0f,
                                                            .image = images->dyn_rgba,
                                                            .color = ui_color(255, 255, 255, 255),
                                                            .filter = FlImageFilter_Linear });
 
         // Alpha-only dynamic image, colored by the tint.
-        painter_dynamic_image(p, (FlPainterDynamicImage) { .x = 620.0f,
-                                                           .y = 400.0f,
-                                                           .image = images->dyn_alpha,
-                                                           .color = ui_color(80, 220, 255, 255),
-                                                           .filter = FlImageFilter_Linear });
+        painter_dynamic_image_alpha(p, (FlPainterDynamicImage) { .x = 620.0f,
+                                                                 .y = 400.0f,
+                                                                 .image = images->dyn_alpha,
+                                                                 .color = ui_color(80, 220, 255, 255),
+                                                                 .filter = FlImageFilter_Linear });
 
         // Translucent painter rectangle, which blends with the background.
-        painter_rect(p, (FlRect) { .x = 760.0f, .y = 400.0f, .w = 260.0f, .h = 200.0f }, ui_color(255, 120, 0, 120));
+        fl_painter_rect(760.0f, 400.0f, 260.0f, 200.0f, ui_color(255, 120, 0, 120));
     }
     ui_update_end(ctx, 1.0f / 60.0f);
 }
@@ -812,8 +825,8 @@ UTEST(render, primitives_and_background_blend) {
     ASSERT_TRUE_MSG(wait_image_ready(bg_prev), "background (previous) image did not decode in time");
 
     // Dynamic images, for both the RGBA and the alpha-only conversion paths.
-    FlDynamicImage* dyn_rgba = dynamic_image_create(48, 48, s_arena);
-    FlDynamicImage* dyn_alpha = dynamic_image_create_alpha(48, 48, s_arena);
+    FlDynamicImage* dyn_rgba = fl_dynamic_image_create(48, 48, s_arena);
+    FlDynamicImage* dyn_alpha = fl_dynamic_image_create_alpha(48, 48, s_arena);
     ASSERT_TRUE_MSG(dyn_rgba != nullptr && dyn_alpha != nullptr, "dynamic image creation failed");
     fill_dynamic_rgba(dyn_rgba);
     fill_dynamic_alpha(dyn_alpha);

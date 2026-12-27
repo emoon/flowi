@@ -1,8 +1,16 @@
 #include "kb_route_fixture.h"
 #include <string.h>
+#include <flowi/ui/painter.h>
 #include <ui/painter.h>
 #include <ui/render_ir.h>
 #include <ui/text_spans.h>
+#include <ui/ui_private.h>
+
+typedef struct SpannedText {
+    FlString text;
+    const FlTextSpan* spans;
+    u32 span_count;
+} SpannedText;
 
 #include "fixtures/fonts/fixed_pitch_test_fonts.h"
 
@@ -116,10 +124,9 @@ static PainterRig rig_open(void) {
     rig.cache = font_cache_new(rig.arena);
     rig.mono = font_cache_load_font_memory(rig.cache, k_fixed_pitch_test_ttf, k_fixed_pitch_test_ttf_size, 16);
     rig.painter = painter_create(rig.arena);
-    painter_begin_frame(rig.painter, (PainterFrame) { .font_cache = rig.cache,
-                                                      .ui_scale = 1.0f,
-                                                      .text_scale = 1.0f,
-                                                      .state_arena = rig.arena });
+    painter_begin_frame(
+        rig.painter,
+        (PainterFrame) { .font_cache = rig.cache, .ui_scale = 1.0f, .text_scale = 1.0f, .state_arena = rig.arena });
     return rig;
 }
 
@@ -162,10 +169,14 @@ static Recorded record_span(const FlPaintSpan* span) {
 }
 
 static Recorded record_spans(PainterRig* rig, FlTextStyle style, SpannedText spanned) {
+    FlUiCtx ctx = { .painter = rig->painter };
+    FlUiCtx* prev = g_ui_ctx;
+    g_ui_ctx = &ctx;
     void* slot = nullptr;
     painter_scope_push(rig->painter, &slot);
-    painter_text_spans(rig->painter, 10.0f, 20.0f, spanned, style);
+    fl_painter_text_spans(10.0f, 20.0f, spanned.text, style, spanned.spans, spanned.span_count);
     painter_scope_pop(rig->painter);
+    g_ui_ctx = prev;
     return record_span((const FlPaintSpan*)slot);
 }
 
@@ -204,10 +215,14 @@ UTEST(text_spans, the_same_positions_as_text_styled) {
     const FlTextSpan spans[] = { { .len = 2, .color = k_red }, { .len = 3, .color = k_blue } };
     const Recorded rec = record_spans(&rig, style, (SpannedText) { text_of("abcde"), spans, 2 });
 
+    FlUiCtx ctx = { .painter = rig.painter };
+    FlUiCtx* prev = g_ui_ctx;
+    g_ui_ctx = &ctx;
     void* slot = nullptr;
     painter_scope_push(rig.painter, &slot);
-    painter_text_styled(rig.painter, 10.0f, 20.0f, text_of("abcde"), style, k_red);
+    fl_painter_text_styled(10.0f, 20.0f, text_of("abcde"), style, k_red);
     painter_scope_pop(rig.painter);
+    g_ui_ctx = prev;
     const FlPaintSpan* span = (const FlPaintSpan*)slot;
     const FlGlyph* glyphs = (const FlGlyph*)((const FlCmdTextRun*)((const FlCmdHeader*)span->first->ir + 1) + 1);
 
@@ -224,20 +239,23 @@ static u64 shape_misses(const KbRoute* route) {
 UTEST(text_spans, drawing_the_same_line_with_other_spans_shapes_it_once) {
     KbRoute route = kb_route_open();
     Painter* p = painter_create(route.arena);
-    painter_begin_frame(p, (PainterFrame) { .font_cache = route.cache,
-                                            .ui_scale = 1.0f,
-                                            .text_scale = 1.0f,
-                                            .state_arena = route.arena });
+    painter_begin_frame(
+        p,
+        (PainterFrame) { .font_cache = route.cache, .ui_scale = 1.0f, .text_scale = 1.0f, .state_arena = route.arena });
     const FlTextStyle style = { .font_id = route.roboto, .font_size = 13.0f };
     const FlTextSpan first[] = { { .len = 2, .color = k_red } };
     const FlTextSpan second[] = { { .len = 4, .color = k_blue } };
 
+    FlUiCtx ctx = { .painter = p };
+    FlUiCtx* prev = g_ui_ctx;
+    g_ui_ctx = &ctx;
     void* slot = nullptr;
     painter_scope_push(p, &slot);
-    painter_text_spans(p, 0.0f, 0.0f, (SpannedText) { text_of("AVAVAV"), first, 1 }, style);
+    fl_painter_text_spans(0.0f, 0.0f, text_of("AVAVAV"), style, first, 1);
     const u64 after_first = shape_misses(&route);
-    painter_text_spans(p, 0.0f, 20.0f, (SpannedText) { text_of("AVAVAV"), second, 1 }, style);
+    fl_painter_text_spans(0.0f, 20.0f, text_of("AVAVAV"), style, second, 1);
     painter_scope_pop(p);
+    g_ui_ctx = prev;
 
     ASSERT_EQ(after_first, 1ULL);
     ASSERT_EQ(shape_misses(&route), 1ULL);

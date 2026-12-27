@@ -40,7 +40,7 @@ static FlColor toggle_border_color(const FlThemeColors* theme, ItemState* item, 
 
 static void toggle_label(FlString label, bool show, FlColor color) {
     if (show && label.length > 0) {
-        ui_text_styled(label, .valign = FlTextVAlign_Center, .color = color);
+        fl_text_styled(label, (FlTextConfig) { .valign = FlTextVAlign_Center, .color = color });
     }
 }
 
@@ -80,7 +80,7 @@ static void checkbox_draw_mark(f32 check_anim_t, float mark_base) {
     FlColor checkmark_color = (FlColor) { 0, 0, 0, 255 }; // Dark checkmark on accent background
     float checkmark_size = mark_base * check_anim_t;
     ui_layout_area(.sizing = { sizing_fixed(checkmark_size), sizing_fixed(checkmark_size) }) {
-        ui_image(g_ui_ctx->shared->icons[FlIcon_Checkmark], .color = checkmark_color);
+        fl_image(g_ui_ctx->shared->icons[FlIcon_Checkmark], (FlImageOpts) { .color = checkmark_color });
     }
 }
 
@@ -395,7 +395,7 @@ FlSignal ui_pill_impl(FlString label, bool* selected, FlWidgetConfig cfg) {
                       .child_alignment = ui_align(Center, Center),
                       .color = s.bg_color,
                       .border = fl_border(s.border_color, FlBorderWidth_Medium)) {
-        ui_text_styled_impl(label, (FlTextConfig) { .color = s.text_color, .valign = FlTextVAlign_Center });
+        fl_text_styled(label, (FlTextConfig) { .color = s.text_color, .valign = FlTextVAlign_Center });
     }
 
     return s.signal;
@@ -420,7 +420,7 @@ FlSignal ui_chip_impl(FlString label, bool* selected, FlWidgetConfig cfg) {
                       .child_alignment = ui_align(Center, Center),
                       .color = s.bg_color,
                       .border = fl_border(s.border_color, FlBorderWidth_Thin)) {
-        ui_text_styled_impl(label, (FlTextConfig) { .color = s.text_color, .valign = FlTextVAlign_Center });
+        fl_text_styled(label, (FlTextConfig) { .color = s.text_color, .valign = FlTextVAlign_Center });
     }
 
     return s.signal;

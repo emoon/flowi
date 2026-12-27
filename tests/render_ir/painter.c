@@ -49,23 +49,22 @@ static void expect_scaled_bars(int* utest_result, const FlCmdHeader* h) {
 }
 
 // Paints one of each optional-tier primitive inside the open scope.
-static void paint_optional_tier_shapes(Painter* p) {
+static void paint_optional_tier_shapes(void) {
     FlColor color = { 200, 100, 50, 255 };
     FlColor border = { 1, 2, 3, 4 };
     FlPolyPoint pts[2] = { { 1.0f, 2.0f, 1.0f }, { 3.0f, 4.0f, 0.25f } };
-    painter_polyline(p, pts, 2,
-                     (FlPolylineStyle) { .stroke = { .width = 1.5f, .color = color },
-                                         .flags = FlPolylineFlags_filled,
-                                         .fill_color = border,
-                                         .baseline_y = 50.0f });
-    painter_arc(p, (FlVec2) { .x = 10.0f, .y = 20.0f }, 30.0f, 1.0f, 2.5f,
-                (FlStroke) { .width = 5.0f, .color = color });
-    painter_circle_bordered(
-        p, (FlVec2) { .x = 1.0f, .y = 2.0f }, 3.0f, color,
+    fl_painter_polyline(pts, 2,
+                        (FlPolylineStyle) { .stroke = { .width = 1.5f, .color = color },
+                                            .flags = FlPolylineFlags_filled,
+                                            .fill_color = border,
+                                            .baseline_y = 50.0f });
+    fl_painter_arc(10.0f, 20.0f, 30.0f, 1.0f, 2.5f, (FlStroke) { .width = 5.0f, .color = color });
+    fl_painter_circle_bordered(
+        1.0f, 2.0f, 3.0f, color,
         (FlStroke) { .width = 0.5f, .color = border, .dash = { .dash_len = 1.5f, .gap_len = 2.5f } });
-    painter_diamond(p, (FlVec2) { .x = 4.0f, .y = 5.0f }, (FlVec2) { .x = 6.0f, .y = 7.0f }, color);
+    fl_painter_diamond(4.0f, 5.0f, 6.0f, 7.0f, color);
     FlBar in_bars[2] = { { 0.0f, 2.0f, 10.0f }, { 3.0f, 2.0f, -4.0f } };
-    painter_bars(p, 100.0f, in_bars, 2, color);
+    fl_painter_bars(100.0f, in_bars, 2, color);
 }
 
 UTEST(render_ir, painter_shapes_scale_at_emit) {
@@ -76,7 +75,7 @@ UTEST(render_ir, painter_shapes_scale_at_emit) {
     // One painting scope, without Clay. The painter attaches the span to this local customData slot.
     void* slot = nullptr;
     painter_scope_push(p, &slot);
-    paint_optional_tier_shapes(p);
+    paint_optional_tier_shapes();
     painter_scope_pop(p);
 
     // The scope's span is one segment, because the primitives are consecutive with no child paint between them.
@@ -109,27 +108,27 @@ typedef struct EffectScene {
     void* sibling;
 } EffectScene;
 
-static void paint_square(Painter* p, float size, FlColor color) {
-    painter_rect(p, rect_xywh(0.0f, 0.0f, size, size), color);
+static void paint_square(float size, FlColor color) {
+    fl_painter_rect(0.0f, 0.0f, size, size, color);
 }
 
 static void record_effect_scene(Painter* p, EffectScene* scene, FlEffect shadow, FlColor color) {
     painter_scope_push(p, &scene->outer);
-    painter_set_effect(p, shadow);
-    paint_square(p, 10.0f, color);
-    painter_hline(p, 0.0f, 12.0f, 10.0f, color);
+    fl_painter_set_effect(shadow);
+    paint_square(10.0f, color);
+    fl_painter_hline(0.0f, 12.0f, 10.0f, color);
 
     painter_scope_push(p, &scene->child);
-    paint_square(p, 4.0f, color);
+    paint_square(4.0f, color);
     painter_scope_pop(p);
 
-    painter_circle(p, (FlVec2) { .x = 1.0f, .y = 1.0f }, 2.0f, color);
-    painter_set_effect(p, (FlEffect) { 0 });
-    paint_square(p, 2.0f, color);
+    fl_painter_circle(1.0f, 1.0f, 2.0f, color);
+    fl_painter_set_effect((FlEffect) { 0 });
+    paint_square(2.0f, color);
     painter_scope_pop(p);
 
     painter_scope_push(p, &scene->sibling);
-    paint_square(p, 3.0f, color);
+    paint_square(3.0f, color);
     painter_scope_pop(p);
 }
 
@@ -194,12 +193,12 @@ UTEST(render_ir, painter_effect_is_scoped_state) {
     // IR arena, which invalidates every record read above.
     void* leaked_slot = nullptr;
     painter_scope_push(p, &leaked_slot);
-    painter_set_effect(p, shadow);
+    fl_painter_set_effect(shadow);
     painter_begin_frame(p, test_frame(arena, nullptr, 1.0f, 1.0f));
 
     void* next_frame_slot = nullptr;
     painter_scope_push(p, &next_frame_slot);
-    paint_square(p, 5.0f, color);
+    paint_square(5.0f, color);
     painter_scope_pop(p);
 
     IR_EXPECT(expect_scope_without_effect, next_frame_slot, "the next frame recorded its own span",
@@ -242,11 +241,11 @@ UTEST(render_ir, painter_rect_styled_emits_per_corner_radius_and_gradient) {
     void* slot = nullptr;
     painter_scope_push(p, &slot);
     // The limiter meter: rounded top, square bottom, vertical gradient.
-    painter_set_effect(p, (FlEffect) { .kind = FlEffectKind_Glow, .color = { 9, 9, 9, 255 }, .blur = 3.0f });
-    painter_rect_styled(p, rect_xywh(10.0f, 20.0f, 30.0f, 40.0f),
-                        (FlRectConfig) { .radius = { 5.0f, 6.0f, 0.0f, 0.0f }, .corner = { tl, tr, bl, br } });
-    painter_set_effect(p, (FlEffect) { 0 });
-    painter_rect_rounded(p, rect_xywh(0.0f, 0.0f, 8.0f, 8.0f), 3.0f, tl);
+    fl_painter_set_effect((FlEffect) { .kind = FlEffectKind_Glow, .color = { 9, 9, 9, 255 }, .blur = 3.0f });
+    fl_painter_rect_styled(10.0f, 20.0f, 30.0f, 40.0f,
+                           (FlRectConfig) { .radius = { 5.0f, 6.0f, 0.0f, 0.0f }, .corner = { tl, tr, bl, br } });
+    fl_painter_set_effect((FlEffect) { 0 });
+    fl_painter_rect_rounded(0.0f, 0.0f, 8.0f, 8.0f, 3.0f, tl);
     painter_scope_pop(p);
 
     const FlCmdHeader* h = span_first_record(slot);
@@ -278,7 +277,7 @@ UTEST(render_ir, painter_image_sub_emits_source_rect_and_scaled_dst) {
 
     void* slot = nullptr;
     painter_scope_push(p, &slot);
-    painter_set_effect(p, (FlEffect) { .kind = FlEffectKind_Glow, .color = { 1, 2, 3, 4 }, .blur = 6.0f });
+    fl_painter_set_effect((FlEffect) { .kind = FlEffectKind_Glow, .color = { 1, 2, 3, 4 }, .blur = 6.0f });
     const FlImageSub sub = { .dx = 3.0f,
                              .dy = 4.0f,
                              .dw = 12.0f,
@@ -289,7 +288,7 @@ UTEST(render_ir, painter_image_sub_emits_source_rect_and_scaled_dst) {
                              .sh = 3.0f,
                              .image = (FlImageHandle)1234,
                              .color = ui_color(10, 20, 30, 40) };
-    ASSERT_TRUE_MSG(painter_image_sub(p, sub), "painter_image_sub records for a ready image");
+    ASSERT_TRUE_MSG(fl_painter_image_sub(sub), "fl_painter_image_sub records for a ready image");
     painter_scope_pop(p);
 
     const FlCmdHeader* h = span_first_record(slot);
@@ -332,8 +331,8 @@ UTEST(render_ir, painter_lines_emit_snapped_core_fill_rect) {
     void* slot = nullptr;
     painter_scope_push(p, &slot);
     FlColor col = { 200, 100, 50, 255 };
-    painter_hline(p, 4.0f, 10.0f, 100.0f, col);
-    painter_vline(p, 20.0f, 5.0f, 80.0f, col);
+    fl_painter_hline(4.0f, 10.0f, 100.0f, col);
+    fl_painter_vline(20.0f, 5.0f, 80.0f, col);
     painter_scope_pop(p);
 
     const FlCmdHeader* h = span_first_record(slot);
@@ -366,12 +365,12 @@ UTEST(render_ir, snapped_line_splice_rounds_at_fractional_origin) {
 
     void* snapped_slot = nullptr;
     painter_scope_push(p, &snapped_slot);
-    painter_hline(p, 0.0f, 0.0f, 100.0f, col); // element-local rect {0,0,100,1}, snap-tagged
+    fl_painter_hline(0.0f, 0.0f, 100.0f, col); // element-local rect {0,0,100,1}, snap-tagged
     painter_scope_pop(p);
 
     void* plain_slot = nullptr;
     painter_scope_push(p, &plain_slot);
-    painter_rect(p, rect_xywh(0.0f, 0.0f, 100.0f, 1.0f), col); // element-local rect {0,0,100,1}, not tagged
+    fl_painter_rect(0.0f, 0.0f, 100.0f, 1.0f, col); // element-local rect {0,0,100,1}, not tagged
     painter_scope_pop(p);
 
     // A fractional element origin, as a fractional scroll offset produces.
@@ -424,11 +423,11 @@ UTEST(render_ir, painter_span_nesting_splits_segments) {
     void* slot_child = nullptr;
 
     painter_scope_push(p, &slot_parent);
-    painter_rect(p, rect_xywh(1.0f, 0.0f, 1.0f, 1.0f), col); // parent record A (x == 1)
+    fl_painter_rect(1.0f, 0.0f, 1.0f, 1.0f, col); // parent record A (x == 1)
     painter_scope_push(p, &slot_child);
-    painter_rect(p, rect_xywh(2.0f, 0.0f, 1.0f, 1.0f), col); // child record  (x == 2), interrupts the parent's run
+    fl_painter_rect(2.0f, 0.0f, 1.0f, 1.0f, col); // child record  (x == 2), interrupts the parent's run
     painter_scope_pop(p);
-    painter_rect(p, rect_xywh(3.0f, 0.0f, 1.0f, 1.0f), col); // parent record B (x == 3)
+    fl_painter_rect(3.0f, 0.0f, 1.0f, 1.0f, col); // parent record B (x == 3)
     painter_scope_pop(p);
 
     const FlPaintSpan* parent = (const FlPaintSpan*)slot_parent;
@@ -457,9 +456,14 @@ UTEST(render_ir, painter_image_filter_propagates) {
 
     void* slot_img = nullptr;
     painter_scope_push(p, &slot_img);
-    ASSERT_TRUE_MSG(painter_image(p, rect_xywh(0.0f, 0.0f, 16.0f, 16.0f), (FlImageHandle)1234,
-                                  ui_color(255, 255, 255, 255), FlImageFilter_Nearest),
-                    "painter_image records for a ready image");
+    ASSERT_TRUE_MSG(fl_painter_image((FlPainterImage) { .x = 0.0f,
+                                                        .y = 0.0f,
+                                                        .w = 16.0f,
+                                                        .h = 16.0f,
+                                                        .image = (FlImageHandle)1234,
+                                                        .color = ui_color(255, 255, 255, 255),
+                                                        .filter = FlImageFilter_Nearest }),
+                    "fl_painter_image records for a ready image");
     painter_scope_pop(p);
 
     const FlCmdHeader* h_img = span_first_record(slot_img);
@@ -484,7 +488,7 @@ UTEST(render_ir, painter_image_filter_propagates) {
         .color = ui_color(255, 255, 255, 255),
         .filter = FlImageFilter_Nearest,
     };
-    ASSERT_TRUE_MSG(painter_image_sub(p, sub), "painter_image_sub records for a ready image");
+    ASSERT_TRUE_MSG(fl_painter_image_sub(sub), "fl_painter_image_sub records for a ready image");
     painter_scope_pop(p);
 
     const FlCmdHeader* h_sub = span_first_record(slot_sub);
@@ -501,7 +505,11 @@ UTEST(render_ir, painter_image_filter_propagates) {
 static const FlCmdImage* record_single_dynamic_image(Painter* p, FlPainterDynamicImage draw) {
     void* slot = nullptr;
     painter_scope_push(p, &slot);
-    painter_dynamic_image(p, draw);
+    if (draw.image != nullptr && draw.image->is_alpha_only) {
+        painter_dynamic_image_alpha(p, draw);
+    } else {
+        fl_painter_dynamic_image(draw);
+    }
     painter_scope_pop(p);
     const FlCmdHeader* h = span_first_record(slot);
     if (h == nullptr || h->kind != FlCmd_Image) {
@@ -660,6 +668,8 @@ static void expect_aspect_rounded_and_stroke(int* utest_result, const FlCmdHeade
 UTEST(render_ir, painter_corner_radius_respects_pixel_aspect) {
     FlArena* arena = arena_new();
     Painter* p = painter_create(arena);
+    FlUiCtx scoped_ctx;
+    FlUiCtx* prev_ctx = test_painter_bind(&scoped_ctx, p);
     const FlColor white = ui_color(255, 255, 255, 255);
     const FlStroke stroke = { .width = 2.0f, .color = white };
 
@@ -667,8 +677,8 @@ UTEST(render_ir, painter_corner_radius_respects_pixel_aspect) {
         p, (PainterFrame) { .ui_scale = 2.0f, .text_scale = 2.0f, .pixel_aspect = 0.5f, .state_arena = arena });
     void* narrow_slot = nullptr;
     painter_scope_push(p, &narrow_slot);
-    painter_rect_rounded(p, rect_xywh(10.0f, 10.0f, 20.0f, 20.0f), 8.0f, white);
-    painter_rect_stroke(p, rect_xywh(10.0f, 10.0f, 20.0f, 20.0f), 8.0f, stroke);
+    fl_painter_rect_rounded(10.0f, 10.0f, 20.0f, 20.0f, 8.0f, white);
+    fl_painter_rect_rounded_stroke(10.0f, 10.0f, 20.0f, 20.0f, 8.0f, stroke);
     painter_scope_pop(p);
     expect_aspect_rounded_and_stroke(
         utest_result, span_first_record(narrow_slot),
@@ -678,9 +688,10 @@ UTEST(render_ir, painter_corner_radius_respects_pixel_aspect) {
         p, (PainterFrame) { .ui_scale = 1.0f, .text_scale = 1.0f, .pixel_aspect = 2.0f, .state_arena = arena });
     void* wide_slot = nullptr;
     painter_scope_push(p, &wide_slot);
-    painter_rect_rounded(p, rect_xywh(10.0f, 10.0f, 20.0f, 20.0f), 8.0f, white);
-    painter_rect_stroke(p, rect_xywh(10.0f, 10.0f, 20.0f, 20.0f), 8.0f, stroke);
+    fl_painter_rect_rounded(10.0f, 10.0f, 20.0f, 20.0f, 8.0f, white);
+    fl_painter_rect_rounded_stroke(10.0f, 10.0f, 20.0f, 20.0f, 8.0f, stroke);
     painter_scope_pop(p);
+    g_ui_ctx = prev_ctx;
     expect_aspect_rounded_and_stroke(
         utest_result, span_first_record(wide_slot),
         (AspectRectExpect) { .rect = rect_xywh(20.0f, 10.0f, 40.0f, 20.0f), .radius = 8.0f, .wx = 4.0f, .wy = 2.0f });
@@ -693,9 +704,9 @@ static const FlCmdTextRun* record_painter_text_run(Painter* p, FlFontId font, Fl
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
         painter_scope_push(p, &slot);
         if (use_styled) {
-            painter_text_styled(p, 4.0f, 4.0f, FL_S("Hi"), styled, ui_color(255, 255, 255, 255));
+            fl_painter_text_styled(4.0f, 4.0f, FL_S("Hi"), styled, ui_color(255, 255, 255, 255));
         } else {
-            painter_text(p, 4.0f, 4.0f, FL_S("Hi"), font, ui_color(255, 255, 255, 255));
+            fl_painter_text(4.0f, 4.0f, FL_S("Hi"), font, ui_color(255, 255, 255, 255));
         }
         painter_scope_pop(p);
     }
@@ -741,10 +752,14 @@ static void check_text_fractional_spacing(int* utest_result, FlUiCtx* ctx, FlFon
     ASSERT_NEAR_MSG((double)painted_gap_px, 1.5, 0.01, "painter_text_styled applies fractional spacing * pa");
     ASSERT_NEAR_MSG((double)measured_gap_px, 1.5, 0.01, "fl_text_measure matches painter_text_styled gap");
     ui_layout_area_id(ID("lt_plain"), .sizing = { sizing_fit(), sizing_fit() }) {
-        ui_text_styled(FL_S("Hi"), .font_id = font, .font_size = 16, .letter_spacing = 0);
+        fl_text_styled(
+            FL_S("Hi"),
+            (FlTextConfig) { .valign = FlTextVAlign_Center, .font_id = font, .font_size = 16, .letter_spacing = 0 });
     }
     ui_layout_area_id(ID("lt_spaced"), .sizing = { sizing_fit(), sizing_fit() }) {
-        ui_text_styled(FL_S("Hi"), .font_id = font, .font_size = 16, .letter_spacing = 1);
+        fl_text_styled(
+            FL_S("Hi"),
+            (FlTextConfig) { .valign = FlTextVAlign_Center, .font_id = font, .font_size = 16, .letter_spacing = 1 });
     }
     ui_update_end(ctx, 1.0f / 60.0f);
     FlRect lt0 = { 0 };

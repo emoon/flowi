@@ -328,7 +328,7 @@ static void inspector_emit_frame(FlUiCtx* ctx, bool with_elements, FlImageHandle
         if (with_elements) {
             ui_layout_area_id(ID("pin_rect"), .sizing = { sizing_fixed(100), sizing_fixed(40) },
                               .color = ui_color(40, 200, 60, 255), .radius = corner_radius(6)) {
-                ui_text(FL_S("Hi"));
+                fl_text_emit(FL_S("Hi"));
             }
             ui_layout_area_id(ID("pin_border"), .sizing = { sizing_fixed(60), sizing_fixed(20) },
                               .border = { .color = ui_color(220, 200, 60, 255),

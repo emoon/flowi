@@ -46,7 +46,7 @@ static void clay_border_to_ir(FlArena* arena, const Clay_RenderCommand* cmd) {
 
 static void clay_image_to_ir(FlArena* arena, const Clay_RenderCommand* cmd) {
     const Clay_ImageRenderData* image = &cmd->renderData.image;
-    // ui_image_impl / ui_dynamic_image_impl stash an FlImageSource descriptor in Clay's imageData slot.
+    // fl_image / fl_dynamic_image stash an FlImageSource descriptor in Clay's imageData slot.
     const FlImageSource* source = (const FlImageSource*)image->imageData;
     if (source == nullptr) {
         return;

@@ -321,8 +321,8 @@ UTEST(render, public_widget_api_smoke) {
         fl_dropdown(FL_S("Quality"), &dropdown_open, dropdown_opts, 2, &dropdown_sel);
         clicked[6] = fl_tab_bar(tabs, 2, &tab_sel);
         clicked[7] = fl_link(FL_S("Click here")).clicked;
-        fl_image(0, (FlImageOpts) { .color = ui_color(255, 255, 255,
-                                                      255) }); // the handle is invalid, so ui_image_impl does nothing
+        fl_image(0, (FlImageOpts) {
+                        .color = ui_color(255, 255, 255, 255) }); // the handle is invalid, so fl_image does nothing
         fl_dynamic_image(&dyn, (FlImageOpts) { .color = ui_color(255, 255, 255, 255) });
         fl_spacer(8.0f);
         fl_spacer_h(8.0f);

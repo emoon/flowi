@@ -187,7 +187,9 @@ static void scene_text_elided(FlUiCtx* ctx, int n) {
     for (int i = 0; i < n; i++) {
         fl_layout_start(ID_INT("scene_text_elided_box", i));
         fl_layout_configure((FlLayoutConfig) { .sizing = { sizing_fixed(64), sizing_fixed(20) } });
-        ui_text_styled(label, .color = white, .no_wrap = true, .overflow = FlOverflow_Elide);
+        fl_text_styled(
+            label, (FlTextConfig) {
+                       .valign = FlTextVAlign_Center, .color = white, .no_wrap = true, .overflow = FlOverflow_Elide });
         fl_layout_end();
     }
     fl_layout_end();
@@ -265,12 +267,16 @@ static ImageHandle s_dyn_image
 static void scene_dyn_images(FlUiCtx* ctx, int n) {
     ui_update_begin(ctx);
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
-        Painter* p = ctx->painter;
         for (int i = 0; i < n; i++) {
             const float x = (float)((i % 60) * 20); // a grid 60 wide of 16px draws, all on screen within 1920x1080
             const float y = (float)((i / 60) * 20);
-            painter_image(p, (FlRect) { .x = x, .y = y, .w = 16.0f, .h = 16.0f }, (FlImageHandle)s_dyn_image,
-                          (FlColor) { 255, 255, 255, 255 }, FlImageFilter_Linear);
+            fl_painter_image((FlPainterImage) { .x = x,
+                                                .y = y,
+                                                .w = 16.0f,
+                                                .h = 16.0f,
+                                                .image = (FlImageHandle)s_dyn_image,
+                                                .color = (FlColor) { 255, 255, 255, 255 },
+                                                .filter = FlImageFilter_Linear });
         }
     }
     ui_update_end(ctx, 1.0f / 60.0f);
@@ -310,7 +316,7 @@ UTEST(perf_fence, scene_dyn_images) {
                    .radius = corner_radius(8))
 
 static void gallery_section_header(FlString title) {
-    ui_text_styled(title, .color = ui_color(150, 200, 255, 255));
+    fl_text_styled(title, (FlTextConfig) { .valign = FlTextVAlign_Center, .color = ui_color(150, 200, 255, 255) });
 }
 
 #define GALLERY_MAX_LIST_ROWS 512
@@ -393,7 +399,7 @@ static void gallery_basic_sections(GalleryState* g) {
         gallery_section_header(FL_S("Button"));
         ui_button(FL_S("Click me"));
         const int clen = snprintf(g->clicked_buf, sizeof(g->clicked_buf), "Clicked %d times", g->clicks);
-        ui_text((FlString) { .data = g->clicked_buf, .length = (u32)clen });
+        fl_text_emit((FlString) { .data = g->clicked_buf, .length = (u32)clen });
     }
     GALLERY_SECTION {
         gallery_section_header(FL_S("Checkbox"));
@@ -445,12 +451,13 @@ static void gallery_overlay_sections(void) {
     }
     GALLERY_SECTION {
         gallery_section_header(FL_S("Context menu"));
-        ui_text(FL_S("Right-click inside the panel below."));
+        fl_text_emit(FL_S("Right-click inside the panel below."));
         ui_menu_region(ID("ctx_region"), ID("ctx_menu")) {
             ui_layout_area(.sizing = { .width = sizing_grow() }, .padding = padding_all(24),
                            .color = ui_color(44, 46, 56, 255), .radius = corner_radius(6),
                            .direction = LayoutDirection_TopToBottom) {
-                ui_text_styled(FL_S("Right-click here"), .color = ui_color(150, 200, 255, 255));
+                fl_text_styled(FL_S("Right-click here"),
+                               (FlTextConfig) { .valign = FlTextVAlign_Center, .color = ui_color(150, 200, 255, 255) });
             }
         }
     }
@@ -468,7 +475,7 @@ static void gallery_list_sections(GalleryState* g) {
                 fl_list_item_begin(s_gallery_list_ids[i]);
                 ui_layout_area(.sizing = { .width = sizing_grow() }, .padding = padding_all(6),
                                .radius = corner_radius(4)) {
-                    ui_text(s_gallery_list_labels[i]);
+                    fl_text_emit(s_gallery_list_labels[i]);
                 }
                 fl_list_item_end();
             }
@@ -525,7 +532,8 @@ static void scene_widget_gallery(FlUiCtx* ctx, int n) {
 
         ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() },
                        .direction = LayoutDirection_TopToBottom, .child_gap = 16, .padding = padding_all(24)) {
-            ui_text_styled(FL_S("flowi — Widget Gallery"), .color = ui_color(235, 235, 245, 255));
+            fl_text_styled(FL_S("flowi — Widget Gallery"),
+                           (FlTextConfig) { .valign = FlTextVAlign_Center, .color = ui_color(235, 235, 245, 255) });
 
             ui_scroll_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() },
                            .direction = LayoutDirection_TopToBottom, .child_gap = 16, .show_scrollbar = true,

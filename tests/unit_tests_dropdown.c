@@ -109,7 +109,7 @@ UTEST(dropdown, trigger_geometry_follows_config) {
 
     // A trigger sized by padding fits around its label, so it needs text metrics. This uses the built-in 8x8
     // font.
-    ui_font_set(font_cache_load_default_font(ctx->shared->font_cache, 1));
+    fl_font_set(font_cache_load_default_font(ctx->shared->font_cache, 1));
 
     FlString opts[2] = { FL_S("Sine"), FL_S("Saw") };
     bool is_open = false;
@@ -1260,7 +1260,7 @@ static void autoclose_popup_frame(void* user_data) {
                      .capture_input = true) {
                 ui_layout_area(.sizing = { sizing_fixed(200.0f), sizing_fit() },
                                .direction = LayoutDirection_TopToBottom, .padding = padding_all(20), .child_gap = 10) {
-                    ui_text(FL_S("Static info"));
+                    fl_text_emit(FL_S("Static info"));
                     ui_button(FL_S("AcPopBtn"));
                 }
             }

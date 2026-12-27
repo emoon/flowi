@@ -101,7 +101,7 @@ static void header_draw_chevron(bool expanded, float icon_size, FlColor color) {
     ui_layout_area(.sizing = { sizing_fixed(icon_size), sizing_fixed(icon_size) },
                    .child_alignment = ui_align(Center, Center)) {
         if (ready) {
-            ui_image(handle, .color = color, .fill_container = true);
+            fl_image(handle, (FlImageOpts) { .color = color, .fill_container = true });
         } else {
             ui_draw_stepped_chevron(expanded ? UiChevronDir_Down : UiChevronDir_Right, icon_size, icon_size,
                                     (int)floorf(icon_size * 0.25f), color);
@@ -113,9 +113,8 @@ static void header_draw_label(FlString label, u16 font_size, FlColor color) {
     if (label.length == 0) {
         return;
     }
-    ui_text_styled_impl(
-        label,
-        (FlTextConfig) { .font_size = font_size, .color = color, .valign = FlTextVAlign_Center, .no_wrap = true });
+    fl_text_styled(label, (FlTextConfig) {
+                              .font_size = font_size, .color = color, .valign = FlTextVAlign_Center, .no_wrap = true });
 }
 
 FlSignal fl_collapsible_header_impl(FlString label, bool expanded, FlCollapsibleHeaderConfig cfg) {

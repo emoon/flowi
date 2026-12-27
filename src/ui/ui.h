@@ -5,14 +5,17 @@
 #include <core/types.h>
 #include <flowi/ui/background.h>    // @generated fl_background_* prototypes (api_gen)
 #include <flowi/ui/cursor.h>        // @generated FlCursor / FlCursorShape (api_gen)
+#include <flowi/ui/dynamic_image.h> // @generated fl_dynamic_image* prototypes (api_gen)
 #include <flowi/ui/element_state.h> // @generated FlElementState (api_gen)
 #include <flowi/ui/feedback.h>
+#include <flowi/ui/font.h>       // @generated fl_font_* prototypes (api_gen)
 #include <flowi/ui/frame.h>      // @generated fl_frame_* prototypes (api_gen)
-#include <flowi/ui/image.h>      // @generated FlImageOpts (api_gen)
+#include <flowi/ui/image.h>      // @generated FlImageOpts / fl_image* prototypes (api_gen)
 #include <flowi/ui/item_flags.h> // @generated FlItemFlags (api_gen)
 #include <flowi/ui/key.h>        // @generated FlKey (api_gen)
 #include <flowi/ui/nav.h>
 #include <flowi/ui/signal.h>        // @generated FlSignal (api_gen)
+#include <flowi/ui/text.h>          // @generated fl_text_* prototypes (api_gen)
 #include <flowi/ui/text_config.h>   // @generated FlTextConfig (api_gen)
 #include <flowi/ui/theme.h>         // @generated FlThemeColors (api_gen)
 #include <flowi/ui/widget_config.h> // @generated FlWidgetConfig / FlSliderConfig / ... (api_gen)
@@ -40,37 +43,13 @@ FlSignal ui_button_impl(FlString string, FlWidgetConfig cfg);
 FlSignal ui_button_with_image_impl(FlString text, ImageHandle image, FlWidgetConfig cfg);
 #define ui_button_with_image(text, image, ...) ui_button_with_image_impl(text, image, (FlWidgetConfig) { __VA_ARGS__ })
 
-void ui_image_impl(ImageHandle handle, FlImageOpts opts);
-#define ui_image(handle, ...) ui_image_impl(handle, (FlImageOpts) { __VA_ARGS__ });
-
-void ui_dynamic_image_impl(FlDynamicImage* image, FlImageOpts opts);
-#define ui_dynamic_image(image, ...) ui_dynamic_image_impl(image, (FlImageOpts) { __VA_ARGS__ })
-
 // fl_icon_get / fl_icon_load are public fl_* symbols defined in ui.c against the generated
 // <flowi/ui/icon.h> prototypes. FlIcon is the toolkit-chrome icon set; index shared->icons[] with
 // FlIcon_* directly.
 
-void ui_text(FlString text);
-
-void ui_text_styled_impl(FlString text, FlTextConfig config);
-#define ui_text_styled(text, ...) \
-    ui_text_styled_impl(text, (FlTextConfig) { .valign = FlTextVAlign_Center, __VA_ARGS__ })
-
-// Load a font at default_size (authored px; 0 selects a built-in default). The handle keeps that authored
-// size. The current text scale is applied per draw and is not baked in here, so the font follows a later
-// ui_set_scale. Per-size glyph atlases are realized lazily on first use.
-FlFontId ui_font_load(FlVfsMount* mount, FlString relative_path, u16 default_size);
-
-// fl_font_load_default / fl_font_load_fallback / fl_font_style_register / fl_font_style_set are public
-// fl_* symbols defined in ui.c against the generated <flowi/ui/font.h> prototypes.
-
-void ui_font_set(FlFontId font);
-
+// Public fl_font_* symbols are defined in ui_font.c against the generated <flowi/ui/font.h> prototypes.
+// Blocks until font_id finishes loading.
 void ui_font_wait_load(FlFontId font_id);
-bool ui_font_is_loaded(FlFontId id);
-// Opt-in load barrier: pump I/O until every kicked-off font has its metrics ready (or failed), so setup can
-// load several fonts and sync once before the first rendered frame. Returns false if any font failed.
-bool ui_font_ensure_loaded(void);
 
 FlSignal ui_widget_behavior(FlLayoutId id, FlWidgetConfig cfg);
 

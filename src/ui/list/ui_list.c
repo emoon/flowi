@@ -430,7 +430,7 @@ FlListResult list_end_impl(FlListContext* self) {
 // Declarative face (CONTEXT.md `## Lists`). One call runs the whole list on the shared core (begin/item/end): the
 // core reads ids and labels straight from the descriptors, and the visible window emits an icon + label per row.
 
-// The row's leading icon: a fixed square sized to the row so the icon scales uniformly; ui_image_impl draws nothing
+// The row's leading icon: a fixed square sized to the row so the icon scales uniformly; fl_image draws nothing
 // for a not-ready / invalid handle, so a still-loading icon just leaves the box empty (no layout jump).
 static void list_decl_icon(const FlListItem* it, f32 row_height) {
     f32 icon_side = row_height - LIST_DECL_ICON_INSET * 2.0f;
@@ -441,7 +441,7 @@ static void list_decl_icon(const FlListItem* it, f32 row_height) {
     fl_layout_configure((FlLayoutConfig) {
         .sizing = { sizing_fixed(icon_side), sizing_fixed(icon_side) },
     });
-    ui_image_impl((ImageHandle)it->icon, (FlImageOpts) { .fill_container = true });
+    fl_image((ImageHandle)it->icon, (FlImageOpts) { .fill_container = true });
     fl_layout_end();
 }
 
@@ -459,7 +459,8 @@ static void list_decl_row_content(const FlListItem* it, f32 row_height) {
     if (it->icon != FL_IMAGE_HANDLE_INVALID) {
         list_decl_icon(it, row_height);
     }
-    ui_text_styled(it->label, .color = fl_theme_colors()->text.primary);
+    fl_text_styled(it->label,
+                   (FlTextConfig) { .valign = FlTextVAlign_Center, .color = fl_theme_colors()->text.primary });
     fl_layout_end();
 }
 

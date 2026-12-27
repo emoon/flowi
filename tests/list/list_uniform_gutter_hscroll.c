@@ -85,8 +85,8 @@ static void emit_split_row_contents(u32 row, const SplitFrameInput* in, SplitFra
 
     fl_list_uniform_item_gutter_begin();
     if (in->emit_multi_span_text) {
-        ui_text_styled(FL_S("0040"), .color = white, .no_wrap = true);
-        ui_text_styled(FL_S("1000"), .color = white, .no_wrap = true);
+        fl_text_styled(FL_S("0040"), (FlTextConfig) { .valign = FlTextVAlign_Center, .color = white, .no_wrap = true });
+        fl_text_styled(FL_S("1000"), (FlTextConfig) { .valign = FlTextVAlign_Center, .color = white, .no_wrap = true });
     } else {
         // Deliberately wider than a 60px gutter so clipping can be verified.
         ui_layout_area(.sizing = { sizing_fixed(120), sizing_fixed(12) }, .color = gutter_color) {}
@@ -95,8 +95,9 @@ static void emit_split_row_contents(u32 row, const SplitFrameInput* in, SplitFra
 
     fl_list_uniform_item_body_begin();
     if (in->emit_multi_span_text) {
-        ui_text_styled(FL_S("mov "), .color = white, .no_wrap = true);
-        ui_text_styled(FL_S("eax, ebx"), .color = white, .no_wrap = true);
+        fl_text_styled(FL_S("mov "), (FlTextConfig) { .valign = FlTextVAlign_Center, .color = white, .no_wrap = true });
+        fl_text_styled(FL_S("eax, ebx"),
+                       (FlTextConfig) { .valign = FlTextVAlign_Center, .color = white, .no_wrap = true });
     } else if (in->emit_body_child_button) {
         // Placed at x = [0, 90] in body content so when scrolled left by 70px its [0, 70] sits under the gutter.
         FlLayoutId child_id = { .name = FL_S("body_child_btn"), .id = (i32)(row + 1u) };

@@ -104,11 +104,17 @@ UTEST(render, text_overflow_clip_vs_elide) {
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() },
                    .direction = FlLayoutDirection_TopToBottom) {
         ui_layout_area(.sizing = { sizing_fixed(box_w), sizing_fixed(40) }) {
-            ui_text_styled(name, .color = white, .no_wrap = true, .overflow = FlOverflow_Clip);
+            fl_text_styled(name, (FlTextConfig) { .valign = FlTextVAlign_Center,
+                                                  .color = white,
+                                                  .no_wrap = true,
+                                                  .overflow = FlOverflow_Clip });
         }
         // The text has no sizing declaration of its own. Elide implies the constraint to the box width.
         ui_layout_area(.sizing = { sizing_fixed(box_w), sizing_fixed(40) }) {
-            ui_text_styled(name, .color = white, .no_wrap = true, .overflow = FlOverflow_Elide);
+            fl_text_styled(name, (FlTextConfig) { .valign = FlTextVAlign_Center,
+                                                  .color = white,
+                                                  .no_wrap = true,
+                                                  .overflow = FlOverflow_Elide });
         }
     }
     ui_update_end(ctx, 1.0f / 60.0f);

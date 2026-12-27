@@ -342,10 +342,14 @@ UTEST(render, image_scaled) {
     ui_update_begin(ctx);
     // A full-window container at origin (0,0), so element-local painter coords equal absolute pixels.
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
-        Painter* p = ctx->painter;
-        ASSERT_TRUE_MSG(painter_image(p, (FlRect) { .x = draw_x, .y = draw_y, .w = draw_w, .h = draw_h },
-                                      (FlImageHandle)fg_image, (FlColor) { 255, 255, 255, 255 }, FlImageFilter_Linear),
-                        "painter_image: foreground not ready");
+        ASSERT_TRUE_MSG(fl_painter_image((FlPainterImage) { .x = draw_x,
+                                                            .y = draw_y,
+                                                            .w = draw_w,
+                                                            .h = draw_h,
+                                                            .image = (FlImageHandle)fg_image,
+                                                            .color = (FlColor) { 255, 255, 255, 255 },
+                                                            .filter = FlImageFilter_Linear }),
+                        "fl_painter_image: foreground not ready");
     }
     ui_update_end(ctx, 1.0f / 60.0f);
 
@@ -435,13 +439,22 @@ UTEST(render, image_downscale_gather) {
 
     ui_update_begin(ctx);
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
-        Painter* p = ctx->painter;
-        ASSERT_TRUE_MSG(painter_image(p, (FlRect) { .x = x8, .y = y8, .w = w8, .h = h8 }, ramp_img,
-                                      ui_color(255, 255, 255, 255), FlImageFilter_Linear),
-                        "painter_image: 8x ramp not ready");
-        ASSERT_TRUE_MSG(painter_image(p, (FlRect) { .x = x2, .y = y2, .w = w2, .h = h2 }, ramp_img,
-                                      ui_color(255, 255, 255, 255), FlImageFilter_Linear),
-                        "painter_image: 2x ramp not ready");
+        ASSERT_TRUE_MSG(fl_painter_image((FlPainterImage) { .x = x8,
+                                                            .y = y8,
+                                                            .w = w8,
+                                                            .h = h8,
+                                                            .image = ramp_img,
+                                                            .color = ui_color(255, 255, 255, 255),
+                                                            .filter = FlImageFilter_Linear }),
+                        "fl_painter_image: 8x ramp not ready");
+        ASSERT_TRUE_MSG(fl_painter_image((FlPainterImage) { .x = x2,
+                                                            .y = y2,
+                                                            .w = w2,
+                                                            .h = h2,
+                                                            .image = ramp_img,
+                                                            .color = ui_color(255, 255, 255, 255),
+                                                            .filter = FlImageFilter_Linear }),
+                        "fl_painter_image: 2x ramp not ready");
     }
     ui_update_end(ctx, 1.0f / 60.0f);
 
@@ -854,8 +867,13 @@ UTEST(render, image_from_pixels) {
     ui_update_begin(ctx);
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
         for (int i = 0; i < 4; i++) {
-            ASSERT_TRUE_MSG(painter_image(ctx->painter, (FlRect) { .x = draws[i].x, .y = 100.0f, .w = 0.0f, .h = 0.0f },
-                                          draws[i].handle, draws[i].tint, FlImageFilter_Linear),
+            ASSERT_TRUE_MSG(fl_painter_image((FlPainterImage) { .x = draws[i].x,
+                                                                .y = 100.0f,
+                                                                .w = 0.0f,
+                                                                .h = 0.0f,
+                                                                .image = draws[i].handle,
+                                                                .color = draws[i].tint,
+                                                                .filter = FlImageFilter_Linear }),
                             draws[i].msg);
         }
     }
@@ -900,9 +918,14 @@ UTEST(render, image_update_pixels) {
 
     ui_update_begin(ctx);
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
-        ASSERT_TRUE_MSG(painter_image(ctx->painter, (FlRect) { .x = 200.0f, .y = 200.0f, .w = 0.0f, .h = 0.0f }, handle,
-                                      ui_color(255, 255, 255, 255), FlImageFilter_Linear),
-                        "painter_image: re-uploaded handle not ready");
+        ASSERT_TRUE_MSG(fl_painter_image((FlPainterImage) { .x = 200.0f,
+                                                            .y = 200.0f,
+                                                            .w = 0.0f,
+                                                            .h = 0.0f,
+                                                            .image = handle,
+                                                            .color = ui_color(255, 255, 255, 255),
+                                                            .filter = FlImageFilter_Linear }),
+                        "fl_painter_image: re-uploaded handle not ready");
     }
     ui_update_end(ctx, 1.0f / 60.0f);
 
@@ -959,10 +982,14 @@ UTEST(render, translucent_image_over) {
 
     ui_update_begin(ctx);
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
-        Painter* p = ctx->painter;
-        ASSERT_TRUE_MSG(painter_image(p, (FlRect) { .x = 200.0f, .y = 200.0f, .w = 0.0f, .h = 0.0f }, img,
-                                      ui_color(255, 255, 255, 255), FlImageFilter_Linear),
-                        "painter_image: RGBA handle not ready");
+        ASSERT_TRUE_MSG(fl_painter_image((FlPainterImage) { .x = 200.0f,
+                                                            .y = 200.0f,
+                                                            .w = 0.0f,
+                                                            .h = 0.0f,
+                                                            .image = img,
+                                                            .color = ui_color(255, 255, 255, 255),
+                                                            .filter = FlImageFilter_Linear }),
+                        "fl_painter_image: RGBA handle not ready");
     }
     ui_update_end(ctx, 1.0f / 60.0f);
 
@@ -1068,9 +1095,14 @@ UTEST(render, image_nearest_preserves_hard_edges) {
 
     ui_update_begin(ctx);
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
-        ASSERT_TRUE_MSG(painter_image(ctx->painter, (FlRect) { .x = 100.0f, .y = 100.0f, .w = 16.0f, .h = 16.0f }, img,
-                                      ui_color(255, 255, 255, 255), FlImageFilter_Nearest),
-                        "painter_image nearest failed");
+        ASSERT_TRUE_MSG(fl_painter_image((FlPainterImage) { .x = 100.0f,
+                                                            .y = 100.0f,
+                                                            .w = 16.0f,
+                                                            .h = 16.0f,
+                                                            .image = img,
+                                                            .color = ui_color(255, 255, 255, 255),
+                                                            .filter = FlImageFilter_Nearest }),
+                        "fl_painter_image nearest failed");
     }
     ui_update_end(ctx, 1.0f / 60.0f);
 

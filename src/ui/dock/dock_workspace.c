@@ -402,7 +402,7 @@ static void emit_drag_overlay(FlDockWorkspace* ws) {
         .radius = corner_radius(FlRadius_SM),
         .padding = padding_all(DOCK_DRAG_OVERLAY_LABEL_PAD),
     });
-    ui_text(dock_workspace_panel_title(ws, ws->drag.panel));
+    fl_text_emit(dock_workspace_panel_title(ws, ws->drag.panel));
     fl_layout_end();
     fl_layout_end();
 }

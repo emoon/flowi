@@ -4,6 +4,7 @@
 #include "image/image.h"
 #include "render_ir.h"
 #include "ui_private.h"
+#include <flowi/ui/dynamic_image.h>
 #include <flowi/ui/image.h>
 
 // Fill grows the element to its parent (which triggers scaled rendering); otherwise it is w x h pixels.
@@ -21,7 +22,7 @@ static void ui_emit_image_element(FlImageSource* source, FlColor color, Clay_Siz
                    .image = { .imageData = (void*)source } }) {}
 }
 
-void ui_image_impl(ImageHandle handle, FlImageOpts opts) {
+void fl_image(FlImageHandle handle, FlImageOpts opts) {
     ImageResult data = image_get_data(handle);
 
     ImageStatus status = image_get_status(data);
@@ -42,7 +43,7 @@ void ui_image_impl(ImageHandle handle, FlImageOpts opts) {
                           image_sizing(opts.fill_container, (float)data.width * pa, (float)data.height));
 }
 
-void ui_dynamic_image_impl(FlDynamicImage* image, FlImageOpts opts) {
+void fl_dynamic_image(FlDynamicImage* image, FlImageOpts opts) {
     if (image == nullptr) {
         return;
     }

@@ -115,7 +115,7 @@ UTEST(ui_tab_bar, geometry_follows_config) {
 
     // The tabs are fit-sized around their labels, so the strip needs text metrics. This uses the built-in 8x8
     // font.
-    ui_font_set(font_cache_load_default_font(ctx->shared->font_cache, 1));
+    fl_font_set(font_cache_load_default_font(ctx->shared->font_cache, 1));
 
     TabGeom geom = { .ctx = ctx, .tabs = { FL_S("One"), FL_S("Two"), FL_S("Three") } };
 

@@ -1,7 +1,7 @@
 // Widget prologue and the shared widget-flag constant. The seam it exposes lives in ui_widget_internal.h.
 
 #include "ui.h"
-#include "painter.h"
+#include <flowi/ui/painter.h>
 #include "ui_private.h"
 #include "ui_widget_internal.h"
 #include "ui_variant_helpers.h"
@@ -83,5 +83,5 @@ void ui_draw_stepped_chevron(UiChevronDir dir, float box_w, float box_h, int ste
     } else {
         fill_horizontal_chevron(&g, n, dir == UiChevronDir_Right, bars);
     }
-    painter_rects(g_ui_ctx->painter, bars, (u32)n);
+    fl_painter_rects(bars, (u32)n);
 }

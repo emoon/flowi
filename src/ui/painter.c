@@ -14,6 +14,7 @@
 
 #include <core/arena.h>
 #include <core/math.h>
+#include <flowi/ui/painter.h>
 #include "font_cache.h"
 #include "image/image.h"
 #include "image/image_registry.h"
@@ -21,6 +22,7 @@
 #include "render_ir.h"
 #include "render_ir_build.h"
 #include "text_spans.h"
+#include "ui_private.h"
 
 #include <math.h>
 
@@ -137,8 +139,8 @@ static PaintScope* painter_top_scope_mut(Painter* p) {
     return (PaintScope*)painter_top_scope(p);
 }
 
-void painter_set_effect(Painter* p, FlEffect effect) {
-    PaintScope* scope = painter_top_scope_mut(p);
+void fl_painter_set_effect(FlEffect effect) {
+    PaintScope* scope = painter_top_scope_mut(g_ui_ctx->painter);
     if (scope != nullptr) {
         scope->effect = effect;
     }
@@ -212,10 +214,13 @@ static void painter_record_end(Painter* p, FlPaintSpan* span, void* start) {
 // Text drawing. Glyphs are laid out here via the shared font cache and emitted as a positioned text run; the
 // backend re-resolves each glyph id and rasterizes it.
 
-void painter_text(Painter* p, float x, float y, FlString text, FlFontId font, FlColor color) {
+void fl_painter_text(float x, float y, FlString text, FlFontId font, FlColor color) {
+    FlUiCtx* self = g_ui_ctx;
+    Painter* p = self->painter;
     if (string_is_empty(text) || p->font_cache == nullptr) {
         return;
     }
+    font = ui_resolve_font_id(self, font);
 
     // A font handle carries its authored size, so the type scale is multiplied in here with the same
     // 8px downscale floor and safe u16 saturation used by laid-out text.
@@ -287,7 +292,10 @@ static bool painter_prepare_line(const Painter* p, float x, float y, FlString te
     return true;
 }
 
-void painter_text_styled(Painter* p, float x, float y, FlString text, FlTextStyle style, FlColor color) {
+void fl_painter_text_styled(float x, float y, FlString text, FlTextStyle style, FlColor color) {
+    FlUiCtx* self = g_ui_ctx;
+    Painter* p = self->painter;
+    style.font_id = ui_resolve_font_id(self, style.font_id);
     StyledLine line;
     if (!painter_prepare_line(p, x, y, text, style, &line)) {
         return;
@@ -317,31 +325,33 @@ static void painter_emit_fill_rect(Painter* p, FlRect rect, const FlRectConfig* 
     ir_fill_rect(p->arena, scaled_rect, scaled, config->corner, effect);
 }
 
-void painter_rect_styled(Painter* p, FlRect rect, FlRectConfig config) {
+void fl_painter_rect_styled(float x, float y, float w, float h, FlRectConfig config) {
+    Painter* p = g_ui_ctx->painter;
     void* start;
     FlPaintSpan* span = painter_record_begin(p, &start);
     if (span == nullptr) {
         return;
     }
-    painter_emit_fill_rect(p, rect, &config, painter_current_effect(p));
+    painter_emit_fill_rect(p, (FlRect) { .x = x, .y = y, .w = w, .h = h }, &config, painter_current_effect(p));
     painter_record_end(p, span, start);
 }
 
-void painter_rect(Painter* p, FlRect rect, FlColor color) {
-    painter_rect_styled(p, rect, (FlRectConfig) { .corner = { color, color, color, color } });
+void fl_painter_rect(float x, float y, float w, float h, FlColor color) {
+    fl_painter_rect_styled(x, y, w, h, (FlRectConfig) { .corner = { color, color, color, color } });
 }
 
-void painter_rects(Painter* p, const FlColoredRect* rects, u32 rect_count) {
-    if (rects == nullptr || rect_count == 0) {
+void fl_painter_rects(const FlColoredRect* rects, uint32_t rects_size) {
+    if (rects == nullptr || rects_size == 0) {
         return;
     }
+    Painter* p = g_ui_ctx->painter;
     void* start;
     FlPaintSpan* span = painter_record_begin(p, &start);
     if (span == nullptr) {
         return;
     }
     const FlEffect* effect = painter_current_effect(p);
-    for (u32 i = 0; i < rect_count; i++) {
+    for (u32 i = 0; i < rects_size; i++) {
         const FlColoredRect* r = &rects[i];
         const FlRectConfig config = { .corner = { r->color, r->color, r->color, r->color } };
         painter_emit_fill_rect(p, (FlRect) { .x = r->x, .y = r->y, .w = r->w, .h = r->h }, &config, effect);
@@ -379,13 +389,18 @@ static void painter_emit_span_text(Painter* p, const StyledLine* line, const Tex
     ir_text_layout_shaped(p->arena, part, style, at);
 }
 
-void painter_text_spans(Painter* p, float x, float y, SpannedText text, FlTextStyle style) {
+void fl_painter_text_spans(float x, float y, FlString text, FlTextStyle style, const FlTextSpan* spans,
+                           uint32_t spans_size) {
+    FlUiCtx* self = g_ui_ctx;
+    Painter* p = self->painter;
+    style.font_id = ui_resolve_font_id(self, style.font_id);
     StyledLine line;
-    if (!painter_prepare_line(p, x, y, text.text, style, &line)) {
+    if (!painter_prepare_line(p, x, y, text, style, &line)) {
         return;
     }
+    const u32 span_count = spans != nullptr ? spans_size : 0;
     const TextSpanSlices slices
-        = text_span_slices(p->state_arena, (SpannedLine) { text.text, line.shaped }, text.spans, text.span_count);
+        = text_span_slices(p->state_arena, (SpannedLine) { text, line.shaped }, spans, span_count);
     void* start;
     FlPaintSpan* span = painter_record_begin(p, &start);
     if (span == nullptr) {
@@ -402,9 +417,9 @@ void painter_text_spans(Painter* p, float x, float y, SpannedText text, FlTextSt
     painter_record_end(p, span, start);
 }
 
-void painter_rect_rounded(Painter* p, FlRect rect, float radius, FlColor color) {
-    painter_rect_styled(
-        p, rect,
+void fl_painter_rect_rounded(float x, float y, float w, float h, float radius, FlColor color) {
+    fl_painter_rect_styled(
+        x, y, w, h,
         (FlRectConfig) { .radius = { radius, radius, radius, radius }, .corner = { color, color, color, color } });
 }
 
@@ -413,7 +428,7 @@ static FlStrokeStyle painter_scale_dash(const Painter* p, FlStrokeStyle dash) {
     return (FlStrokeStyle) { .dash_len = scale(p, dash.dash_len), .gap_len = scale(p, dash.gap_len) };
 }
 
-void painter_rect_stroke(Painter* p, FlRect rect, float radius, FlStroke stroke) {
+static void record_rect_stroke(Painter* p, FlRect rect, float radius, FlStroke stroke) {
     // The band cannot be wider than half the rect; past that the outline is the filled rect. Clamping here
     // keeps every backend inside the rect, whatever it does with an over-wide band itself.
     const float width = min(stroke.width, min(rect.w, rect.h) * 0.5f);
@@ -442,10 +457,18 @@ void painter_rect_stroke(Painter* p, FlRect rect, float radius, FlStroke stroke)
     painter_record_end(p, span, start);
 }
 
-void painter_gradient_rect(Painter* p, FlRect rect, FlCornerColors colors) {
+void fl_painter_rect_stroke(float x, float y, float w, float h, FlStroke stroke) {
+    record_rect_stroke(g_ui_ctx->painter, (FlRect) { .x = x, .y = y, .w = w, .h = h }, 0.0f, stroke);
+}
+
+void fl_painter_rect_rounded_stroke(float x, float y, float w, float h, float radius, FlStroke stroke) {
+    record_rect_stroke(g_ui_ctx->painter, (FlRect) { .x = x, .y = y, .w = w, .h = h }, radius, stroke);
+}
+
+void fl_painter_gradient_rect(float x, float y, float w, float h, FlCornerColors colors) {
     // The IR's gradient is a fill rect with per-corner colors, ordered TL, TR, BL, BR.
-    painter_rect_styled(
-        p, rect,
+    fl_painter_rect_styled(
+        x, y, w, h,
         (FlRectConfig) { .corner = { colors.top_left, colors.top_right, colors.bottom_left, colors.bottom_right } });
 }
 
@@ -469,14 +492,16 @@ static void painter_record_snapped_rect(Painter* p, FlRect rect, FlColor color) 
     painter_record_end(p, span, start);
 }
 
-void painter_hline(Painter* p, float x, float y, float length, FlColor color) {
+void fl_painter_hline(float x, float y, float length, FlColor color) {
+    Painter* p = g_ui_ctx->painter;
     painter_record_snapped_rect(
         p,
         (FlRect) { .x = scale_x(p, x), .y = scale(p, y), .w = scale_x(p, length), .h = device_hairline(p->ui_scale) },
         color);
 }
 
-void painter_vline(Painter* p, float x, float y, float length, FlColor color) {
+void fl_painter_vline(float x, float y, float length, FlColor color) {
+    Painter* p = g_ui_ctx->painter;
     painter_record_snapped_rect(
         p,
         (FlRect) { .x = scale_x(p, x), .y = scale(p, y), .w = device_hairline(p->ui_scale_x), .h = scale(p, length) },
@@ -492,13 +517,14 @@ static float painter_extent_or(const Painter* p, float length, float fallback_px
     return length > 0.0f ? scale(p, length) : fallback_px;
 }
 
-bool painter_image(Painter* p, FlRect rect, FlImageHandle image, FlColor color, FlImageFilter filter) {
+bool fl_painter_image(FlPainterImage draw) {
+    Painter* p = g_ui_ctx->painter;
 
     // Readiness and native size come from the core image registry: ready == the active backend
     // realized the handle.
     int native_w = 0;
     int native_h = 0;
-    if (!image_registry_is_ready((ImageHandle)image, &native_w, &native_h)) {
+    if (!image_registry_is_ready((ImageHandle)draw.image, &native_w, &native_h)) {
         return false;
     }
 
@@ -509,14 +535,15 @@ bool painter_image(Painter* p, FlRect rect, FlImageHandle image, FlColor color, 
     }
 
     // A non-positive dimension falls back to the image's native pixel size.
-    FlRect dst = { .x = scale_x(p, rect.x),
-                   .y = scale(p, rect.y),
-                   .w = painter_extent_x_or(p, rect.w, (float)native_w),
-                   .h = painter_extent_or(p, rect.h, (float)native_h) };
+    FlRect dst = { .x = scale_x(p, draw.x),
+                   .y = scale(p, draw.y),
+                   .w = painter_extent_x_or(p, draw.w, (float)native_w),
+                   .h = painter_extent_or(p, draw.h, (float)native_h) };
 
     FlImageSource source = { .kind = FlImageKind_Static };
-    source.handle = image;
-    ir_image(p->arena, source, FlImageMode_Color, dst, (FlRect) { 0 }, color, filter, painter_current_effect(p));
+    source.handle = draw.image;
+    ir_image(p->arena, source, FlImageMode_Color, dst, (FlRect) { 0 }, draw.color, draw.filter,
+             painter_current_effect(p));
     painter_record_end(p, span, start);
     return true;
 }
@@ -541,7 +568,7 @@ static bool painter_ready_source(FlImageHandle image, FlRect want, FlRect* out) 
     return clamp_source_rect(want, (float)native_w, (float)native_h, out);
 }
 
-bool painter_image_sub(Painter* p, FlImageSub sub) {
+bool fl_painter_image_sub(FlImageSub sub) {
     if (sub.sw <= 0.0f || sub.sh <= 0.0f) {
         return false;
     }
@@ -551,6 +578,7 @@ bool painter_image_sub(Painter* p, FlImageSub sub) {
         return false;
     }
 
+    Painter* p = g_ui_ctx->painter;
     FlRect dst = { .x = scale_x(p, sub.dx),
                    .y = scale(p, sub.dy),
                    .w = painter_extent_x_or(p, sub.dw, src.w),
@@ -633,7 +661,7 @@ static bool dynamic_image_resolve_rects(const Painter* p, const FlPainterDynamic
     return true;
 }
 
-void painter_dynamic_image(Painter* p, FlPainterDynamicImage draw) {
+static void record_dynamic_image(Painter* p, FlPainterDynamicImage draw) {
     if (!dynamic_image_drawable(&draw)) {
         return;
     }
@@ -667,14 +695,29 @@ void painter_dynamic_image(Painter* p, FlPainterDynamicImage draw) {
     painter_record_end(p, span, start);
 }
 
+void painter_dynamic_image_alpha(Painter* p, FlPainterDynamicImage draw) {
+    if (draw.image == nullptr || !draw.image->is_alpha_only) {
+        return;
+    }
+    record_dynamic_image(p, draw);
+}
+
+void fl_painter_dynamic_image(FlPainterDynamicImage draw) {
+    if (draw.image == nullptr || draw.image->is_alpha_only) {
+        return;
+    }
+    record_dynamic_image(g_ui_ctx->painter, draw);
+}
+
 // Shape drawing (optional-tier IR). Scalar geometry is scaled up front; the trailing arrays (polyline points,
 // bars) are scaled while being written directly into the record the builder reserved. Angles and per-point
 // intensity are unitless and pass through unscaled.
 
-void painter_polyline(Painter* p, const FlPolyPoint* points, u32 point_count, FlPolylineStyle style) {
-    if (points == nullptr || point_count == 0) {
+void fl_painter_polyline(const FlPolyPoint* points, uint32_t points_size, FlPolylineStyle style) {
+    if (points == nullptr || points_size == 0) {
         return;
     }
+    Painter* p = g_ui_ctx->painter;
     void* start;
     FlPaintSpan* span = painter_record_begin(p, &start);
     if (span == nullptr) {
@@ -682,8 +725,8 @@ void painter_polyline(Painter* p, const FlPolyPoint* points, u32 point_count, Fl
     }
 
     FlPolyPoint* dst = ir_polyline(p->arena, style.stroke.color, style.fill_color, scale(p, style.stroke.width),
-                                   scale(p, style.baseline_y), style.flags, point_count, painter_current_effect(p));
-    for (u32 i = 0; i < point_count; i++) {
+                                   scale(p, style.baseline_y), style.flags, points_size, painter_current_effect(p));
+    for (u32 i = 0; i < points_size; i++) {
         dst[i].x = scale_x(p, points[i].x);
         dst[i].y = scale(p, points[i].y);
         dst[i].intensity = points[i].intensity;
@@ -691,19 +734,19 @@ void painter_polyline(Painter* p, const FlPolyPoint* points, u32 point_count, Fl
     painter_record_end(p, span, start);
 }
 
-void painter_line(Painter* p, FlVec2 a, FlVec2 b, FlStroke stroke) {
-    if (a.x == b.x && a.y == b.y) {
+void fl_painter_line(float x0, float y0, float x1, float y1, FlStroke stroke) {
+    if (x0 == x1 && y0 == y1) {
         // A zero-length segment has no direction for the backend to stroke, so draw what its two round caps
         // add up to: a dot of the stroke width.
-        painter_circle(p, a, stroke.width * 0.5f, stroke.color);
+        fl_painter_circle(x0, y0, stroke.width * 0.5f, stroke.color);
         return;
     }
-    const FlPolyPoint points[2]
-        = { { .x = a.x, .y = a.y, .intensity = 1.0f }, { .x = b.x, .y = b.y, .intensity = 1.0f } };
-    painter_polyline(p, points, 2, (FlPolylineStyle) { .stroke = stroke });
+    const FlPolyPoint points[2] = { { .x = x0, .y = y0, .intensity = 1.0f }, { .x = x1, .y = y1, .intensity = 1.0f } };
+    fl_painter_polyline(points, 2, (FlPolylineStyle) { .stroke = stroke });
 }
 
-void painter_arc(Painter* p, FlVec2 center, float radius, float start_angle, float sweep, FlStroke stroke) {
+void fl_painter_arc(float cx, float cy, float radius, float start_angle, float sweep, FlStroke stroke) {
+    Painter* p = g_ui_ctx->painter;
     void* start;
     FlPaintSpan* span = painter_record_begin(p, &start);
     if (span == nullptr) {
@@ -711,8 +754,8 @@ void painter_arc(Painter* p, FlVec2 center, float radius, float start_angle, flo
     }
     // Angles are unitless (radians); only the lengths scale.
     const u32 flags = stroke.cap == FlStrokeCap_Round ? FL_IR_ARC_ROUND_CAPS : 0u;
-    ir_arc(p->arena, scale_x(p, center.x), scale(p, center.y), scale(p, radius), scale(p, stroke.width), start_angle,
-           sweep, stroke.color, flags, painter_current_effect(p));
+    ir_arc(p->arena, scale_x(p, cx), scale(p, cy), scale(p, radius), scale(p, stroke.width), start_angle, sweep,
+           stroke.color, flags, painter_current_effect(p));
     painter_record_end(p, span, start);
 }
 
@@ -720,56 +763,59 @@ void painter_arc(Painter* p, FlVec2 center, float radius, float start_angle, flo
 // reads a transparent fill as "hollow" when it casts the shape's shadow or glow.
 static const FlColor k_no_fill = { 0 };
 
-void painter_circle_bordered(Painter* p, FlVec2 center, float radius, FlColor color, FlStroke border) {
+void fl_painter_circle_bordered(float cx, float cy, float radius, FlColor color, FlStroke border) {
+    Painter* p = g_ui_ctx->painter;
     void* start;
     FlPaintSpan* span = painter_record_begin(p, &start);
     if (span == nullptr) {
         return;
     }
-    ir_circle_stroked(p->arena, scale_x(p, center.x), scale(p, center.y), scale(p, radius), color, border.color,
+    ir_circle_stroked(p->arena, scale_x(p, cx), scale(p, cy), scale(p, radius), color, border.color,
                       scale(p, border.width), painter_scale_dash(p, border.dash), painter_current_effect(p));
     painter_record_end(p, span, start);
 }
 
-void painter_circle(Painter* p, FlVec2 center, float radius, FlColor color) {
-    painter_circle_bordered(p, center, radius, color, (FlStroke) { 0 });
+void fl_painter_circle(float cx, float cy, float radius, FlColor color) {
+    fl_painter_circle_bordered(cx, cy, radius, color, (FlStroke) { 0 });
 }
 
-void painter_circle_stroke(Painter* p, FlVec2 center, float radius, FlStroke stroke) {
-    painter_circle_bordered(p, center, radius, k_no_fill, stroke);
+void fl_painter_circle_stroke(float cx, float cy, float radius, FlStroke stroke) {
+    fl_painter_circle_bordered(cx, cy, radius, k_no_fill, stroke);
 }
 
-void painter_diamond_bordered(Painter* p, FlVec2 center, FlVec2 half_extent, FlColor color, FlStroke border) {
+void fl_painter_diamond_bordered(float cx, float cy, float rx, float ry, FlColor color, FlStroke border) {
+    Painter* p = g_ui_ctx->painter;
     void* start;
     FlPaintSpan* span = painter_record_begin(p, &start);
     if (span == nullptr) {
         return;
     }
-    ir_diamond(p->arena, scale_x(p, center.x), scale(p, center.y), scale_x(p, half_extent.x), scale(p, half_extent.y),
-               color, border.color, scale(p, border.width), painter_current_effect(p));
+    ir_diamond(p->arena, scale_x(p, cx), scale(p, cy), scale_x(p, rx), scale(p, ry), color, border.color,
+               scale(p, border.width), painter_current_effect(p));
     painter_record_end(p, span, start);
 }
 
-void painter_diamond(Painter* p, FlVec2 center, FlVec2 half_extent, FlColor color) {
-    painter_diamond_bordered(p, center, half_extent, color, (FlStroke) { 0 });
+void fl_painter_diamond(float cx, float cy, float rx, float ry, FlColor color) {
+    fl_painter_diamond_bordered(cx, cy, rx, ry, color, (FlStroke) { 0 });
 }
 
-void painter_diamond_stroke(Painter* p, FlVec2 center, FlVec2 half_extent, FlStroke stroke) {
-    painter_diamond_bordered(p, center, half_extent, k_no_fill, stroke);
+void fl_painter_diamond_stroke(float cx, float cy, float rx, float ry, FlStroke stroke) {
+    fl_painter_diamond_bordered(cx, cy, rx, ry, k_no_fill, stroke);
 }
 
-void painter_bars(Painter* p, float baseline_y, const FlBar* bars, u32 bar_count, FlColor color) {
-    if (bars == nullptr || bar_count == 0) {
+void fl_painter_bars(float baseline_y, const FlBar* bars, uint32_t bars_size, FlColor color) {
+    if (bars == nullptr || bars_size == 0) {
         return;
     }
+    Painter* p = g_ui_ctx->painter;
     void* start;
     FlPaintSpan* span = painter_record_begin(p, &start);
     if (span == nullptr) {
         return;
     }
 
-    FlBar* dst = ir_bars(p->arena, scale(p, baseline_y), color, bar_count, painter_current_effect(p));
-    for (u32 i = 0; i < bar_count; i++) {
+    FlBar* dst = ir_bars(p->arena, scale(p, baseline_y), color, bars_size, painter_current_effect(p));
+    for (u32 i = 0; i < bars_size; i++) {
         dst[i].x = scale_x(p, bars[i].x);
         dst[i].w = scale_x(p, bars[i].w);
         dst[i].h = scale(p, bars[i].h);

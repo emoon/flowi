@@ -183,8 +183,7 @@ FlSignal fl_button_styled_impl(FlString label, FlButtonConfig cfg) {
             ui_layout_area(.sizing = { sizing_fixed(UI_BUTTON_ACCENT_SIZE), sizing_fixed(UI_BUTTON_ACCENT_SIZE) },
                            .radius = corner_radius(1.0f), .color = accent) {}
         }
-        ui_text_styled_impl(label,
-                            (FlTextConfig) { .color = colors.text, .valign = FlTextVAlign_Center, .no_wrap = true });
+        fl_text_styled(label, (FlTextConfig) { .color = colors.text, .valign = FlTextVAlign_Center, .no_wrap = true });
     }
 
     return w.signal;
@@ -205,7 +204,7 @@ FlSignal ui_button_impl(FlString string, FlWidgetConfig cfg) {
                       .child_alignment = ui_align(Center, Center), .padding = fl_padding_hv(FlSpacing_MD, FlSpacing_SM),
                       .radius = corner_radius(radius), .color = bg_color,
                       .border = fl_border(border_color, FlBorderWidth_Medium)) {
-        ui_text_styled_impl(string, (FlTextConfig) { .color = text_color, .valign = FlTextVAlign_Center });
+        fl_text_styled(string, (FlTextConfig) { .color = text_color, .valign = FlTextVAlign_Center });
     }
 
     return signal;
@@ -232,8 +231,8 @@ FlSignal ui_button_with_image_impl(FlString text, ImageHandle image, FlWidgetCon
           .direction = LayoutDirection_LeftToRight,
           .border = fl_border(border_color, FlBorderWidth_Medium))
     {
-        ui_image(image, .color = text_color);
-        ui_text_styled_impl(text, (FlTextConfig) { .line_height = 34, .color = text_color });
+        fl_image(image, (FlImageOpts) { .color = text_color });
+        fl_text_styled(text, (FlTextConfig) { .line_height = 34, .color = text_color });
     }
 
     return signal;
@@ -358,7 +357,7 @@ FlSignal ui_link_impl(FlString text, FlLinkConfig cfg) {
         .color = bg_color,
         .border = fl_border(border_color, FlBorderWidth_Thin))
     {
-        ui_text_styled_impl(text, (FlTextConfig){
+        fl_text_styled(text, (FlTextConfig){
             .font_size = font_size,
             .color = link_color,
             .valign = FlTextVAlign_Center,

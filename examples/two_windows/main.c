@@ -40,20 +40,21 @@ static void window_frame(void* user_data) {
     WindowState* st = (WindowState*)user_data;
 
     // The font lives in the shared font cache, but the active font is per window context, so set it every frame.
-    ui_font_set(st->font);
+    fl_font_set(st->font);
 
     char buf[64];
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }, .color = st->background,
                    .direction = LayoutDirection_TopToBottom, .child_gap = 16, .padding = padding_all(24),
                    .child_alignment = ui_align(Center, Center)) {
-        ui_text_styled(fl_frame_str(st->title, strlen(st->title)), .color = ui_color(235, 235, 245, 255));
+        fl_text_styled(fl_frame_str(st->title, strlen(st->title)), .valign = FlTextVAlign_Center,
+                       .color = ui_color(235, 235, 245, 255));
 
         if (ui_button(FL_S("Click me"), .color = st->accent).clicked) {
             st->clicks++;
         }
 
         int n = snprintf(buf, sizeof(buf), "clicks: %d", st->clicks);
-        ui_text(fl_frame_str(buf, (size_t)n));
+        fl_text_emit(fl_frame_str(buf, (size_t)n));
     }
 }
 
@@ -77,7 +78,7 @@ int main(void) {
     // Load a TTF through the runner's working-directory asset mount. The load is async; wait for it so the first
     // frames lay out with the font ready.
     FlFontId font = fl_font_load(FL_S("examples/data/Roboto-Regular.ttf"), 20);
-    ui_font_set(font);
+    fl_font_set(font);
     ui_font_wait_load(font);
 
     WindowState main_state = {

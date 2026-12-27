@@ -137,7 +137,10 @@ static void header_title(FlString title, f32 width) {
         .padding = { LIST_HEADER_PAD_X, 0, 0, 0 },
         .child_alignment = { .y = LayoutAlignmentY_Center },
     });
-    ui_text_styled(title, .color = fl_theme_colors()->text.secondary, .no_wrap = true, .overflow = FlOverflow_Elide);
+    fl_text_styled(title, (FlTextConfig) { .valign = FlTextVAlign_Center,
+                                           .color = fl_theme_colors()->text.secondary,
+                                           .no_wrap = true,
+                                           .overflow = FlOverflow_Elide });
     fl_layout_end();
 }
 

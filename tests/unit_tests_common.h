@@ -94,6 +94,7 @@
 #include "ui/layout.h"
 #include <flowi/ui/layout_area.h>
 #include <flowi/ui/modal.h>
+#include <flowi/ui/painter.h>
 #include "ui/painter.h"
 #include "ui/reference_fit.h"
 #include <ui/render_backend.h>

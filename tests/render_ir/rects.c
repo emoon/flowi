@@ -20,35 +20,34 @@ static void rect_batch_fill(FlColoredRect* rects, u32 count, float seed) {
 }
 
 // The scalar reference: the same rects through painter_rect, one call each, in order.
-static void rect_batch_scalar(Painter* p, const FlColoredRect* rects, u32 count) {
+static void rect_batch_scalar(const FlColoredRect* rects, u32 count) {
     for_count(i, count) {
-        painter_rect(p, (FlRect) { .x = rects[i].x, .y = rects[i].y, .w = rects[i].w, .h = rects[i].h },
-                     rects[i].color);
+        fl_painter_rect(rects[i].x, rects[i].y, rects[i].w, rects[i].h, rects[i].color);
     }
 }
 
-static void paint_edge(Painter* p, float at, FlColor edge) {
-    painter_rect(p, rect_xywh(at, at, 1.0f, 1.0f), edge);
+static void paint_edge(float at, FlColor edge) {
+    fl_painter_rect(at, at, 1.0f, 1.0f, edge);
 }
 
 // A record before and after the rects: the rects join the surrounding segment.
 static void record_scalar_scope(Painter* p, void** slot, FlEffect shadow, const FlColoredRect* rects) {
     const FlColor edge = { 1, 2, 3, 255 };
     painter_scope_push(p, slot);
-    painter_set_effect(p, shadow);
-    paint_edge(p, 0.0f, edge);
-    rect_batch_scalar(p, rects, RECT_BATCH_COUNT);
-    paint_edge(p, 9.0f, edge);
+    fl_painter_set_effect(shadow);
+    paint_edge(0.0f, edge);
+    rect_batch_scalar(rects, RECT_BATCH_COUNT);
+    paint_edge(9.0f, edge);
     painter_scope_pop(p);
 }
 
 static void record_batch_scope(Painter* p, void** slot, FlEffect shadow, const FlColoredRect* rects) {
     const FlColor edge = { 1, 2, 3, 255 };
     painter_scope_push(p, slot);
-    painter_set_effect(p, shadow);
-    paint_edge(p, 0.0f, edge);
-    painter_rects(p, rects, RECT_BATCH_COUNT);
-    paint_edge(p, 9.0f, edge);
+    fl_painter_set_effect(shadow);
+    paint_edge(0.0f, edge);
+    fl_painter_rects(rects, RECT_BATCH_COUNT);
+    paint_edge(9.0f, edge);
     painter_scope_pop(p);
 }
 
@@ -97,12 +96,12 @@ UTEST(render_ir, painter_rects_noop_cases_record_nothing) {
     Painter* p = test_painter_begin(arena, nullptr, 1.0f, 1.0f);
     FlColoredRect one = { 0.0f, 0.0f, 1.0f, 1.0f, { 1, 2, 3, 4 } };
 
-    painter_rects(p, &one, 1); // no open scope
+    fl_painter_rects(&one, 1); // no open scope
 
     void* slot = nullptr;
     painter_scope_push(p, &slot);
-    painter_rects(p, nullptr, 1);
-    painter_rects(p, &one, 0);
+    fl_painter_rects(nullptr, 1);
+    fl_painter_rects(&one, 0);
     painter_scope_pop(p);
     ASSERT_TRUE_MSG(slot == nullptr, "a null or empty batch never attaches a span, like an empty scalar loop");
 
@@ -119,16 +118,16 @@ typedef struct CanvasSlots {
 
 static void record_canvas_scopes(Painter* p, CanvasSlots* slots, const FlColoredRect* a, const FlColoredRect* b) {
     painter_scope_push(p, &slots->scalar_a);
-    rect_batch_scalar(p, a, RECT_BATCH_COUNT);
+    rect_batch_scalar(a, RECT_BATCH_COUNT);
     painter_scope_pop(p);
     painter_scope_push(p, &slots->scalar_b);
-    rect_batch_scalar(p, b, RECT_BATCH_COUNT);
+    rect_batch_scalar(b, RECT_BATCH_COUNT);
     painter_scope_pop(p);
     painter_scope_push(p, &slots->batch_a);
-    painter_rects(p, a, RECT_BATCH_COUNT);
+    fl_painter_rects(a, RECT_BATCH_COUNT);
     painter_scope_pop(p);
     painter_scope_push(p, &slots->batch_b);
-    painter_rects(p, b, RECT_BATCH_COUNT);
+    fl_painter_rects(b, RECT_BATCH_COUNT);
     painter_scope_pop(p);
 }
 

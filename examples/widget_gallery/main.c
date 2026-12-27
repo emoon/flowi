@@ -61,11 +61,11 @@ typedef struct GalleryState {
 } GalleryState;
 
 static void section_header(FlString title) {
-    ui_text_styled(title, .color = ui_color(150, 200, 255, 255));
+    fl_text_styled(title, .valign = FlTextVAlign_Center, .color = ui_color(150, 200, 255, 255));
 }
 
 static void text_from(const char* buf) {
-    ui_text(fl_frame_str(buf, strlen(buf)));
+    fl_text_emit(fl_frame_str(buf, strlen(buf)));
 }
 
 // One framed, padded column per widget.
@@ -307,7 +307,7 @@ static void message_box_section(GalleryState* s) {
             s->confirm_open = true;
         }
         if (s->last_result.length > 0) {
-            ui_text(s->last_result);
+            fl_text_emit(s->last_result);
         }
     }
 }
@@ -315,18 +315,19 @@ static void message_box_section(GalleryState* s) {
 static void context_menu_section(const GalleryState* s) {
     section {
         section_header(FL_S("Context menu"));
-        ui_text(FL_S("Right-click inside the panel below."));
+        fl_text_emit(FL_S("Right-click inside the panel below."));
         // The region captures the right-click and opens ctx_menu at the cursor. The menu panel is
         // emitted at frame top level.
         ui_menu_region(ID("ctx_region"), ID("ctx_menu")) {
             ui_layout_area(.sizing = { .width = sizing_grow() }, .padding = padding_all(24),
                            .color = ui_color(44, 46, 56, 255), .radius = corner_radius(6),
                            .direction = LayoutDirection_TopToBottom) {
-                ui_text_styled(FL_S("Right-click here"), .color = ui_color(150, 200, 255, 255));
+                fl_text_styled(FL_S("Right-click here"), .valign = FlTextVAlign_Center,
+                               .color = ui_color(150, 200, 255, 255));
             }
         }
         if (s->last_menu_action.length > 0) {
-            ui_text(s->last_menu_action);
+            fl_text_emit(s->last_menu_action);
         }
     }
 }
@@ -339,7 +340,8 @@ static void list_row(GalleryState* s, u64 id) {
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_fixed(GALLERY_LIST_ROW_HEIGHT) },
                    .padding = { 6, 6, 0, 0 }, .child_alignment = { .y = LayoutAlignmentY_Center }) {
         snprintf(buf, sizeof(buf), "Item %llu", (unsigned long long)id);
-        ui_text_styled(fl_frame_str(buf, strlen(buf)), .color = fl_theme_colors()->text.primary);
+        fl_text_styled(fl_frame_str(buf, strlen(buf)), .valign = FlTextVAlign_Center,
+                       .color = fl_theme_colors()->text.primary);
     }
     fl_list_item_end();
 }
@@ -508,7 +510,8 @@ static void frame(void* user_data) {
 
         ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() },
                        .direction = LayoutDirection_TopToBottom, .child_gap = 16, .padding = padding_all(24)) {
-            ui_text_styled(FL_S("flowi — Widget Gallery"), .color = ui_color(235, 235, 245, 255));
+            fl_text_styled(FL_S("flowi — Widget Gallery"), .valign = FlTextVAlign_Center,
+                           .color = ui_color(235, 235, 245, 255));
 
             ui_scroll_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() },
                            .direction = LayoutDirection_TopToBottom, .child_gap = 16, .show_scrollbar = true,
@@ -599,7 +602,7 @@ int main(int argc, char** argv) {
 
     // A failure here means the path did not resolve (run from the repo root); widgets still render.
     FlFontId font = fl_font_load(FL_S("examples/data/Roboto-Regular.ttf"), 18);
-    ui_font_set(font);
+    fl_font_set(font);
     // TODO: remove this wait. Without it the first frames lay out against a font that is not ready and the
     // layout settles wrong. The API should render when the font becomes ready.
     ui_font_wait_load(font);

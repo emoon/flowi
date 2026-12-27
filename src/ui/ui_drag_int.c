@@ -4,8 +4,8 @@
 #include "ui.h"
 #include "input_actions.h"
 #include "layout.h"
-#include "painter.h"
 #include "ui_color_utils.h"
+#include <flowi/ui/painter.h>
 #include "ui_private.h"
 #include "ui_text_input.h"
 #include "ui_tokens.h"
@@ -727,7 +727,7 @@ static void drag_int_draw_fill(const DragIntContext* d, const ItemState* item) {
     const FlColor base_fill = d->cfg.fill_color.a > 0 ? d->cfg.fill_color : d->theme.surface.selected;
     const FlColor fill_color = d->cfg.disabled ? ui_color_with_alpha(base_fill, (u8)(base_fill.a / 3)) : base_fill;
     const float inner_r = fmaxf(d->box.radius - inset, 0.0f);
-    painter_rect_rounded(d->ui->painter, (FlRect) { inset, inset, fill_w, inner_h }, inner_r, fill_color);
+    fl_painter_rect_rounded(inset, inset, fill_w, inner_h, inner_r, fill_color);
 }
 
 static void drag_int_draw_arrow(bool right, float box_w, float box_h, FlColor color) {
@@ -769,16 +769,16 @@ static void drag_int_draw_content(const DragIntContext* d, FlColor text_color) {
                    .child_alignment = { .x = align_x, .y = LayoutAlignmentY_Center },
                    .padding = fl_padding_hv(pad_h, 0), .child_gap = FlSpacing_XS) {
         if (d->label.length > 0) {
-            ui_text_styled_impl(d->label, (FlTextConfig) { .font_size = d->cfg.font_size,
-                                                           .color = label_color,
-                                                           .valign = FlTextVAlign_Center,
-                                                           .no_wrap = true });
+            fl_text_styled(d->label, (FlTextConfig) { .font_size = d->cfg.font_size,
+                                                      .color = label_color,
+                                                      .valign = FlTextVAlign_Center,
+                                                      .no_wrap = true });
             ui_layout_area(.sizing = { sizing_grow(0), sizing_fit() }) {}
         }
-        ui_text_styled_impl(value_str, (FlTextConfig) { .font_size = d->cfg.font_size,
-                                                        .color = text_color,
-                                                        .valign = FlTextVAlign_Center,
-                                                        .no_wrap = true });
+        fl_text_styled(value_str, (FlTextConfig) { .font_size = d->cfg.font_size,
+                                                   .color = text_color,
+                                                   .valign = FlTextVAlign_Center,
+                                                   .no_wrap = true });
     }
 }
 

@@ -289,8 +289,7 @@ static void paint_top(FlUiCtx* ctx, FlLayoutId top_id, bool highlighted, bool di
                       .direction = LayoutDirection_LeftToRight, .child_alignment = ui_align(Center, Center),
                       .padding = fl_padding_hv(FlSpacing_SM, FlSpacing_XS), .radius = corner_radius(FlRadius_SM),
                       .color = bg) {
-        ui_text_styled_impl(top_id.name,
-                            (FlTextConfig) { .color = txt, .valign = FlTextVAlign_Center, .no_wrap = true });
+        fl_text_styled(top_id.name, (FlTextConfig) { .color = txt, .valign = FlTextVAlign_Center, .no_wrap = true });
     }
 }
 

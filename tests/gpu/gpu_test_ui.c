@@ -41,7 +41,7 @@ static void emit_ui_frame_text(FlUiCtx* ctx) {
     // inside the padded box. 'A' in the embedded test font is a solid square, so it paints a solid green block.
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }, .color = rect_color,
                    .direction = LayoutDirection_TopToBottom, .padding = padding_all(40)) {
-        ui_text_styled(FL_S("AAA"), .color = ui_color(40, 220, 90, 255));
+        fl_text_styled(FL_S("AAA"), .valign = FlTextVAlign_Center, .color = ui_color(40, 220, 90, 255));
     }
     ui_update_end(ctx, 1.0f / 60.0f);
 }
@@ -93,7 +93,7 @@ int run_ui_frame_test(FlArena* arena, FlRenderBackend* backend) {
     ui_set_font_cache(ctx, font_cache);
 
     FlFontId font = font_cache_load_font_memory(font_cache, k_glyph_test_ttf, k_glyph_test_ttf_size, 32);
-    ui_font_set(font);
+    fl_font_set(font);
 
     set_layout_size(ctx, 256, 256);
     emit_ui_frame_text(ctx);
@@ -107,8 +107,8 @@ int run_ui_frame_test(FlArena* arena, FlRenderBackend* backend) {
     return 0;
 }
 
-// ui_image() widget path under the GPU backend, end-to-end: image_load_from_memory -> begin-frame
-// pump (the GPU realizes on this render thread and acks the core registry) -> ui_image() inside a real layout
+// fl_image() widget path under the GPU backend, end-to-end: image_load_from_memory -> begin-frame pump
+// (the GPU realizes on this render thread and acks the core registry) -> fl_image() inside a real layout
 // -> render -> read back, proving the per-backend realization ack opens the emit gate and the image draws.
 
 // 4x4 solid-red RGBA PNG (color type 6); RGBA so the decode yields the 4 channels the GPU atlas takes.
@@ -143,7 +143,7 @@ static void emit_static_image_frame(FlUiCtx* ctx, ImageHandle handle) {
     // White tint passes the color image through unmodified (the tint multiplies the texels; the default
     // {0,0,0,0} would render it black). fill_container grows the image to cover the probe.
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
-        ui_image(handle, .color = ui_color(255, 255, 255, 255), .fill_container = true);
+        fl_image(handle, (FlImageOpts) { .color = ui_color(255, 255, 255, 255), .fill_container = true });
     }
     ui_update_end(ctx, 1.0f / 60.0f);
 }
@@ -194,9 +194,9 @@ static int check_static_image(FlUiCtx* ctx, ImageHandle handle) {
     const u8* px = ui_image_center_pixel(&probe.buf);
     printf("gpu_smoke_test: ui_image widget pixel(%d,%d) = (%u, %u, %u, %u) after %d frame(s)\n", UI_IMAGE_LAYOUT_W / 2,
            UI_IMAGE_LAYOUT_H / 2, px[0], px[1], px[2], px[3], probe.frames);
-    CHECK(probe.drew_red, "ui_image widget: the static image drew red through ui_image() under the GPU backend");
+    CHECK(probe.drew_red, "ui_image widget: the static image drew red through fl_image() under the GPU backend");
 
-    printf("gpu_smoke_test: ui_image() widget path (static image ready + draws on GPU) PASS\n");
+    printf("gpu_smoke_test: fl_image() widget path (static image ready + draws on GPU) PASS\n");
     return 0;
 }
 
@@ -215,7 +215,7 @@ static void emit_dynamic_image_frames(FlUiCtx* ctx, FlDynamicImage* dyn) {
         set_layout_size(ctx, UI_IMAGE_LAYOUT_W, UI_IMAGE_LAYOUT_H);
         ui_update_begin(ctx);
         ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
-            ui_dynamic_image(dyn, .color = ui_color(255, 255, 255, 255), .fill_container = true);
+            fl_dynamic_image(dyn, (FlImageOpts) { .color = ui_color(255, 255, 255, 255), .fill_container = true });
         }
         ui_update_end(ctx, 1.0f / 60.0f);
     }
@@ -225,8 +225,8 @@ static int check_dynamic_image(FlArena* arena, FlUiCtx* ctx, ImageHandle handle)
     // Dynamic images stay outside the registry: they reference a live caller buffer, carry their
     // own dimensions, and never call image_registry_mark_realized. There is no ImageHandle to key on and no
     // readiness gate, hence no ready-poll loop below.
-    FlDynamicImage* dyn = dynamic_image_create(4, 4, arena);
-    CHECK(dyn != nullptr, "ui_image widget: dynamic_image_create returned null");
+    FlDynamicImage* dyn = fl_dynamic_image_create(4, 4, arena);
+    CHECK(dyn != nullptr, "ui_image widget: fl_dynamic_image_create returned null");
     fill_dynamic_image_red(dyn);
     emit_dynamic_image_frames(ctx, dyn);
 
@@ -238,7 +238,7 @@ static int check_dynamic_image(FlArena* arena, FlUiCtx* ctx, ImageHandle handle)
 
     CHECK(fl_image_is_ready(handle), "ui_image widget: the static handle stays realized after dynamic rendering");
 
-    printf("gpu_smoke_test: ui_dynamic_image() widget path (no readiness gate, draws on GPU) PASS\n");
+    printf("gpu_smoke_test: fl_dynamic_image() widget path (no readiness gate, draws on GPU) PASS\n");
     return 0;
 }
 
@@ -284,7 +284,8 @@ static int check_single_filter_checkerboard(FlUiCtx* ctx, FlDynamicImage* dyn, F
         set_layout_size(ctx, UI_IMAGE_LAYOUT_W, UI_IMAGE_LAYOUT_H);
         ui_update_begin(ctx);
         ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
-            ui_dynamic_image(dyn, .color = ui_color(255, 255, 255, 255), .fill_container = true, .filter = filter);
+            fl_dynamic_image(
+                dyn, (FlImageOpts) { .color = ui_color(255, 255, 255, 255), .fill_container = true, .filter = filter });
         }
         ui_update_end(ctx, 1.0f / 60.0f);
     }
@@ -310,8 +311,10 @@ static int check_mixed_filter_order(FlUiCtx* ctx, FlDynamicImage* dyn, bool line
         ui_update_begin(ctx);
         ui_layout_area(.direction = FlLayoutDirection_LeftToRight,
                        .sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
-            ui_dynamic_image(dyn, .color = ui_color(255, 255, 255, 255), .fill_container = true, .filter = left);
-            ui_dynamic_image(dyn, .color = ui_color(255, 255, 255, 255), .fill_container = true, .filter = right);
+            fl_dynamic_image(
+                dyn, (FlImageOpts) { .color = ui_color(255, 255, 255, 255), .fill_container = true, .filter = left });
+            fl_dynamic_image(
+                dyn, (FlImageOpts) { .color = ui_color(255, 255, 255, 255), .fill_container = true, .filter = right });
         }
         ui_update_end(ctx, 1.0f / 60.0f);
     }
@@ -326,8 +329,8 @@ static int check_mixed_filter_order(FlUiCtx* ctx, FlDynamicImage* dyn, bool line
 }
 
 static int check_nearest_filter_edges(FlArena* arena, FlUiCtx* ctx) {
-    FlDynamicImage* dyn = dynamic_image_create(2, 2, arena);
-    CHECK(dyn != nullptr, "ui_image nearest: dynamic_image_create returned null");
+    FlDynamicImage* dyn = fl_dynamic_image_create(2, 2, arena);
+    CHECK(dyn != nullptr, "ui_image nearest: fl_dynamic_image_create returned null");
     // 2x2 black/white checkerboard (premultiplied opaque).
     const u8 checker[2 * 2 * 4] = {
         0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 255,
@@ -341,7 +344,7 @@ static int check_nearest_filter_edges(FlArena* arena, FlUiCtx* ctx) {
     if (check_mixed_filter_order(ctx, dyn, true) != 0 || check_mixed_filter_order(ctx, dyn, false) != 0) {
         return 1;
     }
-    printf("gpu_smoke_test: ui_dynamic_image() nearest vs linear edge sharpness PASS\n");
+    printf("gpu_smoke_test: fl_dynamic_image() nearest vs linear edge sharpness PASS\n");
     return 0;
 }
 
@@ -420,8 +423,8 @@ static void emit_painter_src_rect_draws(FlDynamicImage* dyn) {
 }
 
 static int check_painter_dynamic_image_src_rect(FlArena* arena, FlUiCtx* ctx) {
-    FlDynamicImage* dyn = dynamic_image_create(4, 4, arena);
-    CHECK(dyn != nullptr, "painter_dynamic_image src_rect: dynamic_image_create returned null");
+    FlDynamicImage* dyn = fl_dynamic_image_create(4, 4, arena);
+    CHECK(dyn != nullptr, "painter_dynamic_image src_rect: fl_dynamic_image_create returned null");
     gpu_test_fill_palette_4x4(dyn->user_buffer);
 
     fl_background_set(IMAGE_HANDLE_INVALID);
@@ -459,8 +462,8 @@ static int check_painter_dynamic_image_src_rect(FlArena* arena, FlUiCtx* ctx) {
 }
 
 static int check_painter_dynamic_image(FlArena* arena, FlUiCtx* ctx) {
-    FlDynamicImage* dyn = dynamic_image_create(2, 2, arena);
-    CHECK(dyn != nullptr, "painter_dynamic_image: dynamic_image_create returned null");
+    FlDynamicImage* dyn = fl_dynamic_image_create(2, 2, arena);
+    CHECK(dyn != nullptr, "painter_dynamic_image: fl_dynamic_image_create returned null");
     const u8 checker[2 * 2 * 4] = {
         0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 255,
     };

@@ -490,7 +490,7 @@ static void scaled_caret_frame(void* user_data) {
         s_caret_font
             = font_cache_load_font_memory(st->ctx->shared->font_cache, k_glyph_test_ttf, k_glyph_test_ttf_size, 16);
     }
-    ui_font_set(s_caret_font);
+    fl_font_set(s_caret_font);
     ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {
         st->signal
             = fl_text_input_show(FL_S("caret_input"), st->input, .min_width = s_caret_min_width, .max_length = 64,

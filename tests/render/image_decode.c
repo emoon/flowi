@@ -473,8 +473,8 @@ UTEST(image_decode, checked_pixel_size_rejects_unrepresentable_sizes) {
 }
 
 UTEST(image_decode, dynamic_image_refuses_stride_overflow) {
-    ASSERT_TRUE(dynamic_image_create(INT_MAX / 4 + 1, 1, s_arena) == nullptr);
-    FlDynamicImage* ok = dynamic_image_create(8, 4, s_arena);
+    ASSERT_TRUE(fl_dynamic_image_create(INT_MAX / 4 + 1, 1, s_arena) == nullptr);
+    FlDynamicImage* ok = fl_dynamic_image_create(8, 4, s_arena);
     ASSERT_TRUE(ok != nullptr);
     ASSERT_EQ(8 * 4, ok->user_stride);
 }

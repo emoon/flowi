@@ -25,6 +25,7 @@
 #include "ui/font_cache.h"
 #include "ui/layout.h"
 #include "ui/clay_to_render_ir.h"
+#include <flowi/ui/painter.h>
 #include "ui/painter.h"
 #include "ui/dock.h"
 #include <flowi/ui/dock.h>

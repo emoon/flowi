@@ -547,7 +547,7 @@ int run_menu_static_kinds_test(FlArena* arena, FlRenderBackend* backend) {
     // blocks a band scan can find by color.
     FlFontId font = font_cache_load_font_memory(m.font_cache, k_glyph_test_ttf, k_glyph_test_ttf_size, 32);
     CHECK(font != FONT_ID_INVALID, "menu static kinds: the embedded font loads");
-    ui_font_set(font);
+    fl_font_set(font);
 
     menu_env_set_layout(&m);
     CHECK(m.ctx->shared->renderer.read_pixels != nullptr, "menu static kinds: backend has no pixel readback");

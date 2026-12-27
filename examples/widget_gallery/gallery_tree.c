@@ -55,11 +55,11 @@ static void status_text(u64 selected, u32 expanded, const char* limit_word, u32 
     char buf[80];
     snprintf(buf, sizeof(buf), "%llu selected, %u expanded (%s %u)", (unsigned long long)selected, expanded, limit_word,
              limit);
-    ui_text(fl_frame_str(buf, strlen(buf)));
+    fl_text_emit(fl_frame_str(buf, strlen(buf)));
 }
 
 static void row_text(FlString text) {
-    ui_text_styled(text, .color = fl_theme_colors()->text.primary);
+    fl_text_styled(text, .valign = FlTextVAlign_Center, .color = fl_theme_colors()->text.primary);
 }
 
 static bool node_has_children(u32 index) {

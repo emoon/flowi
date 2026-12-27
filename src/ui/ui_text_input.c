@@ -211,17 +211,17 @@ static void render_content(const TextField* f, const FieldBox* box, FlString dis
 
         // Wrap text in a growing container to prevent it from affecting parent layout
         ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }, .child_alignment = { .y = box->text_align }) {
-            ui_text_styled(display, .color = theme->text.primary, .valign = FlTextVAlign_Center);
+            fl_text_styled(display, (FlTextConfig) { .color = theme->text.primary, .valign = FlTextVAlign_Center });
         }
     } else if (cfg->placeholder.length > 0) {
         const FlString placeholder = fl_string_copy(f->ctx->render_frame_allocator, cfg->placeholder);
-        ui_text_styled(placeholder, .color = theme->text.secondary, .valign = FlTextVAlign_Center);
+        fl_text_styled(placeholder, (FlTextConfig) { .color = theme->text.secondary, .valign = FlTextVAlign_Center });
     }
 
     if (cfg->show_character_count && cfg->max_length > 0) {
         const u32 count = (u32)utf8_codepoint_count(ui_text_input_get_text(state));
         const FlString counter = fl_sprintf_arena(f->ctx->render_frame_allocator, "%u/%u", count, cfg->max_length);
-        ui_text_styled(counter, .color = theme->text.secondary, .valign = FlTextVAlign_Center);
+        fl_text_styled(counter, (FlTextConfig) { .color = theme->text.secondary, .valign = FlTextVAlign_Center });
     }
 }
 

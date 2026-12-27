@@ -392,8 +392,9 @@ void fl_icon_load(FlVfsMount* mount) {
     }
 
     for_count(i, FlIcon_Count) {
-        g_ui_ctx->shared->icons[i] = image_load_async(mount, ICON_TABLE[i].path, .target_width = ICON_TABLE[i].size,
-                                                      .target_height = ICON_TABLE[i].size);
+        g_ui_ctx->shared->icons[i] = fl_image_load_mount(
+            mount, ICON_TABLE[i].path,
+            (FlImageLoadOptions) { .target_width = ICON_TABLE[i].size, .target_height = ICON_TABLE[i].size });
     }
 }
 
@@ -1197,19 +1198,29 @@ u64 fl_frame_epoch(void) {
     return s_thread_open_ctx != nullptr ? s_thread_open_ctx->frame_epoch : 0;
 }
 
-void ui_text(FlString string) {
-    // Default text: theme primary colour, everything else falls back inside ui_text_styled_impl.
-    const FlThemeColors* theme = ui_get_theme_colors(g_ui_ctx);
-    ui_text_styled_impl(string, (FlTextConfig) { .color = theme->text.primary });
+static FlVfsMount* s_asset_mount = nullptr;
+
+void ui_set_asset_mount(FlVfsMount* mount) {
+    s_asset_mount = mount;
 }
 
-void ui_text_styled_impl(FlString string, FlTextConfig config) {
+FlVfsMount* ui_get_asset_mount(void) {
+    return s_asset_mount;
+}
+
+void fl_text_emit(FlString string) {
+    // Default text: theme primary colour, everything else falls back inside fl_text_styled.
+    const FlThemeColors* theme = ui_get_theme_colors(g_ui_ctx);
+    fl_text_styled(string, (FlTextConfig) { .color = theme->text.primary });
+}
+
+void fl_text_styled(FlString string, FlTextConfig config) {
     FlUiCtx* self = g_ui_ctx;
 
     // Every layout text passes through localization here; widget identity hashes the raw SID.
     string = localization_resolve(self->shared->localization, string);
 
-    FlFontId font_id = config.font_id ? config.font_id : self->active_font;
+    FlFontId font_id = ui_resolve_font_id(self, config.font_id);
 
     // Authored size (config override, else the font's load size) times text_scale: the authored-to-physical
     // crossing for the Clay path; the measure callback and clay_to_render_ir read these fields back.
@@ -1232,6 +1243,53 @@ void ui_text_styled_impl(FlString string, FlTextConfig config) {
     Clay_String clay_string = { .chars = string.data, .length = (u32)string.length };
 
     Clay__OpenTextElement(clay_string, clay_config);
+}
+
+typedef struct TextScale {
+    float ui_y;
+    float ui_x;
+    float text;
+} TextScale;
+
+static TextScale active_text_scale(const FlUiCtx* self) {
+    return (TextScale) {
+        .ui_y = ui_scale_y(self),
+        .ui_x = ui_scale_x(self),
+        .text = self->text_scale,
+    };
+}
+
+static FlTextStyle to_physical_text_style(const FlUiCtx* self, FlTextStyle style, TextScale s) {
+    style.font_id = ui_resolve_font_id(self, style.font_id);
+    style.font_size = font_cache_resolve_size_px(self->shared->font_cache, style.font_id, style.font_size, s.text);
+    style.letter_spacing = ui_scale_letter_spacing(style.letter_spacing, s.text, self->pixel_aspect);
+    return style;
+}
+
+FlTextMetrics fl_text_measure(FlString text, FlTextStyle style) {
+    FlUiCtx* self = g_ui_ctx;
+    const TextScale s = active_text_scale(self);
+    style = to_physical_text_style(self, style, s);
+    FlTextMetrics m = font_cache_measure_text(self->shared->font_cache, text, style);
+    m.width /= s.ui_x;
+    m.height /= s.ui_y;
+    m.ascent /= s.ui_y;
+    m.descent /= s.ui_y;
+    return m;
+}
+
+uint32_t fl_text_x_to_offset(FlString text, FlTextStyle style, float x) {
+    FlUiCtx* self = g_ui_ctx;
+    const TextScale s = active_text_scale(self);
+    style = to_physical_text_style(self, style, s);
+    return font_cache_x_to_offset_scaled(self->shared->font_cache, text, style, x, s.ui_x);
+}
+
+float fl_text_offset_to_x(FlString text, FlTextStyle style, uint32_t offset) {
+    FlUiCtx* self = g_ui_ctx;
+    const TextScale s = active_text_scale(self);
+    style = to_physical_text_style(self, style, s);
+    return font_cache_offset_to_x(self->shared->font_cache, text, style, offset) / s.ui_x;
 }
 
 FlVec2 fl_frame_screen_size(void) {

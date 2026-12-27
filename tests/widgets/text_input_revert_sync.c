@@ -659,7 +659,7 @@ static void scroll_dt_frame(void* user_data) {
         s_scroll_dt_font
             = font_cache_load_font_memory(g_ui_ctx->shared->font_cache, k_glyph_test_ttf, k_glyph_test_ttf_size, 16);
     }
-    ui_font_set(s_scroll_dt_font);
+    fl_font_set(s_scroll_dt_font);
     ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {
         st->signal = fl_text_input_show(FL_S("scroll_dt_input"), st->input, .min_width = 90.0f,
                                         .widget = { .focusable = FlFocusable_Yes, .auto_focus = true });

@@ -9,7 +9,7 @@ UTEST(direct_ui_calls, calls_reach_real_bodies_in_a_live_frame) {
     FlUiCtx* ctx = render_fixture_get();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
     ui_set_scale(1.0f, 1.0f);
-    ui_font_set(font_cache_load_default_font(ctx->shared->font_cache, 3));
+    fl_font_set(font_cache_load_default_font(ctx->shared->font_cache, 3));
 
     ui_update_begin(ctx);
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
@@ -30,7 +30,7 @@ UTEST(direct_ui_calls, text_measure_resolves_the_active_font) {
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
     ui_set_scale(1.0f, 1.0f);
     FlFontId font = font_cache_load_default_font(ctx->shared->font_cache, 2);
-    ui_font_set(font);
+    fl_font_set(font);
 
     ui_update_begin(ctx);
     FlTextMetrics by_active = fl_text_measure(FL_S("AA"), (FlTextStyle) { 0 });
@@ -300,7 +300,7 @@ UTEST(direct_ui_calls, scaled_measure_matches_painter_text_in_logical_space) {
     FlFontId font
         = font_cache_load_font_memory(ctx->shared->font_cache, k_glyph_test_ttf, k_glyph_test_ttf_size, authored);
     ASSERT_TRUE_MSG(font != FONT_ID_INVALID, "the embedded test font loads");
-    ui_font_set(font);
+    fl_font_set(font);
 
     FlVec2 at_1 = { 0 };
     FlVec2 at_2 = { 0 };
@@ -326,7 +326,7 @@ UTEST(direct_ui_calls, painter_text_styled_resolves_the_active_font) {
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
     ui_set_scale(1.0f, 1.0f);
     FlFontId font = font_cache_load_default_font(ctx->shared->font_cache, 2);
-    ui_font_set(font);
+    fl_font_set(font);
 
     ui_update_begin(ctx);
     const FlPaintSpan* by_active = nullptr;
@@ -770,7 +770,8 @@ static void emit_capacity_stress_frame(FlUiCtx* ctx, u32 element_pairs, u32 clip
                           .direction = FlLayoutDirection_TopToBottom, .clip = { .vertical = true }) {
             for_count(i, element_pairs) {
                 ui_layout_area_id(ID_INT("cap_span_box", (u32)i), .sizing = { sizing_fixed(32), sizing_fixed(12) }) {
-                    ui_text_styled(span, .color = white, .no_wrap = true);
+                    fl_text_styled(span,
+                                   (FlTextConfig) { .valign = FlTextVAlign_Center, .color = white, .no_wrap = true });
                 }
             }
         }
@@ -909,7 +910,8 @@ static void emit_small_text_frame(FlUiCtx* ctx) {
     ui_layout_area_id(ID("sm_root"), .sizing = { .width = sizing_grow(), .height = sizing_grow() },
                       .direction = FlLayoutDirection_TopToBottom) {
         ui_layout_area_id(ID("sm_box"), .sizing = { sizing_fixed(48), sizing_fixed(16) }) {
-            ui_text_styled(FL_S("ok"), .color = white, .no_wrap = true);
+            fl_text_styled(FL_S("ok"),
+                           (FlTextConfig) { .valign = FlTextVAlign_Center, .color = white, .no_wrap = true });
         }
     }
     ui_update_end(ctx, 1.0f / 60.0f);

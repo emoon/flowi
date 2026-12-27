@@ -51,8 +51,8 @@ static MessageBoxSignals message_box_panel(FlString title, FlString message, con
                    .child_gap = FlSpacing_MD, .padding = padding_all(FlSpacing_LG), .color = theme->surface.elevated,
                    .radius = corner_radius(FlRadius_LG),
                    .border = fl_border(theme->border.default_color, FlBorderWidth_Thin)) {
-        ui_text_styled_impl(title, (FlTextConfig) { .color = theme->text.primary });
-        ui_text_styled_impl(message, (FlTextConfig) { .color = theme->text.secondary });
+        fl_text_styled(title, (FlTextConfig) { .color = theme->text.primary });
+        fl_text_styled(message, (FlTextConfig) { .color = theme->text.secondary });
         message_box_button_row(cfg, &signals);
     }
     return signals;

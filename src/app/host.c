@@ -260,9 +260,9 @@ FlUiCtx* host_window_attach(FlHost* host, FlSurface* surface, i32 width, i32 hei
 
     ui_set_surface(ctx, surface);
     ui_set_font_cache(ctx, host->font_cache);
-    // ui_font_set and the display resolution target the current context, so make this one current first.
+    // fl_font_set and the display resolution target the current context, so make this one current first.
     ui_make_current(ctx);
-    ui_font_set(host->default_font);
+    fl_font_set(host->default_font);
     ui_set_display_resolution(width, height);
     return ctx;
 }

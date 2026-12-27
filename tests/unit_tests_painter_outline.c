@@ -11,25 +11,25 @@
 static const FlStroke k_outline
     = { .width = 1.5f, .color = OUTLINE_COLOR, .dash = { .dash_len = 2.0f, .gap_len = 3.0f } };
 
-static void draw_rect_stroke(Painter* p) {
-    painter_rect_stroke(p, (FlRect) { .x = 1.0f, .y = 2.0f, .w = 30.0f, .h = 40.0f }, 4.0f, k_outline);
+static void draw_rect_stroke(void) {
+    fl_painter_rect_rounded_stroke(1.0f, 2.0f, 30.0f, 40.0f, 4.0f, k_outline);
 }
 
-static void draw_line(Painter* p) {
-    painter_line(p, (FlVec2) { .x = 1.0f, .y = 2.0f }, (FlVec2) { .x = 3.0f, .y = 4.0f }, k_outline);
+static void draw_line(void) {
+    fl_painter_line(1.0f, 2.0f, 3.0f, 4.0f, k_outline);
 }
 
-static void draw_circle_stroke(Painter* p) {
-    painter_circle_stroke(p, (FlVec2) { .x = 5.0f, .y = 6.0f }, 7.0f, k_outline);
+static void draw_circle_stroke(void) {
+    fl_painter_circle_stroke(5.0f, 6.0f, 7.0f, k_outline);
 }
 
-static void draw_diamond_stroke(Painter* p) {
-    painter_diamond_stroke(p, (FlVec2) { .x = 5.0f, .y = 6.0f }, (FlVec2) { .x = 8.0f, .y = 9.0f }, k_outline);
+static void draw_diamond_stroke(void) {
+    fl_painter_diamond_stroke(5.0f, 6.0f, 8.0f, 9.0f, k_outline);
 }
 
-static void draw_round_capped_arc(Painter* p) {
-    painter_arc(p, (FlVec2) { .x = 5.0f, .y = 6.0f }, 7.0f, 0.5f, 1.0f,
-                (FlStroke) { .width = 2.0f, .color = OUTLINE_COLOR, .cap = FlStrokeCap_Round });
+static void draw_round_capped_arc(void) {
+    fl_painter_arc(5.0f, 6.0f, 7.0f, 0.5f, 1.0f,
+                   (FlStroke) { .width = 2.0f, .color = OUTLINE_COLOR, .cap = FlStrokeCap_Round });
 }
 
 // What one draw call is expected to record: the record kind and the leading bytes of its payload.
@@ -40,14 +40,18 @@ typedef struct OutlineExpect {
 } OutlineExpect;
 
 // Runs draw inside one painting scope at ui_scale 2.0 and compares the first record with want.
-static bool outline_records(void (*draw)(Painter*), OutlineExpect want) {
+static bool outline_records(void (*draw)(void), OutlineExpect want) {
     FlArena* arena = arena_new();
     Painter* p = painter_create(arena);
     void* slot = nullptr; // the scope's customData slot; holds the FlPaintSpan after the first paint
     painter_begin_frame(p, (PainterFrame) { .ui_scale = 2.0f, .text_scale = 1.0f, .state_arena = arena });
+    FlUiCtx ctx = { .painter = p };
+    FlUiCtx* prev = g_ui_ctx;
+    g_ui_ctx = &ctx;
     painter_scope_push(p, &slot);
-    draw(p);
+    draw();
     painter_scope_pop(p);
+    g_ui_ctx = prev;
 
     const FlPaintSpan* span = (const FlPaintSpan*)slot;
     bool matches = false;
@@ -112,13 +116,12 @@ UTEST(painter_outline, arc_takes_cap_and_width_from_the_stroke) {
                     "lengths scale, angles do not, and a round cap sets the arc's round-caps bit");
 }
 
-static void draw_over_wide_rect_stroke(Painter* p) {
-    painter_rect_stroke(p, (FlRect) { .w = 10.0f, .h = 6.0f }, 0.0f,
-                        (FlStroke) { .width = 20.0f, .color = OUTLINE_COLOR });
+static void draw_over_wide_rect_stroke(void) {
+    fl_painter_rect_stroke(0.0f, 0.0f, 10.0f, 6.0f, (FlStroke) { .width = 20.0f, .color = OUTLINE_COLOR });
 }
 
-static void draw_zero_length_line(Painter* p) {
-    painter_line(p, (FlVec2) { .x = 1.0f, .y = 2.0f }, (FlVec2) { .x = 1.0f, .y = 2.0f }, k_outline);
+static void draw_zero_length_line(void) {
+    fl_painter_line(1.0f, 2.0f, 1.0f, 2.0f, k_outline);
 }
 
 UTEST(painter_outline, degenerate_outlines_stay_inside_their_shape) {
