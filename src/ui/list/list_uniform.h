@@ -81,3 +81,4 @@ bool list_uniform_viewport(const FlListUniformContext* self, FlString id, ListVi
 bool list_uniform_scrollbar_engaged(FlListUniformContext* self, FlString id);
 
 void list_uniform_begin_update(FlListUniformContext* self);
+void list_uniform_unwind_closed(FlListUniformContext* self);

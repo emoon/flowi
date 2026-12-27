@@ -11,4 +11,7 @@ fn list_result_and_dynamic_image_cannot_be_misused() {
     t.compile_fail("tests/ui/window_closed_twice.rs");
     t.compile_fail("tests/ui/pixels_aliasing.rs");
     t.compile_fail("tests/ui/text_input_event_lifetime.rs");
+    t.compile_fail("tests/ui/list_selection_drop_before_end.rs");
+    t.compile_fail("tests/ui/tree_selection_drop_before_end.rs");
+    t.compile_fail("tests/ui/scope_guards_not_send.rs");
 }

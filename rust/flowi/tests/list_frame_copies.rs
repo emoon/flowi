@@ -21,19 +21,20 @@ fn frame(p: &mut Probe) {
     col! { width: grow!(), height: grow!() {
         List::request_focus("frame_copies", 0);
         let labels = ["alpha", "beta", "gamma", "delta", "epsilon"];
-        let range = List::begin(
+        let scope = List::begin(
             "frame_copies",
             &p.ids,
             Some(&mut p.set),
             ListConfig { row_height: 20.0, labels: &labels, ..Default::default() },
         );
+        let range = scope.range();
         for i in range.start..range.end {
             List::item_begin(p.ids[i as usize]);
             List::item_end();
         }
         let original = p.ids.clone();
         p.ids.fill(JUNK);
-        p.last = Some(List::end());
+        p.last = Some(List::end(scope));
         p.ids = original;
     }}
 }

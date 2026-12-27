@@ -1,0 +1,51 @@
+error[E0505]: cannot move out of `set` because it is borrowed
+  --> tests/ui/tree_selection_drop_before_end.rs:12:10
+   |
+ 4 |     let mut set = SelectionSet::new();
+   |         ------- binding `set` declared here
+...
+11 |     let scope = Tree::begin("tree", &rows, Some(&mut set), TreeConfig::default());
+   |                                                 -------- borrow of `set` occurs here
+12 |     drop(set);
+   |          ^^^ move out of `set` occurs here
+13 |     let _ = Tree::end(scope);
+   |                       ----- borrow later used here
+
+error[E0505]: cannot move out of `set` because it is borrowed
+  --> tests/ui/tree_selection_drop_before_end.rs:25:10
+   |
+17 |     let mut set = SelectionSet::new();
+   |         ------- binding `set` declared here
+...
+24 |     let _scope = Tree::begin("tree", &rows, Some(&mut set), TreeConfig::default());
+   |                                                  -------- borrow of `set` occurs here
+25 |     drop(set);
+   |          ^^^ move out of `set` occurs here
+26 | }
+   | - borrow might be used here, when `_scope` is dropped and runs the `Drop` code for type `TreeScope`
+
+error[E0505]: cannot move out of `set` because it is borrowed
+  --> tests/ui/tree_selection_drop_before_end.rs:32:10
+   |
+29 |     let mut set = SelectionSet::new();
+   |         ------- binding `set` declared here
+30 |     let expanded: [TreeExpanded; 0] = [];
+31 |     let scope = Tree::begin_virtual("vtree", 1, &expanded, Some(&mut set), TreeConfig::default());
+   |                                                                 -------- borrow of `set` occurs here
+32 |     drop(set);
+   |          ^^^ move out of `set` occurs here
+33 |     let _ = Tree::end(scope);
+   |                       ----- borrow later used here
+
+error[E0505]: cannot move out of `set` because it is borrowed
+  --> tests/ui/tree_selection_drop_before_end.rs:40:10
+   |
+37 |     let mut set = SelectionSet::new();
+   |         ------- binding `set` declared here
+38 |     let expanded: [TreeExpanded; 0] = [];
+39 |     let _scope = Tree::begin_virtual("vtree", 1, &expanded, Some(&mut set), TreeConfig::default());
+   |                                                                  -------- borrow of `set` occurs here
+40 |     drop(set);
+   |          ^^^ move out of `set` occurs here
+41 | }
+   | - borrow might be used here, when `_scope` is dropped and runs the `Drop` code for type `TreeScope`

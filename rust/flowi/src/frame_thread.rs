@@ -38,7 +38,7 @@ fn guard_checkpoint() -> sys::LayoutCheckpoint {
     unsafe { sys::fl_layout_checkpoint() }
 }
 
-fn scope_is_open(guard_cp: sys::LayoutCheckpoint) -> bool {
+pub(crate) fn scope_is_open(guard_cp: sys::LayoutCheckpoint) -> bool {
     if guard_cp == sys::LayoutCheckpoint::INVALID {
         return false;
     }
@@ -47,26 +47,103 @@ fn scope_is_open(guard_cp: sys::LayoutCheckpoint) -> bool {
     unsafe { sys::fl_layout_scope_is_open(guard_cp) }
 }
 
-/// Defines RAII closers: hidden guards whose drop runs the given end call while the scope they
-/// opened is still on C's `scope_stack`.
+fn noop_scope_close(_: sys::LayoutCheckpoint) {}
+
+fn popup_end_scope(guard_cp: sys::LayoutCheckpoint) {
+    let _frame = frame_thread_guard("Popup::end");
+    // SAFETY: `_frame` holds the frame thread guard and `ScopeGuard` confirmed the opening frame
+    // is still active and this scope is still open on C's `scope_stack`.
+    unsafe { sys::fl_popup_end_scope(guard_cp) };
+}
+
+fn modal_end_scope(guard_cp: sys::LayoutCheckpoint) {
+    let _frame = frame_thread_guard("Modal::end");
+    // SAFETY: `_frame` holds the frame lock and `ScopeGuard` confirmed the opening frame is still
+    // active and this scope is still open on C's `scope_stack`.
+    unsafe { sys::fl_modal_end_scope(guard_cp) };
+}
+
+/// Unified `!Send` RAII scope guard that runs a C teardown callback on drop only when the opening
+/// frame epoch is still current on this thread and the scope checkpoint is still open on C's
+/// `scope_stack`.
+pub(crate) struct ScopeGuard {
+    frame_epoch: u64,
+    guard_cp: sys::LayoutCheckpoint,
+    close: fn(sys::LayoutCheckpoint),
+    _not_send: PhantomData<*const ()>,
+}
+
+impl ScopeGuard {
+    pub(crate) fn arm(close: fn(sys::LayoutCheckpoint)) -> Self {
+        // SAFETY: `fl_frame_epoch` reads calling-thread-local state only.
+        let frame_epoch = unsafe { sys::fl_frame_epoch() };
+        let guard_cp = guard_checkpoint();
+        Self {
+            frame_epoch,
+            guard_cp,
+            close,
+            _not_send: PhantomData,
+        }
+    }
+
+    pub(crate) const fn unarmed() -> Self {
+        Self {
+            frame_epoch: 0,
+            guard_cp: sys::LayoutCheckpoint::INVALID,
+            close: noop_scope_close,
+            _not_send: PhantomData,
+        }
+    }
+
+    pub(crate) fn frame_epoch(&self) -> u64 {
+        self.frame_epoch
+    }
+
+    pub(crate) fn checkpoint(&self) -> sys::LayoutCheckpoint {
+        self.guard_cp
+    }
+
+    /// Disarms the guard and returns whether its opening frame and scope checkpoint are still live.
+    pub(crate) fn disarm(&mut self) -> bool {
+        let epoch = self.frame_epoch;
+        self.frame_epoch = 0;
+        if epoch == 0 {
+            return false;
+        }
+        // SAFETY: `fl_frame_epoch` reads calling-thread-local state only, so an expired token
+        // discards itself without racing or panicking against another thread's Application.
+        if unsafe { sys::fl_frame_epoch() } != epoch {
+            return false;
+        }
+        scope_is_open(self.guard_cp)
+    }
+}
+
+impl Drop for ScopeGuard {
+    fn drop(&mut self) {
+        if self.disarm() {
+            (self.close)(self.guard_cp);
+        }
+    }
+}
+
+/// Defines `!Send` RAII closers backed by [`ScopeGuard`]: hidden guards whose drop runs the given
+/// end call only while the opening frame epoch is still current and the scope is still on C's
+/// `scope_stack`.
 macro_rules! end_guards {
     ($($(#[$doc:meta])* $name:ident => $end:path;)+) => {
         $(
             $(#[$doc])*
             #[doc(hidden)]
-            pub struct $name(crate::sys::LayoutCheckpoint);
+            pub struct $name {
+                _guard: ScopeGuard,
+            }
 
             impl $name {
                 #[allow(clippy::new_without_default)]
                 pub fn new() -> $name {
-                    $name(guard_checkpoint())
-                }
-            }
-
-            impl Drop for $name {
-                fn drop(&mut self) {
-                    if scope_is_open(self.0) {
-                        $end();
+                    $name {
+                        _guard: ScopeGuard::arm(|_| $end()),
                     }
                 }
             }
@@ -704,25 +781,7 @@ impl Theme {
 /// explicitly instead by handing it to [`Popup::end`].
 #[must_use = "the scope closes when this guard drops; bind it for the duration of the scoped content"]
 pub struct PopupScope {
-    frame_epoch: u64,
-    guard_cp: sys::LayoutCheckpoint,
-}
-
-impl Drop for PopupScope {
-    fn drop(&mut self) {
-        let _frame = frame_thread_guard("Popup::end");
-        if self.frame_epoch == 0 {
-            return;
-        }
-        // SAFETY: `fl_frame_epoch` reads calling-thread-local state only.
-        if unsafe { sys::fl_frame_epoch() } != self.frame_epoch {
-            return;
-        }
-        // SAFETY: `_frame` holds the frame thread guard and `fl_frame_epoch()` confirmed the
-        // opening frame is still active; `fl_popup_end_scope` closes this scope (or defers its
-        // Clay close until nested Clay scopes finish).
-        unsafe { sys::fl_popup_end_scope(self.guard_cp) };
-    }
+    _guard: ScopeGuard,
 }
 
 impl Popup {
@@ -740,12 +799,8 @@ impl Popup {
         // SAFETY: `_frame` holds the frame thread guard; `anchor_id` and `config` convert into
         // valid C ABI structs for this call.
         unsafe { sys::fl_popup_begin(anchor_id.into_sys(), config.to_sys()) };
-        // SAFETY: `fl_frame_epoch` reads calling-thread-local state only.
-        let frame_epoch = unsafe { sys::fl_frame_epoch() };
-        let guard_cp = guard_checkpoint();
         PopupScope {
-            frame_epoch,
-            guard_cp,
+            _guard: ScopeGuard::arm(popup_end_scope),
         }
     }
 
@@ -789,27 +844,7 @@ impl Popup {
 /// modal content. Close it explicitly instead by passing it to [`Modal::end`].
 #[must_use = "the scope closes when this guard drops; bind it for the duration of the scoped content"]
 pub struct ModalScope {
-    frame_epoch: u64,
-    guard_cp: sys::LayoutCheckpoint,
-    _not_send: PhantomData<*const ()>,
-}
-
-impl Drop for ModalScope {
-    fn drop(&mut self) {
-        if self.frame_epoch == 0 {
-            return;
-        }
-        // SAFETY: `fl_frame_epoch` reads calling-thread-local state only, so an expired token
-        // discards itself without racing or panicking against another thread's Application.
-        if unsafe { sys::fl_frame_epoch() } != self.frame_epoch {
-            return;
-        }
-        let _frame = frame_thread_guard("Modal::end");
-        // SAFETY: `_frame` holds the frame lock and `fl_frame_epoch()` confirmed the same native
-        // UI frame that opened this scope is still open on this thread; `fl_modal_end_scope`
-        // closes only the matching scope entry if it is still open.
-        unsafe { sys::fl_modal_end_scope(self.guard_cp) };
-    }
+    _guard: ScopeGuard,
 }
 
 /// A modal scope that blocks input to everything outside it and takes focus.
@@ -869,9 +904,7 @@ impl Modal {
         let _frame = open_frame_guard("Modal::begin");
         if !modal_scope_is_valid(&scope_id) {
             return ModalScope {
-                frame_epoch: 0,
-                guard_cp: sys::LayoutCheckpoint::INVALID,
-                _not_send: PhantomData,
+                _guard: ScopeGuard::unarmed(),
             };
         }
         let raw_id = sys::LayoutId {
@@ -881,13 +914,8 @@ impl Modal {
         // SAFETY: `_frame` verified an active native UI frame on this thread, and
         // `fl_modal_begin` hashes `raw_id.name` synchronously without retaining the pointer.
         unsafe { sys::fl_modal_begin(raw_id) };
-        // SAFETY: `fl_frame_epoch` reads calling-thread-local state only.
-        let frame_epoch = unsafe { sys::fl_frame_epoch() };
-        let guard_cp = guard_checkpoint();
         ModalScope {
-            frame_epoch,
-            guard_cp,
-            _not_send: PhantomData,
+            _guard: ScopeGuard::arm(modal_end_scope),
         }
     }
 

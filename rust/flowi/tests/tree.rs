@@ -79,7 +79,8 @@ fn config(labels: &'static [&'static str]) -> TreeConfig<'static> {
 fn flat_frame(p: &mut Probe) {
     col! { width: grow!(), height: grow!() {
         List::request_focus("tree", 0);
-        let range = Tree::begin("tree", &p.rows, Some(&mut p.set), config(&LABELS));
+        let scope = Tree::begin("tree", &p.rows, Some(&mut p.set), config(&LABELS));
+        let range = scope.range();
         let original = p.rows.clone();
         if p.overwrite_rows {
             p.rows.fill(TreeRow { id: JUNK, depth: 9, has_children: false, expanded: false });
@@ -88,19 +89,20 @@ fn flat_frame(p: &mut Probe) {
             Tree::item_begin(row);
             Tree::item_end();
         }
-        p.toggles.extend(Tree::end().toggle());
+        p.toggles.extend(Tree::end(scope).toggle());
         p.rows = original;
     }}
 }
 
 fn virtual_frame(p: &mut Probe) {
     col! { width: grow!(), height: grow!() {
-        let range = Tree::begin_virtual("virtual_tree", VIRTUAL_ROOTS, &EXPANDED, Some(&mut p.set), config(&[]));
+        let scope = Tree::begin_virtual("virtual_tree", VIRTUAL_ROOTS, &EXPANDED, Some(&mut p.set), config(&[]));
+        let range = scope.range();
         for row in range.start..range.end {
             Tree::item_begin_virtual(row, true);
             Tree::item_end();
         }
-        if let Some(toggle) = Tree::end().toggle() {
+        if let Some(toggle) = Tree::end(scope).toggle() {
             p.toggles.push(toggle);
             p.toggled_rows.push(Tree::row_at(toggle.row));
         }

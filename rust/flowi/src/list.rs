@@ -1,37 +1,121 @@
 //! Scrolling lists ([`List`]), the [`SelectionSet`] they select into, and the value types they exchange
 //! ([`ListItem`], [`ListOpts`], [`Reorder`], [`SelectionRequest`]).
 
+use std::cell::Cell;
+use std::marker::PhantomData;
 use std::os::raw::c_char;
 use std::ptr;
 
 use crate::sys;
 
-use crate::frame_thread::frame_thread_guard;
+use crate::frame_thread::{frame_thread_guard, open_frame_guard, scope_is_open, ScopeGuard};
 use crate::{ensure_fl_init, DropRelationship, ImageHandle, LayoutId, List, ListRange};
 
+thread_local! {
+    static ACTIVE_LIST_SCOPE: Cell<(u64, sys::LayoutCheckpoint)> =
+        const { Cell::new((0, sys::LayoutCheckpoint::INVALID)) };
+}
+
+pub(crate) fn assert_no_active_list_scope(entry_point: &str) {
+    let (epoch, cp) = ACTIVE_LIST_SCOPE.with(Cell::get);
+    // SAFETY: `fl_frame_epoch` reads calling-thread-local state only.
+    let active = epoch != 0 && unsafe { sys::fl_frame_epoch() } == epoch && scope_is_open(cp);
+    assert!(
+        !active,
+        "flowi: {entry_point} cannot overlap an active List/Tree scope; end the open scope first"
+    );
+}
+
+pub(crate) fn record_active_list_scope(guard: &ScopeGuard) {
+    ACTIVE_LIST_SCOPE.with(|slot| slot.set((guard.frame_epoch(), guard.checkpoint())));
+}
+
+pub(crate) fn clear_active_list_scope() {
+    ACTIVE_LIST_SCOPE.with(|slot| slot.set((0, sys::LayoutCheckpoint::INVALID)));
+}
+
+fn list_end_on_drop(guard_cp: sys::LayoutCheckpoint) {
+    let _frame = open_frame_guard("List::end");
+    clear_active_list_scope();
+    // SAFETY: `ScopeGuard` confirmed the opening frame is still active and this list's scope is
+    // still open on C's `scope_stack`. Unwinding to `guard_cp` closes any unclosed row or child
+    // scopes (and retires any nested `ListUniform` frames opened inside them) before finalizing.
+    unsafe {
+        sys::fl_layout_unwind_to(guard_cp);
+        let _ = sys::fl_list_end();
+    }
+}
+
+/// RAII scope guard returned by [`List::begin`]. Borrows the optional [`SelectionSet`] until
+/// [`ListScope::end`] / [`List::end`] consumes it or the scope drops, preventing the set from
+/// being dropped while C holds its pointer.
+#[must_use = "the list closes when this scope drops; call `end()` or `List::end(scope)` to read the result"]
+pub struct ListScope<'a> {
+    range: ListRange,
+    guard: ScopeGuard,
+    _selection: PhantomData<Option<&'a mut SelectionSet>>,
+}
+
+impl ListScope<'_> {
+    /// The visible index window `[start, end)` to emit this frame.
+    #[inline]
+    pub fn range(&self) -> ListRange {
+        self.range
+    }
+
+    /// Ends the list and returns the result for this frame.
+    ///
+    /// Returns an empty [`ListResult`] if the scope is stale (its opening frame already ended or
+    /// unwound).
+    pub fn end(mut self) -> ListResult {
+        let guard_cp = self.guard.checkpoint();
+        if !self.guard.disarm() {
+            return ListResult::empty();
+        }
+        let _frame = open_frame_guard("List::end");
+        clear_active_list_scope();
+        // SAFETY: `guard.disarm()` verified the opening frame is still active and this list's
+        // scope is still open on C's `scope_stack`; `_frame` holds the frame lock. Unwinding to
+        // `guard_cp` closes any unclosed row scopes (and retires nested `ListUniform` frames)
+        // before finalizing, and `from_sys` copies all frame-arena slices out before returning.
+        unsafe {
+            sys::fl_layout_unwind_to(guard_cp);
+            ListResult::from_sys(sys::fl_list_end())
+        }
+    }
+}
+
+impl Drop for ListScope<'_> {
+    fn drop(&mut self) {
+        // Explicit `Drop` enforces dropck on `'a`; `self.guard` runs C teardown in field drop glue.
+    }
+}
+
 impl List {
-    /// Starts a list and returns the range of rows to draw.
+    /// Starts a list and returns a [`ListScope`] carrying the range of rows to draw.
     ///
     /// Call this inside a frame callback. `id` names the list, so give each list its own. `ordered_ids` holds
     /// the ids of all rows in display order. Each id must be unique and not 0.
     ///
-    /// Selection goes into `set`. With `None`, read the changes from [`List::requests`] and draw your own
+    /// Selection goes into `set`, which stays borrowed by the returned [`ListScope`] until
+    /// [`List::end`] or drop. With `None`, read the changes from [`List::requests`] and draw your own
     /// highlight.
     ///
     /// # Panics
     ///
-    /// Panics if `ordered_ids` holds more than `u32::MAX` ids, or when called off the thread that owns the live
-    /// [`Application`](crate::Application).
-    pub fn begin<'a>(
-        id: impl Into<LayoutId<'a>>,
+    /// Panics if `ordered_ids` holds more than `u32::MAX` ids, if another `List` or `Tree` scope
+    /// is already open, or unless an active UI frame is open on the calling thread.
+    pub fn begin<'id, 'sel>(
+        id: impl Into<LayoutId<'id>>,
         ordered_ids: &[u64],
-        set: Option<&mut SelectionSet>,
+        set: Option<&'sel mut SelectionSet>,
         config: ListConfig<'_>,
-    ) -> ListRange {
+    ) -> ListScope<'sel> {
         let set_ptr = set_handle(set);
         let count = u32::try_from(ordered_ids.len()).expect("a List holds at most u32::MAX ids");
         let id: LayoutId<'_> = id.into();
-        let _frame = frame_thread_guard("List::begin");
+        let _frame = open_frame_guard("List::begin");
+        assert_no_active_list_scope("List::begin");
         let labels = if config.labels.len() == ordered_ids.len() {
             frame_labels(config.labels)
         } else {
@@ -39,10 +123,11 @@ impl List {
         };
         // SAFETY: frame_copy copies ordered_ids into the frame arena, which outlives the List's begin..end
         // scope, so the pointer the List retains until List::end never reaches the caller's slice; set_ptr is
-        // either null or the handle of the &mut SelectionSet borrowed here, which the List may mutate for the
-        // duration of the call and no longer. config.to_sys carries only frame-arena pointers, and _frame
-        // keeps the call to the frame context's thread.
-        unsafe {
+        // either null or the handle of the &'sel mut SelectionSet borrowed by ListScope<'sel> (whose Drop
+        // impl enforces the borrow on both explicit end and implicit drop, while C also clears self->set on
+        // list_end, layout unwind, frame end, and fl_selection_set_destroy). config.to_sys carries only
+        // frame-arena pointers, and _frame verifies an open frame on the owning thread.
+        let range = unsafe {
             sys::fl_list_begin(
                 id.into_sys(),
                 frame_copy(ordered_ids),
@@ -50,19 +135,20 @@ impl List {
                 set_ptr,
                 config.to_sys(labels),
             )
+        };
+        let guard = ScopeGuard::arm(list_end_on_drop);
+        record_active_list_scope(&guard);
+        ListScope {
+            range,
+            guard,
+            _selection: PhantomData,
         }
     }
 
-    /// Ends the list and returns the result for this frame.
-    ///
-    /// # Panics
-    ///
-    /// Panics when called off the thread that owns the live [`Application`](crate::Application).
-    pub fn end() -> ListResult {
-        let _frame = frame_thread_guard("List::end");
-        // SAFETY: a plain call that closes the List opened by begin; the result's pointers are read, and
-        // copied out, by from_sys before any further List call.
-        ListResult::from_sys(unsafe { sys::fl_list_end() })
+    /// Ends the list opened by [`List::begin`] and returns the result for this frame.
+    #[inline]
+    pub fn end(scope: ListScope<'_>) -> ListResult {
+        scope.end()
     }
 
     /// Returns the selection changes of this frame.
@@ -109,6 +195,7 @@ impl List {
         let set_ptr = set_handle(set);
         let id: LayoutId<'_> = id.into();
         let _frame = frame_thread_guard("List::show");
+        assert_no_active_list_scope("List::show");
         let sys_items: Vec<sys::ListItem> = items
             .iter()
             .map(|it| sys::ListItem {
@@ -252,6 +339,28 @@ pub struct ListResult {
 }
 
 impl ListResult {
+    /// An empty result returned when ending a stale [`ListScope`].
+    pub(crate) fn empty() -> Self {
+        ListResult {
+            activated_id: 0,
+            focused_id: 0,
+            context_menu_id: 0,
+            context_menu_cell: 0,
+            requests: Vec::new(),
+            nav_up_edge: false,
+            nav_down_edge: false,
+            drag_active: false,
+            reorder_emitted: false,
+            drag_from_ids: Vec::new(),
+            drag_target_id: 0,
+            drag_rel: DropRelationship::Before,
+            header_clicked_column: 0,
+            resized_column: 0,
+            resized_width: 0.0,
+            column_widths: Vec::new(),
+        }
+    }
+
     /// Copy a C result and the frame storage it points at into an owned value.
     pub(crate) fn from_sys(raw: sys::ListResult) -> Self {
         let requests = if raw.requests.is_null() || raw.request_count == 0 {

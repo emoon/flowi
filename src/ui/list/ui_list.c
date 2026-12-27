@@ -190,6 +190,7 @@ FlListRange list_begin_impl(FlListContext* self, ListBeginArgs args) {
 
     // Position auto-tracking starts at the first visible row (the caller emits [start, end)).
     self->emit_pos = r.start;
+    self->active_checkpoint = fl_layout_checkpoint();
 
     return (FlListRange) {
         .start = r.start,
@@ -318,6 +319,9 @@ static void list_apply_click(FlListContext* self, u64 stable_id, bool selected) 
 }
 
 FlSignal list_item_begin_impl(FlListContext* self, u64 stable_id) {
+    if (self->active_checkpoint == FL_LAYOUT_CHECKPOINT_INVALID) {
+        return (FlSignal) { 0 };
+    }
     // Selected-ness is resolved purely by id membership in the caller's set (CONTEXT Selection Set), so a row
     // selected while off-screen highlights correctly once scrolled back into view. A nullptr set is never selected;
     // the app owns its own highlight on that path.
@@ -344,7 +348,9 @@ FlSignal list_item_begin_impl(FlListContext* self, u64 stable_id) {
 }
 
 void list_item_end_impl(FlListContext* self) {
-    (void)self;
+    if (self->active_checkpoint == FL_LAYOUT_CHECKPOINT_INVALID) {
+        return;
+    }
     fl_layout_end(); // close the row wrapper opened in list_item_begin_impl
 }
 
@@ -402,6 +408,8 @@ FlListResult list_end_impl(FlListContext* self) {
     if (self->set != nullptr && self->req_count > 0) {
         selection_set_apply_rows(self->set, self->requests, self->req_count, &self->rows);
     }
+    self->set = nullptr;
+    self->active_checkpoint = FL_LAYOUT_CHECKPOINT_INVALID;
 
     list_update_focus_from_press(self, st);
 
@@ -498,6 +506,28 @@ FlListResult fl_input_list(FlLayoutId id, const FlListItem* items, uint32_t coun
 }
 
 // Scoped face: forward to the core with the global UI context's list state.
+
+void ui_list_clear_selection_if(FlListContext* self, const FlSelectionSet* set) {
+    if (self != nullptr && self->set == set) {
+        self->set = nullptr;
+    }
+}
+
+void ui_list_reset_active_scope(FlListContext* self) {
+    if (self != nullptr) {
+        self->set = nullptr;
+        self->active_checkpoint = FL_LAYOUT_CHECKPOINT_INVALID;
+    }
+}
+
+void ui_list_invalidate_if_unwound(FlListContext* self) {
+    if (self == nullptr || self->active_checkpoint == FL_LAYOUT_CHECKPOINT_INVALID) {
+        return;
+    }
+    if (!fl_layout_scope_is_open(self->active_checkpoint)) {
+        ui_list_reset_active_scope(self);
+    }
+}
 
 FlListRange fl_list_begin(FlLayoutId id, const u64* ordered_ids, u32 count, FlSelectionSet* set, FlListConfig config) {
     return list_begin_impl(g_ui_ctx->ui_list_ctx, (ListBeginArgs) {

@@ -7,6 +7,9 @@
 #include "ui_popup.h"
 #include "ui_private.h"
 #include "wheel_scope.h"
+#include <ui/list/list_uniform.h>
+#include <ui/list/ui_list.h>
+#include "ui_tree.h"
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -518,6 +521,32 @@ void fl_layout_unwind_to(FlLayoutCheckpoint checkpoint) {
         ui_scope_unwind_entry(ctx, top);
     }
     ui_scope_flush_deferred_popups(ctx);
+    list_uniform_unwind_closed(ctx->list_uniform_ctx);
+    ui_list_invalidate_if_unwound(ctx->ui_list_ctx);
+}
+
+void ui_layout_begin_frame(FlUiCtx* ctx) {
+    list_uniform_begin_update(ctx->list_uniform_ctx);
+    ui_list_reset_active_scope(ctx->ui_list_ctx);
+    ui_tree_reset_frame_state(ctx->ui_tree_ctx);
+
+    // The stack's memory went with the arena rewind above.
+    ctx->popup_stack_count = 0;
+    ctx->popup_focus_scope_emitted = false;
+    ctx->next_popup_panel_count = 0;
+    ctx->next_anchored_overlay_count = 0;
+    ctx->wheel_scope_id = 0;
+    ctx->scroll_area_stack_depth = 0;
+    ctx->scroll_area_overflow = 0;
+    ctx->scope_stack = nullptr;
+    ctx->scope_stack_depth = 0;
+    ctx->scope_stack_capacity = 0;
+    ctx->scope_next_seq = 1;
+}
+
+void ui_layout_end_frame(FlUiCtx* ctx) {
+    ui_list_reset_active_scope(ctx->ui_list_ctx);
+    ui_tree_reset_frame_state(ctx->ui_tree_ctx);
 }
 
 FlVec2 ui_get_scroll_offset(void) {

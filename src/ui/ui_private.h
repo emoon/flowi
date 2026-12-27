@@ -842,6 +842,8 @@ void ui_scope_replace_top_focus(FlUiCtx* ctx, UiScopeKind kind, UiScopeFocusSnap
 bool ui_scope_pop(FlUiCtx* ctx, UiScopeKind kind, UiScopeEntry* out);
 bool ui_scope_pop_seq(FlUiCtx* ctx, UiScopeKind kind, FlLayoutCheckpoint checkpoint);
 void ui_scope_flush_deferred_popups(FlUiCtx* ctx);
+void ui_layout_begin_frame(FlUiCtx* ctx);
+void ui_layout_end_frame(FlUiCtx* ctx);
 void ui_layout_open_untracked(FlLayoutId id);
 void ui_layout_close_untracked(void);
 void ui_scroll_area_unwind_top(FlUiCtx* ctx);

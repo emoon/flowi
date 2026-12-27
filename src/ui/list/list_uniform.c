@@ -102,6 +102,7 @@ typedef struct ListUniformFrame {
     ListUniformItemPhase item_phase;
     u32 current_item_index;
     u32 current_layout_id;
+    FlLayoutCheckpoint checkpoint;
 } ListUniformFrame;
 
 struct FlListUniformContext {
@@ -456,6 +457,26 @@ void list_uniform_begin_update(FlListUniformContext* self) {
     self->active = (ListUniformFrame) { .viewport_height = self->ui_ctx->layout_height };
 }
 
+static bool uniform_frame_was_unwound(const ListUniformFrame* frame) {
+    if (frame->current_state == nullptr || frame->checkpoint == FL_LAYOUT_CHECKPOINT_INVALID) {
+        return false;
+    }
+    return !fl_layout_scope_is_open(frame->checkpoint);
+}
+
+void list_uniform_unwind_closed(FlListUniformContext* self) {
+    if (self == nullptr) {
+        return;
+    }
+    while (uniform_frame_was_unwound(&self->active)) {
+        if (self->saved_depth > 0) {
+            self->active = self->saved_stack[--self->saved_depth];
+        } else {
+            self->active = (ListUniformFrame) { .viewport_height = self->ui_ctx->layout_height };
+        }
+    }
+}
+
 static f64 resolve_axis_step_max(bool measured, f64 max_scroll, f64 unmeasured_limit, f64* target,
                                  bool* pending_clamp) {
     if (measured) {
@@ -548,6 +569,7 @@ static void open_list_containers(FlListUniformContext* self, FlLayoutId layout_i
             .clip = { .horizontal = true, .vertical = true, .manual_scroll = true, .scroll_pos = scroll_pos },
         });
         f->has_rows_clip = true;
+        f->checkpoint = fl_layout_checkpoint();
         return;
     }
 
@@ -559,6 +581,7 @@ static void open_list_containers(FlListUniformContext* self, FlLayoutId layout_i
         .child_gap = rows.gap,
         .clip = { .vertical = true, .manual_scroll = true, .scroll_pos = scroll_pos },
     });
+    f->checkpoint = fl_layout_checkpoint();
 }
 
 static void step_scroll_offsets(FlListUniformContext* self, const ListUniformBarLayout* bars) {

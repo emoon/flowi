@@ -72,13 +72,14 @@ fn frame(state: &mut State) {
         ..Default::default()
     };
     col! { width: grow!(), height: grow!() {
-        let range = Tree::begin("demo_tree", &rows, Some(&mut state.selection), config);
+        let scope = Tree::begin("demo_tree", &rows, Some(&mut state.selection), config);
+        let range = scope.range();
         for row in range.start..range.end {
             Tree::item_begin(row);
             text_styled(labels[row as usize], TextConfig { color: TEXT, ..Default::default() });
             Tree::item_end();
         }
-        if let Some(toggle) = Tree::end().toggle() {
+        if let Some(toggle) = Tree::end(scope).toggle() {
             state.expanded[toggle.id as usize - 1] = toggle.expanded;
         }
     }}

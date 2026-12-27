@@ -642,20 +642,7 @@ void ui_update_begin(FlUiCtx* self) {
                                                         .pixel_aspect = self->pixel_aspect,
                                                         .state_arena = self->render_frame_allocator_state });
 
-    list_uniform_begin_update(self->list_uniform_ctx);
-
-    // The stack's memory went with the arena rewind above.
-    self->popup_stack_count = 0;
-    self->popup_focus_scope_emitted = false;
-    self->next_popup_panel_count = 0;
-    self->next_anchored_overlay_count = 0;
-    self->wheel_scope_id = 0;
-    self->scroll_area_stack_depth = 0;
-    self->scroll_area_overflow = 0;
-    self->scope_stack = nullptr;
-    self->scope_stack_depth = 0;
-    self->scope_stack_capacity = 0;
-    self->scope_next_seq = 1;
+    ui_layout_begin_frame(self);
 
     // Scoped theme overrides are frame-local; a caller that forgets to pop must not leak the override into the
     // next frame. Reset to the base theme at the top of every frame.
@@ -1270,7 +1257,8 @@ void ui_update_end(FlUiCtx* self, float dt) {
 
     render_frame(self, commands);
 
-    // Frame strings are not legal to mint once the frame closes.
+    // Frame strings and active list/tree frame borrows are not legal once the frame closes.
+    ui_layout_end_frame(self);
     self->frame_open = false;
     if (s_thread_open_ctx == self) {
         s_thread_open_ctx = nullptr;

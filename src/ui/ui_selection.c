@@ -7,8 +7,10 @@
 
 #include "ui_selection.h"
 
+#include "ui_private.h"
 #include <core/arena.h>
 #include <core/heap.h>
+#include <ui/list/ui_list.h>
 
 #include <assert.h>
 #include <stdlib.h>
@@ -160,6 +162,9 @@ FlSelectionSet* fl_selection_set_create(uint32_t initial_capacity) {
 
 void fl_selection_set_destroy(FlSelectionSet* set) {
     if (set) {
+        if (fl_frame_is_open()) {
+            ui_list_clear_selection_if(g_ui_ctx->ui_list_ctx, set);
+        }
         fl_heap_free(set->ranges);
         fl_arena_destroy(set->arena);
     }

@@ -1,0 +1,23 @@
+error[E0505]: cannot move out of `set` because it is borrowed
+ --> tests/ui/list_selection_drop_before_end.rs:6:10
+  |
+4 |     let mut set = SelectionSet::new();
+  |         ------- binding `set` declared here
+5 |     let scope = List::begin("list", &[1, 2, 3], Some(&mut set), ListConfig::default());
+  |                                                      -------- borrow of `set` occurs here
+6 |     drop(set);
+  |          ^^^ move out of `set` occurs here
+7 |     let _ = List::end(scope);
+  |                       ----- borrow later used here
+
+error[E0505]: cannot move out of `set` because it is borrowed
+  --> tests/ui/list_selection_drop_before_end.rs:13:10
+   |
+11 |     let mut set = SelectionSet::new();
+   |         ------- binding `set` declared here
+12 |     let _scope = List::begin("list", &[1, 2, 3], Some(&mut set), ListConfig::default());
+   |                                                       -------- borrow of `set` occurs here
+13 |     drop(set);
+   |          ^^^ move out of `set` occurs here
+14 | }
+   | - borrow might be used here, when `_scope` is dropped and runs the `Drop` code for type `ListScope`

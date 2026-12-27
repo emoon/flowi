@@ -46,21 +46,26 @@ fn main() {
     let mut ordered: Vec<u64> = (1..=ROW_COUNT as u64).collect();
     app.run(SelectionSet::new(), move |selection: &mut SelectionSet| {
         col! { width: grow!(), height: grow!() {
-            let range = List::begin("demo_list", &ordered, Some(selection),
+            let scope = List::begin("demo_list", &ordered, Some(selection),
                                     ListConfig { row_height: 28.0, gap: 4.0, ..Default::default() });
+            let range = scope.range();
+            let mut clicked = None;
             for i in range.start..range.end {
                 // Flat list: the id at this position is the stable id.
                 let stable_id = ordered[i as usize];
                 let sig = List::item_begin(stable_id);
                 if sig.clicked {
-                    println!("row {} clicked (stable id {}), {} selected", i, stable_id, selection.len());
+                    clicked = Some((i, stable_id));
                 }
                 // Transparent row content so the List's selection highlight (drawn on the row wrapper) shows
                 // through.
                 row! { width: grow!(), height: grow!() {} }
                 List::item_end();
             }
-            let result = List::end();
+            let result = List::end(scope);
+            if let Some((i, stable_id)) = clicked {
+                println!("row {} clicked (stable id {}), {} selected", i, stable_id, selection.len());
+            }
             // Already auto-applied into selection (we passed Some); reading them shows what changed.
             let requests = List::requests(&result);
             if !requests.is_empty() {

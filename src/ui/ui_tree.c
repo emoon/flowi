@@ -32,6 +32,8 @@ struct FlTreeContext {
     u32 toggled_row;
     bool toggle_expanded;
     bool row_skipped;
+    FlLayoutCheckpoint scope_checkpoint;
+    FlLayoutCheckpoint row_checkpoint;
     hashmap(u32, TreeVirtualState) virtual_states;
 };
 
@@ -195,6 +197,7 @@ static void row_lead_in_column(FlTreeContext* self, u32 row, FlTreeRow r) {
 static FlSignal row_begin(FlTreeContext* self, u32 row, FlTreeRow r) {
     FlSignal signal = list_item_begin_impl(self->list, r.id);
     fl_layout_start_auto();
+    self->row_checkpoint = fl_layout_checkpoint();
     fl_layout_configure((FlLayoutConfig) {
         .sizing = { sizing_grow(), sizing_fixed(self->list->geometry.row_height) },
         .direction = LayoutDirection_LeftToRight,
@@ -210,6 +213,7 @@ static void tree_reset_frame(FlTreeContext* self, f32 indent) {
     self->toggled_row = 0;
     self->toggle_expanded = false;
     self->row_skipped = false;
+    self->row_checkpoint = FL_LAYOUT_CHECKPOINT_INVALID;
 }
 
 FlListRange fl_tree_begin(FlLayoutId id, const FlTreeRow* rows, uint32_t count, FlSelectionSet* set,
@@ -220,12 +224,14 @@ FlListRange fl_tree_begin(FlLayoutId id, const FlTreeRow* rows, uint32_t count, 
     self->count = rows != nullptr ? count : 0;
     tree_reset_frame(self, config.indent);
 
-    return tree_list_begin(self, (ListBeginArgs) {
-                                     .id = id,
-                                     .rows = list_rows_from_tree(rows, config.list.labels, count),
-                                     .set = set,
-                                     .config = config.list,
-                                 });
+    FlListRange range = tree_list_begin(self, (ListBeginArgs) {
+                                                  .id = id,
+                                                  .rows = list_rows_from_tree(rows, config.list.labels, count),
+                                                  .set = set,
+                                                  .config = config.list,
+                                              });
+    self->scope_checkpoint = self->list->active_checkpoint;
+    return range;
 }
 
 static TreeVirtualState* virtual_state_get(FlTreeContext* self, u32 clay_id) {
@@ -307,12 +313,14 @@ FlListRange fl_tree_begin_virtual(FlLayoutId id, uint32_t root_count, const FlTr
     tree_reset_frame(self, config.indent);
     follow_row_change(self, fl_input_hashed_id(id), set);
 
-    return tree_list_begin(self, (ListBeginArgs) {
-                                     .id = id,
-                                     .rows = list_rows_from_count(self->count),
-                                     .set = set,
-                                     .config = config.list,
-                                 });
+    FlListRange range = tree_list_begin(self, (ListBeginArgs) {
+                                                  .id = id,
+                                                  .rows = list_rows_from_count(self->count),
+                                                  .set = set,
+                                                  .config = config.list,
+                                              });
+    self->scope_checkpoint = self->list->active_checkpoint;
+    return range;
 }
 
 FlTreeVirtualRow fl_tree_row_at(uint32_t row) {
@@ -326,10 +334,26 @@ FlTreeVirtualRow fl_tree_row_at(uint32_t row) {
     return tree_flat_row(&self->flat, row);
 }
 
+void ui_tree_reset_frame_state(FlTreeContext* self) {
+    if (self != nullptr) {
+        self->rows = nullptr;
+        self->count = 0;
+        self->row_skipped = false;
+        self->scope_checkpoint = FL_LAYOUT_CHECKPOINT_INVALID;
+        self->row_checkpoint = FL_LAYOUT_CHECKPOINT_INVALID;
+    }
+}
+
+static bool tree_scope_is_active(const FlTreeContext* self) {
+    return self->scope_checkpoint != FL_LAYOUT_CHECKPOINT_INVALID
+           && self->scope_checkpoint == self->list->active_checkpoint
+           && fl_layout_scope_is_open(self->scope_checkpoint);
+}
+
 static bool row_missing(FlTreeContext* self, u32 row) {
-    FL_ASSERT(row < self->count);
-    self->row_skipped = row >= self->count;
-    return self->row_skipped;
+    bool missing = !tree_scope_is_active(self) || row >= self->count;
+    self->row_skipped = missing;
+    return missing;
 }
 
 FlSignal fl_tree_item_begin(uint32_t row) {
@@ -356,6 +380,14 @@ void fl_tree_item_end(void) {
         self->row_skipped = false;
         return;
     }
+    FlLayoutCheckpoint cp = self->row_checkpoint;
+    self->row_checkpoint = FL_LAYOUT_CHECKPOINT_INVALID;
+    if (!tree_scope_is_active(self) || cp == FL_LAYOUT_CHECKPOINT_INVALID) {
+        return;
+    }
+    if (!fl_layout_scope_is_open(cp)) {
+        return;
+    }
     fl_layout_end();
     list_item_end_impl(self->list);
 }
@@ -372,6 +404,8 @@ static void remember_virtual_frame(FlTreeContext* self) {
 
 FlTreeResult fl_tree_end(void) {
     FlTreeContext* self = g_ui_ctx->ui_tree_ctx;
+    self->scope_checkpoint = FL_LAYOUT_CHECKPOINT_INVALID;
+    self->row_checkpoint = FL_LAYOUT_CHECKPOINT_INVALID;
     if (self->is_virtual) {
         remember_virtual_frame(self);
     }

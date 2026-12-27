@@ -5,12 +5,11 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::thread;
 
 use flowi::{
-    action_pressed, col, consume_nav_down, consume_nav_left, consume_nav_right, consume_nav_up,
-    element_state, element_state_id, fixed, hot_element, nav_down_pressed, nav_frame,
-    nav_up_pressed, set_focus, set_focus_id, Action, Application, Button, Color, Cursor,
-    DynamicImage, DynamicImageBuffer, EmbeddedSettings, ImageFilter, ImageOpts, List, ListConfig,
-    ListOpts, Menu, Popup, PopupConfig, Slider, SliderConfig, TextInput, TextInputConfig, Theme,
-    WidgetConfig, Window, WindowSettings,
+    action_pressed, consume_nav_down, consume_nav_left, consume_nav_right, consume_nav_up,
+    element_state, element_state_id, hot_element, nav_down_pressed, nav_frame, nav_up_pressed,
+    set_focus, set_focus_id, Action, Application, Button, Color, Cursor, DynamicImage,
+    DynamicImageBuffer, EmbeddedSettings, ImageFilter, ImageOpts, List, ListConfig, ListOpts, Menu,
+    Slider, SliderConfig, TextInput, TextInputConfig, Theme, WidgetConfig, Window, WindowSettings,
 };
 
 /// Whether f panics with a message containing needle.
@@ -27,11 +26,6 @@ fn panics<R>(needle: &str, f: impl FnOnce() -> R) -> bool {
 /// Whether every check reports a refusal, stopping at the first that does not.
 fn all_panic(checks: &[fn() -> bool]) -> bool {
     checks.iter().all(|check| check())
-}
-
-extern "C" {
-    /// Closes the innermost popup scope on the calling thread's UI context.
-    fn fl_popup_end();
 }
 
 const ALIVE: &str = "already alive";
@@ -61,10 +55,9 @@ fn assert_widget_calls_refused_off_thread() {
         });
         off_thread("List::begin", || {
             panics(THREAD, || {
-                List::begin("list", &[1, 2], None, ListConfig::default())
+                let _ = List::begin("list", &[1, 2], None, ListConfig::default());
             })
         });
-        off_thread("List::end", || panics(THREAD, List::end));
         off_thread("List::show", || {
             panics(THREAD, || {
                 List::show("list", &[], None, ListOpts::default())
@@ -214,28 +207,6 @@ fn assert_entry_points_refused_off_thread(palette: &flowi::ThemeColors) {
     assert_theme_and_forwarders_refused_off_thread(palette);
 }
 
-/// A scope token dropped off the thread that opened it is refused before it closes the C scope,
-/// which this then closes itself.
-fn assert_popup_scope_refused_off_thread(first: &mut Application) {
-    let mut scope_refused = false;
-    assert!(first.tick(&mut scope_refused, |refused| {
-        col! { "anchor", width: fixed!(20.0), height: fixed!(20.0) {}}
-        let token = Popup::begin("anchor", PopupConfig::default());
-        *refused = thread::scope(|scope| {
-            scope
-                .spawn(move || panics(THREAD, move || drop(token)))
-                .join()
-                .unwrap()
-        });
-        // SAFETY: closes the scope token opened above, whose refused drop left it open.
-        unsafe { fl_popup_end() };
-    }));
-    assert!(
-        scope_refused,
-        "a PopupScope must refuse to drop off the application's thread"
-    );
-}
-
 fn assert_theme_update_reaches_c() {
     for red in [0x12, 0x34] {
         let mut changed = Theme::colors();
@@ -258,7 +229,6 @@ fn one_application_per_process_and_its_thread_owns_the_frame() {
     assert_entry_points_refused_off_thread(&palette);
     assert_widget_calls_refused_off_thread();
     assert_queries_refused_off_thread();
-    assert_popup_scope_refused_off_thread(&mut first);
     assert_theme_update_reaches_c();
 
     let window = first.open_window(WindowSettings::new("second", 100, 100), (), |_| {});

@@ -132,8 +132,9 @@ pub use crate::sys::{
     ScrollAreaConfig,
 };
 
-/// The visible index window [`List::begin`] returns. The other List value types ([`ListConfig`], which
-/// [`List::begin`] takes, and the per-frame [`ListResult`] [`List::end`] returns) are this crate's own.
+/// The visible index window [`ListScope::range`] and [`TreeScope::range`] return. The other List value
+/// types ([`ListConfig`], which [`List::begin`] takes, and the per-frame [`ListResult`] [`List::end`]
+/// returns) are this crate's own.
 pub use crate::sys::ListRange;
 /// Active UTF-8 selection byte range returned by [`TextInput::selection_byte_range`].
 pub use crate::sys::TextInputSelection;
@@ -962,7 +963,8 @@ mod list;
 
 /// The List/selection value types.
 pub use list::{
-    Column, ListConfig, ListItem, ListOpts, ListResult, Reorder, SelectionRequest, SelectionSet,
+    Column, ListConfig, ListItem, ListOpts, ListResult, ListScope, Reorder, SelectionRequest,
+    SelectionSet,
 };
 
 /// The composing [`Tree`] methods and the value types they hand around.
@@ -975,7 +977,7 @@ pub use generated::tree::Tree;
 pub use crate::sys::{TreeExpanded, TreeRow, TreeVirtualRow};
 
 /// The Tree value types.
-pub use tree::{TreeConfig, TreeResult, TreeToggle};
+pub use tree::{TreeConfig, TreeResult, TreeScope, TreeToggle};
 
 /// The dynamic-image widget and the owned pixel buffer it draws.
 mod dynamic_image;

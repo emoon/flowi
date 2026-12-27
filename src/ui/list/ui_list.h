@@ -12,3 +12,6 @@
 typedef struct FlArena FlArena;
 
 FlListContext* ui_list_create(FlArena* arena);
+void ui_list_clear_selection_if(FlListContext* self, const FlSelectionSet* set);
+void ui_list_reset_active_scope(FlListContext* self);
+void ui_list_invalidate_if_unwound(FlListContext* self);
