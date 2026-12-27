@@ -20,7 +20,7 @@ impl Link {
     #[inline]
     pub fn new(text: impl AsRef<str>, config: crate::generated::widget_config::LinkConfig<'_>) -> crate::sys::Signal {
         let text = text.as_ref();
-        let _frame = crate::frame_thread::frame_thread_guard("Link::new");
+        let _frame = crate::frame_thread::open_frame_guard("Link::new");
         unsafe { crate::sys::fl_link_impl({ let s = text; crate::sys::fl_frame_str(s.as_ptr() as *const core::ffi::c_char, s.len()) }, config.to_sys()) }
     }
 }

@@ -18,17 +18,17 @@ enum DockSide {
 ///
 /// `Dock::add_panel`, `Dock::dock_outer` and `Dock::dock_outer_share` build the first layout. The calls act on the
 /// workspace of the current window.
-#[frame_context]
+#[frame_context(live_context)]
 api Dock {
     /// Starts the frame's panel declarations on the current workspace.
     ///
     /// Panels that you do not declare again before `Dock::workspace_end` are reserved: they keep their slot in
     /// the layout but draw nothing.
-    workspace_begin()
+    [frame(open_frame)] workspace_begin()
     /// Ends the panel declarations started by `Dock::workspace_begin`.
     ///
     /// If the active panel is hidden, reserved or a background tab by now, there is no active panel afterwards.
-    workspace_end()
+    [frame(open_frame)] workspace_end()
     /// Declares a panel and returns true if you should draw its content now.
     ///
     /// `title` is the label of the panel's tab (an empty string gives a blank tab). The call returns true when the
@@ -38,11 +38,11 @@ api Dock {
     /// When it returns true, draw the content of the panel and then call `Dock::panel_end`. The content fills the
     /// tile and is clipped to it. Call `Dock::workspace_emit` first, or the call logs an error and returns false.
     /// In Rust, the `dock_panel!` macro makes both calls.
-    [borrowed] panel(id: u64, title: String) -> bool
+    [frame(open_frame)] [borrowed] panel(id: u64, title: String) -> bool
     /// Ends the content of a panel started by `Dock::panel`.
     ///
     /// Only call it if `Dock::panel` returned true.
-    panel_end()
+    [frame(open_frame)] panel_end()
     /// Docks a panel as a tab of the root tile, the first layout step.
     ///
     /// Call it repeatedly to build a tab group. It does nothing if the root of the workspace is already split. Use
@@ -73,7 +73,7 @@ api Dock {
     /// Lays out the tiles of the current workspace for this frame.
     ///
     /// Call it after `Dock::workspace_begin` and before the first `Dock::panel`, inside the UI frame.
-    workspace_emit()
+    [frame(open_frame)] workspace_emit()
     /// Asks for a panel of the current workspace to move to a new OS window.
     ///
     /// The move happens at the start of a later frame. Nothing happens if the panel is not in the workspace or the

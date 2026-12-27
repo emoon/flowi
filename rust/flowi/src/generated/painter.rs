@@ -27,14 +27,14 @@ impl Painter {
     /// ends, so it never reaches a sibling, a child or the next frame. Text ignores it.
     #[inline]
     pub fn set_effect(effect: crate::sys::Effect) {
-        let _frame = crate::frame_thread::frame_thread_guard("Painter::set_effect");
+        let _frame = crate::frame_thread::open_frame_guard("Painter::set_effect");
         unsafe { crate::sys::fl_painter_set_effect(effect) }
     }
 
     /// Draws a filled rectangle with its top-left corner at (`x`, `y`).
     #[inline]
     pub fn rect(x: f32, y: f32, w: f32, h: f32, color: crate::sys::Color) {
-        let _frame = crate::frame_thread::frame_thread_guard("Painter::rect");
+        let _frame = crate::frame_thread::open_frame_guard("Painter::rect");
         unsafe { crate::sys::fl_painter_rect(x, y, w, h, color) }
     }
 
@@ -45,14 +45,14 @@ impl Painter {
     #[inline]
     pub fn rects(rects: &[crate::sys::ColoredRect]) {
         let Ok(rects_size) = u32::try_from(rects.len()) else { return; };
-        let _frame = crate::frame_thread::frame_thread_guard("Painter::rects");
+        let _frame = crate::frame_thread::open_frame_guard("Painter::rects");
         unsafe { crate::sys::fl_painter_rects(rects.as_ptr(), rects_size) }
     }
 
     /// Draws a filled rectangle with rounded corners of the same `radius`.
     #[inline]
     pub fn rect_rounded(x: f32, y: f32, w: f32, h: f32, radius: f32, color: crate::sys::Color) {
-        let _frame = crate::frame_thread::frame_thread_guard("Painter::rect_rounded");
+        let _frame = crate::frame_thread::open_frame_guard("Painter::rect_rounded");
         unsafe { crate::sys::fl_painter_rect_rounded(x, y, w, h, radius, color) }
     }
 
@@ -61,7 +61,7 @@ impl Painter {
     /// The stroke lies inside the rectangle and can be dashed. A stroke wider than half the shorter side fills it.
     #[inline]
     pub fn rect_stroke(x: f32, y: f32, w: f32, h: f32, stroke: crate::sys::Stroke) {
-        let _frame = crate::frame_thread::frame_thread_guard("Painter::rect_stroke");
+        let _frame = crate::frame_thread::open_frame_guard("Painter::rect_stroke");
         unsafe { crate::sys::fl_painter_rect_stroke(x, y, w, h, stroke) }
     }
 
@@ -70,14 +70,14 @@ impl Painter {
     /// `radius` is the outer radius of the corners. It works like `Painter::rect_stroke` otherwise.
     #[inline]
     pub fn rect_rounded_stroke(x: f32, y: f32, w: f32, h: f32, radius: f32, stroke: crate::sys::Stroke) {
-        let _frame = crate::frame_thread::frame_thread_guard("Painter::rect_rounded_stroke");
+        let _frame = crate::frame_thread::open_frame_guard("Painter::rect_rounded_stroke");
         unsafe { crate::sys::fl_painter_rect_rounded_stroke(x, y, w, h, radius, stroke) }
     }
 
     /// Draws a filled rectangle with a different color in each corner.
     #[inline]
     pub fn gradient_rect(x: f32, y: f32, w: f32, h: f32, colors: crate::sys::CornerColors) {
-        let _frame = crate::frame_thread::frame_thread_guard("Painter::gradient_rect");
+        let _frame = crate::frame_thread::open_frame_guard("Painter::gradient_rect");
         unsafe { crate::sys::fl_painter_gradient_rect(x, y, w, h, colors) }
     }
 
@@ -87,7 +87,7 @@ impl Painter {
     /// cannot draw. A radius larger than half the shorter side is clamped to it, which gives a pill.
     #[inline]
     pub fn rect_styled(x: f32, y: f32, w: f32, h: f32, config: crate::sys::RectConfig) {
-        let _frame = crate::frame_thread::frame_thread_guard("Painter::rect_styled");
+        let _frame = crate::frame_thread::open_frame_guard("Painter::rect_styled");
         unsafe { crate::sys::fl_painter_rect_styled(x, y, w, h, config) }
     }
 
@@ -97,7 +97,7 @@ impl Painter {
     /// stays sharp when the view is scrolled or zoomed by a fraction.
     #[inline]
     pub fn hline(x: f32, y: f32, length: f32, color: crate::sys::Color) {
-        let _frame = crate::frame_thread::frame_thread_guard("Painter::hline");
+        let _frame = crate::frame_thread::open_frame_guard("Painter::hline");
         unsafe { crate::sys::fl_painter_hline(x, y, length, color) }
     }
 
@@ -107,7 +107,7 @@ impl Painter {
     /// stays sharp when the view is scrolled or zoomed by a fraction.
     #[inline]
     pub fn vline(x: f32, y: f32, length: f32, color: crate::sys::Color) {
-        let _frame = crate::frame_thread::frame_thread_guard("Painter::vline");
+        let _frame = crate::frame_thread::open_frame_guard("Painter::vline");
         unsafe { crate::sys::fl_painter_vline(x, y, length, color) }
     }
 
@@ -118,7 +118,7 @@ impl Painter {
     /// `Painter::vline`.
     #[inline]
     pub fn line(x0: f32, y0: f32, x1: f32, y1: f32, stroke: crate::sys::Stroke) {
-        let _frame = crate::frame_thread::frame_thread_guard("Painter::line");
+        let _frame = crate::frame_thread::open_frame_guard("Painter::line");
         unsafe { crate::sys::fl_painter_line(x0, y0, x1, y1, stroke) }
     }
 
@@ -128,7 +128,7 @@ impl Painter {
     #[inline]
     pub fn text(x: f32, y: f32, text: impl AsRef<str>, font: crate::sys::FontId, color: crate::sys::Color) {
         let text = text.as_ref();
-        let _frame = crate::frame_thread::frame_thread_guard("Painter::text");
+        let _frame = crate::frame_thread::open_frame_guard("Painter::text");
         unsafe { crate::sys::fl_painter_text(x, y, { let s = text; crate::sys::fl_frame_str(s.as_ptr() as *const core::ffi::c_char, s.len()) }, font, color) }
     }
 
@@ -139,7 +139,7 @@ impl Painter {
     #[inline]
     pub fn text_styled(x: f32, y: f32, text: impl AsRef<str>, style: crate::sys::TextStyle, color: crate::sys::Color) {
         let text = text.as_ref();
-        let _frame = crate::frame_thread::frame_thread_guard("Painter::text_styled");
+        let _frame = crate::frame_thread::open_frame_guard("Painter::text_styled");
         unsafe { crate::sys::fl_painter_text_styled(x, y, { let s = text; crate::sys::fl_frame_str(s.as_ptr() as *const core::ffi::c_char, s.len()) }, style, color) }
     }
 
@@ -154,7 +154,7 @@ impl Painter {
     pub fn text_spans(x: f32, y: f32, text: impl AsRef<str>, style: crate::sys::TextStyle, spans: &[crate::sys::TextSpan]) {
         let text = text.as_ref();
         let Ok(spans_size) = u32::try_from(spans.len()) else { return; };
-        let _frame = crate::frame_thread::frame_thread_guard("Painter::text_spans");
+        let _frame = crate::frame_thread::open_frame_guard("Painter::text_spans");
         unsafe { crate::sys::fl_painter_text_spans(x, y, { let s = text; crate::sys::fl_frame_str(s.as_ptr() as *const core::ffi::c_char, s.len()) }, style, spans.as_ptr(), spans_size) }
     }
 
@@ -163,14 +163,14 @@ impl Painter {
     /// It returns false and draws nothing until the image is ready.
     #[inline]
     pub fn image(draw: crate::sys::PainterImage) -> bool {
-        let _frame = crate::frame_thread::frame_thread_guard("Painter::image");
+        let _frame = crate::frame_thread::open_frame_guard("Painter::image");
         unsafe { crate::sys::fl_painter_image(draw) }
     }
 
     /// Draws a filled circle.
     #[inline]
     pub fn circle(cx: f32, cy: f32, radius: f32, color: crate::sys::Color) {
-        let _frame = crate::frame_thread::frame_thread_guard("Painter::circle");
+        let _frame = crate::frame_thread::open_frame_guard("Painter::circle");
         unsafe { crate::sys::fl_painter_circle(cx, cy, radius, color) }
     }
 
@@ -180,7 +180,7 @@ impl Painter {
     /// number of dashes closes the ring.
     #[inline]
     pub fn circle_stroke(cx: f32, cy: f32, radius: f32, stroke: crate::sys::Stroke) {
-        let _frame = crate::frame_thread::frame_thread_guard("Painter::circle_stroke");
+        let _frame = crate::frame_thread::open_frame_guard("Painter::circle_stroke");
         unsafe { crate::sys::fl_painter_circle_stroke(cx, cy, radius, stroke) }
     }
 
@@ -190,14 +190,14 @@ impl Painter {
     /// shape, so no fill color shows at the outer edge.
     #[inline]
     pub fn circle_bordered(cx: f32, cy: f32, radius: f32, color: crate::sys::Color, border: crate::sys::Stroke) {
-        let _frame = crate::frame_thread::frame_thread_guard("Painter::circle_bordered");
+        let _frame = crate::frame_thread::open_frame_guard("Painter::circle_bordered");
         unsafe { crate::sys::fl_painter_circle_bordered(cx, cy, radius, color, border) }
     }
 
     /// Draws a filled diamond with the half-width `rx` and the half-height `ry`.
     #[inline]
     pub fn diamond(cx: f32, cy: f32, rx: f32, ry: f32, color: crate::sys::Color) {
-        let _frame = crate::frame_thread::frame_thread_guard("Painter::diamond");
+        let _frame = crate::frame_thread::open_frame_guard("Painter::diamond");
         unsafe { crate::sys::fl_painter_diamond(cx, cy, rx, ry, color) }
     }
 
@@ -206,14 +206,14 @@ impl Painter {
     /// The stroke lies inside the diamond and is always solid.
     #[inline]
     pub fn diamond_stroke(cx: f32, cy: f32, rx: f32, ry: f32, stroke: crate::sys::Stroke) {
-        let _frame = crate::frame_thread::frame_thread_guard("Painter::diamond_stroke");
+        let _frame = crate::frame_thread::open_frame_guard("Painter::diamond_stroke");
         unsafe { crate::sys::fl_painter_diamond_stroke(cx, cy, rx, ry, stroke) }
     }
 
     /// Draws a filled diamond with an outline, as one shape like `Painter::circle_bordered`.
     #[inline]
     pub fn diamond_bordered(cx: f32, cy: f32, rx: f32, ry: f32, color: crate::sys::Color, border: crate::sys::Stroke) {
-        let _frame = crate::frame_thread::frame_thread_guard("Painter::diamond_bordered");
+        let _frame = crate::frame_thread::open_frame_guard("Painter::diamond_bordered");
         unsafe { crate::sys::fl_painter_diamond_bordered(cx, cy, rx, ry, color, border) }
     }
 
@@ -224,7 +224,7 @@ impl Painter {
     /// the ends.
     #[inline]
     pub fn arc(cx: f32, cy: f32, radius: f32, start_angle: f32, sweep: f32, stroke: crate::sys::Stroke) {
-        let _frame = crate::frame_thread::frame_thread_guard("Painter::arc");
+        let _frame = crate::frame_thread::open_frame_guard("Painter::arc");
         unsafe { crate::sys::fl_painter_arc(cx, cy, radius, start_angle, sweep, stroke) }
     }
 
@@ -235,7 +235,7 @@ impl Painter {
     #[inline]
     pub fn polyline(points: &[crate::sys::PolyPoint], style: crate::sys::PolylineStyle) {
         let Ok(points_size) = u32::try_from(points.len()) else { return; };
-        let _frame = crate::frame_thread::frame_thread_guard("Painter::polyline");
+        let _frame = crate::frame_thread::open_frame_guard("Painter::polyline");
         unsafe { crate::sys::fl_painter_polyline(points.as_ptr(), points_size, style) }
     }
 
@@ -246,7 +246,7 @@ impl Painter {
     #[inline]
     pub fn bars(baseline_y: f32, bars: &[crate::sys::Bar], color: crate::sys::Color) {
         let Ok(bars_size) = u32::try_from(bars.len()) else { return; };
-        let _frame = crate::frame_thread::frame_thread_guard("Painter::bars");
+        let _frame = crate::frame_thread::open_frame_guard("Painter::bars");
         unsafe { crate::sys::fl_painter_bars(baseline_y, bars.as_ptr(), bars_size, color) }
     }
 
@@ -255,7 +255,7 @@ impl Painter {
     /// It returns false and draws nothing until the image is ready, or when the source rectangle is empty.
     #[inline]
     pub fn image_sub(sub: crate::sys::ImageSub) -> bool {
-        let _frame = crate::frame_thread::frame_thread_guard("Painter::image_sub");
+        let _frame = crate::frame_thread::open_frame_guard("Painter::image_sub");
         unsafe { crate::sys::fl_painter_image_sub(sub) }
     }
 }

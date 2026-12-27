@@ -23,7 +23,7 @@ impl RadioGroup {
     pub fn new(options: &[impl AsRef<str>], selected_index: &mut i32, config: crate::generated::widget_config::RadioConfig<'_>) -> crate::sys::Signal {
         let options_size = u32::try_from(options.len()).expect("slice length exceeds u32::MAX");
         let options: Vec<&str> = options.iter().map(|s| s.as_ref()).collect();
-        let _frame = crate::frame_thread::frame_thread_guard("RadioGroup::new");
+        let _frame = crate::frame_thread::open_frame_guard("RadioGroup::new");
         unsafe {
             let options_frame = crate::sys::fl_frame_str_array(options_size);
             for (i, s) in options.iter().take(options_size as usize).enumerate() { *options_frame.add(i) = crate::sys::fl_frame_str(s.as_ptr() as *const core::ffi::c_char, s.len()); }

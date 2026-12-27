@@ -1,5 +1,5 @@
 /// Mouse, keyboard and gamepad interaction for an area you laid out.
-#[frame_context]
+#[frame_context(open_frame)]
 api Item {
     /// Makes the laid out area `id` interactive and returns its `Signal`.
     ///

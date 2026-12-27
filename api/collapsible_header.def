@@ -1,7 +1,7 @@
 /// A disclosure header row with a chevron and label for expanding or collapsing a section.
 ///
 /// Call it inside a frame callback. Read `Signal.clicked` on the returned `Signal` to toggle your expanded state.
-#[frame_context]
+#[frame_context(open_frame)]
 api CollapsibleHeader {
     /// Draws a collapsible header row with a chevron reflecting `expanded` and returns its `Signal`.
     ///

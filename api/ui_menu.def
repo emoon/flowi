@@ -2,7 +2,7 @@
 ///
 /// Open a menu with `Menu::open`, or put a right-click region around the area that should open it. Each frame, call
 /// `Menu::begin_impl`. It returns true only while the menu is open. If it did, add items and call `Menu::end`.
-#[frame_context]
+#[frame_context(open_frame)]
 api Menu {
     /// Starts the menu `menu_id` and returns true if it is open.
     ///
@@ -57,7 +57,7 @@ api Menu {
 ///
 /// A submenu is a row in its parent menu. When the row is expanded, the items you add before `Submenu::end` appear
 /// in a panel beside it.
-#[frame_context]
+#[frame_context(open_frame)]
 api Submenu {
     /// Adds a submenu row labelled `label` and returns true if the submenu is expanded.
     ///
@@ -71,7 +71,7 @@ api Submenu {
 ///
 /// Each frame, call `Menubar::begin_impl`, then `MenubarMenu::begin_impl` for each top-level menu. Finish with
 /// `Menubar::end`.
-#[frame_context]
+#[frame_context(open_frame)]
 api Menubar {
     /// Starts the menu bar `bar_id` and handles its input, such as clicks and the arrow keys.
     ///
@@ -86,7 +86,7 @@ api Menubar {
 }
 
 /// An entry in a menu bar, with a dropdown of items.
-#[frame_context]
+#[frame_context(open_frame)]
 api MenubarMenu {
     /// Adds an entry labelled `label` to the menu bar and returns true if its dropdown is open.
     ///

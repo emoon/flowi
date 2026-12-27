@@ -38,7 +38,7 @@ enum MeshTopology {
 /// Create a mesh from `MeshVertex` values and 16-bit indices. Use `Mesh::create` for triangles and
 /// `Mesh::create_lines` for line segments. Draw it with `Viewport3d::draw_mesh` or `Viewport3d::draw_lines`, and
 /// call `Mesh::destroy` when you no longer need it.
-#[frame_context]
+#[frame_context(live_context)]
 api Mesh {
     /// Creates a triangle mesh and returns its handle.
     ///
@@ -71,7 +71,7 @@ api Mesh {
 ///
 /// Flowi has no cameras, lights or materials. Shading is fixed and unlit, and you do the camera math, the picking
 /// and the gizmos yourself. If the render backend has no 3D support, the element shows a flat placeholder.
-#[frame_context]
+#[frame_context(open_frame)]
 api Viewport3d {
     /// Starts the viewport for an element and returns the size to render at, in device pixels.
     ///

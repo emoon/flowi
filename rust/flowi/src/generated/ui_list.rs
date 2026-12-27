@@ -21,14 +21,14 @@ impl List {
     /// Everything you draw before `List::item_end` is the row's content.
     #[inline]
     pub fn item_begin(stable_id: u64) -> crate::sys::Signal {
-        let _frame = crate::frame_thread::frame_thread_guard("List::item_begin");
+        let _frame = crate::frame_thread::open_frame_guard("List::item_begin");
         unsafe { crate::sys::fl_list_item_begin(stable_id) }
     }
 
     /// Ends the row started with `List::item_begin`.
     #[inline]
     pub fn item_end() {
-        let _frame = crate::frame_thread::frame_thread_guard("List::item_end");
+        let _frame = crate::frame_thread::open_frame_guard("List::item_end");
         unsafe { crate::sys::fl_list_item_end() }
     }
 
@@ -39,7 +39,7 @@ impl List {
     #[inline]
     pub fn request_focus<'id>(id: impl Into<crate::LayoutId<'id>>, cursor_id: u64) {
         let id: crate::LayoutId<'_> = id.into();
-        let _frame = crate::frame_thread::frame_thread_guard("List::request_focus");
+        let _frame = crate::frame_thread::open_frame_guard("List::request_focus");
         unsafe { crate::sys::fl_list_request_focus(id.into_sys(), cursor_id) }
     }
 }

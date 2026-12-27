@@ -114,8 +114,11 @@ pub use crate::sys::RectConfig;
 pub use crate::sys::ColoredRect;
 
 /// The styles the wider [`Painter`] draws take as one value: [`Painter::gradient_rect`] ([`CornerColors`]),
-/// [`Painter::polyline`] ([`PolylineStyle`]) and [`Painter::image_sub`] ([`ImageSub`]).
-pub use crate::sys::{CornerColors, ImageSub, PainterImage, PolylineStyle};
+/// [`Painter::polyline`] ([`PolylineStyle`]), [`Painter::image_sub`] ([`ImageSub`]), [`Painter::bars`] ([`Bar`]),
+/// and [`Painter::set_effect`] ([`Effect`], [`EffectKind`]).
+pub use crate::sys::{
+    Bar, CornerColors, Effect, EffectKind, ImageSub, PainterImage, PolylineStyle,
+};
 
 /// The VFS driver ABI a host implements to add a file system: the [`VfsPlugin`] vtable, its result types and
 /// the status and capability enums. Hand a finished driver to [`Vfs::register_driver`].
@@ -255,6 +258,8 @@ pub use crate::sys::DragIntResult;
 pub use crate::sys::ItemFlags;
 
 /// The generated façade: one `pub struct <Domain>` of forwarding methods per API block.
+// Generated `to_sys(self)` consumes non-Copy mirror configs (e.g. `DropdownConfig` carrying `&mut TextInput`).
+#[allow(clippy::wrong_self_convention)]
 mod generated;
 
 /// Pure-Rust plugin-service ABI (`service`), consumer façades (`service_api`), and host adapters (`service_host`).
@@ -641,11 +646,14 @@ mod public_surface_guard {
         // Re-exported at the crate root under their own names.
         crate::Action = crate::sys::Action,
         crate::BackgroundMode = crate::sys::BackgroundMode,
+        crate::Bar = crate::sys::Bar,
         crate::BorderWidth = crate::sys::BorderWidth,
         crate::BorderWidthConfig = crate::sys::BorderWidthConfig,
         crate::Color = crate::sys::Color,
         crate::CornerRadius = crate::sys::CornerRadius,
         crate::CornerColors = crate::sys::CornerColors,
+        crate::Effect = crate::sys::Effect,
+        crate::EffectKind = crate::sys::EffectKind,
         crate::ImageSub = crate::sys::ImageSub,
         crate::PainterImage = crate::sys::PainterImage,
         crate::PolylineStyle = crate::sys::PolylineStyle,

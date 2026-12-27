@@ -98,6 +98,11 @@ fn toolkit_target(repo: &Path, out_root: &Path) -> Target {
             facade_dir: Some(out_root.join("rust/flowi/src/generated")),
             facade_raw_path: Some("crate::sys".to_owned()),
             facade_frame_guard: Some("crate::frame_thread::frame_thread_guard".to_owned()),
+            facade_open_frame_guard: Some("crate::frame_thread::open_frame_guard".to_owned()),
+            facade_live_context_guard: Some(
+                "crate::frame_thread::ui_context_or_open_frame_guard".to_owned(),
+            ),
+            facade_allow_dead_code: Some(false),
             export_dir: Some(out_root.join("src/exports")),
             // One libflowi exports the foundation and the VFS beside the toolkit, so
             // their defs' symbols and the hand-written headers' share one list.

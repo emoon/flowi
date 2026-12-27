@@ -2,7 +2,7 @@
 ///
 /// Call `Layout::start` or `Layout::start_auto`, then `Layout::configure` to set the container up. Draw the children,
 /// then call `Layout::end`. Containers nest, and each `Layout::end` closes the one opened last.
-#[frame_context]
+#[frame_context(open_frame)]
 api Layout {
     /// Opens a container with the given id.
     ///

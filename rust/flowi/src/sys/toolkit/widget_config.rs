@@ -362,7 +362,7 @@ pub struct DropdownConfig {
     pub searchable: bool,
     /// The state of the search text box. Without it, the dropdown is not searchable.
     ///
-    /// The dropdown reads and changes this state. It is not available from Rust, which has no safe way to make one.
+    /// The dropdown reads and changes this state.
     pub search_state: *mut crate::sys::TextInputState,
     /// The most option rows the popup shows before it scrolls (0 uses about 10).
     pub max_visible_rows: i32,

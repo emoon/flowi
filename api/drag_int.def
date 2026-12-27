@@ -68,7 +68,7 @@ struct DragIntResult {
 /// step (Shift multiplies the keyboard step by 10; Home and End jump to the range bounds). Click the field or
 /// activate it with the keyboard to type a value inline (Up and Down step the draft value, Enter commits, and
 /// Escape reverts), unless `DragIntConfig.no_inline_edit` is set.
-#[frame_context]
+#[frame_context(open_frame)]
 api DragInt {
     /// Draws an integer scrub field bound to `value` in `[min, max]` and returns its `DragIntResult`.
     ///

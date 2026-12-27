@@ -30,7 +30,7 @@ impl Tree {
     /// no row and returns an empty `Signal`.
     #[inline]
     pub fn item_begin(row: u32) -> crate::sys::Signal {
-        let _frame = crate::frame_thread::frame_thread_guard("Tree::item_begin");
+        let _frame = crate::frame_thread::open_frame_guard("Tree::item_begin");
         unsafe { crate::sys::fl_tree_item_begin(row) }
     }
 
@@ -41,7 +41,7 @@ impl Tree {
     /// or collapse.
     #[inline]
     pub fn row_at(row: u32) -> crate::sys::TreeVirtualRow {
-        let _frame = crate::frame_thread::frame_thread_guard("Tree::row_at");
+        let _frame = crate::frame_thread::open_frame_guard("Tree::row_at");
         unsafe { crate::sys::fl_tree_row_at(row) }
     }
 
@@ -51,14 +51,14 @@ impl Tree {
     /// the same limit as for `Tree::item_begin`.
     #[inline]
     pub fn item_begin_virtual(row: u32, has_children: bool) -> crate::sys::Signal {
-        let _frame = crate::frame_thread::frame_thread_guard("Tree::item_begin_virtual");
+        let _frame = crate::frame_thread::open_frame_guard("Tree::item_begin_virtual");
         unsafe { crate::sys::fl_tree_item_begin_virtual(row, has_children) }
     }
 
     /// Ends the row started with `Tree::item_begin` or `Tree::item_begin_virtual`.
     #[inline]
     pub fn item_end() {
-        let _frame = crate::frame_thread::frame_thread_guard("Tree::item_end");
+        let _frame = crate::frame_thread::open_frame_guard("Tree::item_end");
         unsafe { crate::sys::fl_tree_item_end() }
     }
 }

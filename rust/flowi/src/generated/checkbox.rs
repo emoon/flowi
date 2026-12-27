@@ -20,7 +20,7 @@ impl Checkbox {
     #[inline]
     pub fn new(label: impl AsRef<str>, checked: &mut bool, config: crate::generated::widget_config::CheckboxConfig<'_>) -> crate::sys::Signal {
         let label = label.as_ref();
-        let _frame = crate::frame_thread::frame_thread_guard("Checkbox::new");
+        let _frame = crate::frame_thread::open_frame_guard("Checkbox::new");
         unsafe { crate::sys::fl_checkbox_impl({ let s = label; crate::sys::fl_frame_str(s.as_ptr() as *const core::ffi::c_char, s.len()) }, checked as *mut bool, config.to_sys()) }
     }
 }

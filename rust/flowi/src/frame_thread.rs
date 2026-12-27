@@ -6,14 +6,13 @@
 //! created while it is held, and the frame entry points refuse to run on any other thread. Each
 //! holds the claim lock for its whole C call, so an application cannot come up under them.
 //!
-//! The generated forwarders of every `#[frame_context]` api block, and the generated scope tokens'
-//! drops, open with [`frame_thread_guard`]; the hand-written entry points that reach the context
-//! ([`TextInput::show`], [`Theme::update`], [`Theme::colors`], `Slider`, `List`, `Menu::region_begin`,
-//! and the free element-state, nav and focus functions) do the same, while frame-only draw entry points
-//! (`DynamicImage::new`, `Painter::dynamic_image`, `Image::new`, `ListUniform`, `DragInt`,
-//! `CollapsibleHeader`, `Button::styled`, `Modal`) open with [`open_frame_guard`] and resource loaders
-//! open with [`ui_context_or_open_frame_guard`]. Each runs the caller's own conversions first, then takes
-//! the guard, then converts into the C types.
+//! Generated forwarders of `#[frame_context]` api blocks open with [`open_frame_guard`]
+//! (`open_frame`, required for frame-arena lowering and per-frame UI emission),
+//! [`ui_context_or_open_frame_guard`] (`live_context`, for queries and setup requiring a live UI
+//! context), or [`frame_thread_guard`] (bare `[frame]`, for queries with a defined fallback when
+//! no UI context is current). Hand-written entry points use the same guards according to their
+//! preconditions. Each runs the caller's own conversions first, then takes the guard, then
+//! converts into the C types.
 
 use std::cell::RefCell;
 use std::marker::PhantomData;

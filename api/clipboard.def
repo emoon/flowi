@@ -1,5 +1,5 @@
 /// System clipboard access.
-#[frame_context]
+#[frame_context(live_context)]
 api Clipboard {
     /// Copies `text` to the system clipboard and returns true if it succeeded.
     ///

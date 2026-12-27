@@ -18,7 +18,7 @@ impl Spacer {
     #[allow(clippy::new_ret_no_self)]
     #[inline]
     pub fn new(height: f32) {
-        let _frame = crate::frame_thread::frame_thread_guard("Spacer::new");
+        let _frame = crate::frame_thread::open_frame_guard("Spacer::new");
         unsafe { crate::sys::fl_spacer(height) }
     }
 
@@ -27,7 +27,7 @@ impl Spacer {
     /// It fills the available height.
     #[inline]
     pub fn h(width: f32) {
-        let _frame = crate::frame_thread::frame_thread_guard("Spacer::h");
+        let _frame = crate::frame_thread::open_frame_guard("Spacer::h");
         unsafe { crate::sys::fl_spacer_h(width) }
     }
 }

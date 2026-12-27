@@ -92,7 +92,7 @@ struct MessageBoxConfig {
 ///
 /// Draw the content of a popup between `Popup::begin` and `Popup::end`. `Popup::tooltip` and `Popup::message_box`
 /// are single calls.
-#[frame_context]
+#[frame_context(open_frame)]
 api Popup {
     /// Starts a popup scope anchored to `anchor_id`.
     ///
@@ -102,11 +102,11 @@ api Popup {
     /// Ends the popup scope started with `Popup::begin`.
     [manual] [scope_end] end()
     /// Returns true on the frame an auto-closing popup was dismissed (for example by Escape or an outside click).
-    was_closed() -> bool
+    [frame(live_context)] was_closed() -> bool
     /// Returns the hashed scope id of the popup or menu dismissed this frame, or 0 if none.
-    closed_scope_id() -> ElementId
+    [frame(live_context)] closed_scope_id() -> ElementId
     /// Returns the currently active focus scope id (popup, menu, modal, or message box), or 0 if none.
-    active_scope_id() -> ElementId
+    [frame(live_context)] active_scope_id() -> ElementId
     /// Closes the active popup or menu focus scope if it matches `anchor_id`.
     ///
     /// Modal scopes are left to their owner and ignored by this call.

@@ -10,8 +10,10 @@
 ///
 /// A field left at 0 uses its default.
 ///
-/// The safe twin of [`crate::sys::MenuConfig`]: each FlString field is a plain &str and each optional
-/// pointer an `Option<&T>`, so the whole config is constructible from safe code with no
+/// The safe twin of [`crate::sys::MenuConfig`]: each FlString field is a plain &str, each optional
+/// const pointer an `Option<&T>`, and each mutable pointer to a uniquely owned RAII
+/// handle an `Option<&mut Facade>` (call-scoped and non-owning: C may use it only
+/// during the call and must never retain or free it), so the whole config is constructible from safe code with no
 /// crate::sys import. Build one with ..Default::default() - [`Default`] is the C zero default -
 /// and pass it to any façade slot taking this config; the strings are copied into the per-frame
 /// arena at the call, so temporaries (a format! result) are fine.
@@ -42,7 +44,8 @@ impl Default for MenuConfig {
 
 impl MenuConfig {
     /// Lower to the ABI struct the C seam takes, copying each string into the per-frame arena.
-    /// The result borrows that arena, so it is valid for the rest of the current frame - pass it
+    /// String fields borrow that arena for the rest of the current frame; borrowed pointer
+    /// and handle fields are valid only for the borrow's call scope - pass the result
     /// straight to the call, never store it.
     #[inline]
     pub(crate) fn to_sys(self) -> crate::sys::MenuConfig {
@@ -55,8 +58,10 @@ impl MenuConfig {
 
 /// The settings shared by action, check and radio menu items.
 ///
-/// The safe twin of [`crate::sys::MenuItemConfig`]: each FlString field is a plain &str and each optional
-/// pointer an `Option<&T>`, so the whole config is constructible from safe code with no
+/// The safe twin of [`crate::sys::MenuItemConfig`]: each FlString field is a plain &str, each optional
+/// const pointer an `Option<&T>`, and each mutable pointer to a uniquely owned RAII
+/// handle an `Option<&mut Facade>` (call-scoped and non-owning: C may use it only
+/// during the call and must never retain or free it), so the whole config is constructible from safe code with no
 /// crate::sys import. Build one with ..Default::default() - [`Default`] is the C zero default -
 /// and pass it to any façade slot taking this config; the strings are copied into the per-frame
 /// arena at the call, so temporaries (a format! result) are fine.
@@ -91,7 +96,8 @@ impl Default for MenuItemConfig<'_> {
 
 impl MenuItemConfig<'_> {
     /// Lower to the ABI struct the C seam takes, copying each string into the per-frame arena.
-    /// The result borrows that arena, so it is valid for the rest of the current frame - pass it
+    /// String fields borrow that arena for the rest of the current frame; borrowed pointer
+    /// and handle fields are valid only for the borrow's call scope - pass the result
     /// straight to the call, never store it.
     #[inline]
     pub(crate) fn to_sys(self) -> crate::sys::MenuItemConfig {
@@ -112,8 +118,10 @@ impl MenuItemConfig<'_> {
 ///
 /// A field left at 0 uses its default.
 ///
-/// The safe twin of [`crate::sys::SubmenuConfig`]: each FlString field is a plain &str and each optional
-/// pointer an `Option<&T>`, so the whole config is constructible from safe code with no
+/// The safe twin of [`crate::sys::SubmenuConfig`]: each FlString field is a plain &str, each optional
+/// const pointer an `Option<&T>`, and each mutable pointer to a uniquely owned RAII
+/// handle an `Option<&mut Facade>` (call-scoped and non-owning: C may use it only
+/// during the call and must never retain or free it), so the whole config is constructible from safe code with no
 /// crate::sys import. Build one with ..Default::default() - [`Default`] is the C zero default -
 /// and pass it to any façade slot taking this config; the strings are copied into the per-frame
 /// arena at the call, so temporaries (a format! result) are fine.
@@ -144,7 +152,8 @@ impl Default for SubmenuConfig {
 
 impl SubmenuConfig {
     /// Lower to the ABI struct the C seam takes, copying each string into the per-frame arena.
-    /// The result borrows that arena, so it is valid for the rest of the current frame - pass it
+    /// String fields borrow that arena for the rest of the current frame; borrowed pointer
+    /// and handle fields are valid only for the borrow's call scope - pass the result
     /// straight to the call, never store it.
     #[inline]
     pub(crate) fn to_sys(self) -> crate::sys::SubmenuConfig {
@@ -159,8 +168,10 @@ impl SubmenuConfig {
 ///
 /// The width of each dropdown is set by `MenuBarMenuConfig.min_width`.
 ///
-/// The safe twin of [`crate::sys::MenuBarConfig`]: each FlString field is a plain &str and each optional
-/// pointer an `Option<&T>`, so the whole config is constructible from safe code with no
+/// The safe twin of [`crate::sys::MenuBarConfig`]: each FlString field is a plain &str, each optional
+/// const pointer an `Option<&T>`, and each mutable pointer to a uniquely owned RAII
+/// handle an `Option<&mut Facade>` (call-scoped and non-owning: C may use it only
+/// during the call and must never retain or free it), so the whole config is constructible from safe code with no
 /// crate::sys import. Build one with ..Default::default() - [`Default`] is the C zero default -
 /// and pass it to any façade slot taking this config; the strings are copied into the per-frame
 /// arena at the call, so temporaries (a format! result) are fine.
@@ -188,7 +199,8 @@ impl Default for MenuBarConfig {
 
 impl MenuBarConfig {
     /// Lower to the ABI struct the C seam takes, copying each string into the per-frame arena.
-    /// The result borrows that arena, so it is valid for the rest of the current frame - pass it
+    /// String fields borrow that arena for the rest of the current frame; borrowed pointer
+    /// and handle fields are valid only for the borrow's call scope - pass the result
     /// straight to the call, never store it.
     #[inline]
     pub(crate) fn to_sys(self) -> crate::sys::MenuBarConfig {
@@ -202,8 +214,10 @@ impl MenuBarConfig {
 ///
 /// A field left at 0 uses its default.
 ///
-/// The safe twin of [`crate::sys::MenuBarMenuConfig`]: each FlString field is a plain &str and each optional
-/// pointer an `Option<&T>`, so the whole config is constructible from safe code with no
+/// The safe twin of [`crate::sys::MenuBarMenuConfig`]: each FlString field is a plain &str, each optional
+/// const pointer an `Option<&T>`, and each mutable pointer to a uniquely owned RAII
+/// handle an `Option<&mut Facade>` (call-scoped and non-owning: C may use it only
+/// during the call and must never retain or free it), so the whole config is constructible from safe code with no
 /// crate::sys import. Build one with ..Default::default() - [`Default`] is the C zero default -
 /// and pass it to any façade slot taking this config; the strings are copied into the per-frame
 /// arena at the call, so temporaries (a format! result) are fine.
@@ -234,7 +248,8 @@ impl Default for MenuBarMenuConfig {
 
 impl MenuBarMenuConfig {
     /// Lower to the ABI struct the C seam takes, copying each string into the per-frame arena.
-    /// The result borrows that arena, so it is valid for the rest of the current frame - pass it
+    /// String fields borrow that arena for the rest of the current frame; borrowed pointer
+    /// and handle fields are valid only for the borrow's call scope - pass the result
     /// straight to the call, never store it.
     #[inline]
     pub(crate) fn to_sys(self) -> crate::sys::MenuBarMenuConfig {

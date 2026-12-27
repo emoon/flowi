@@ -13,7 +13,7 @@ impl Focused {
     /// Returns the id of the widget that holds focus this frame, or 0 when nothing is focused.
     #[inline]
     pub fn id() -> u32 {
-        let _frame = crate::frame_thread::frame_thread_guard("Focused::id");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Focused::id");
         unsafe { crate::sys::fl_focused_id() }
     }
 }

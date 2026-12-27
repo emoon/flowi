@@ -19,7 +19,7 @@ impl ProgressBar {
     #[allow(clippy::new_ret_no_self)]
     #[inline]
     pub fn new(fraction: f32, config: crate::generated::widget_config::ProgressConfig<'_>) {
-        let _frame = crate::frame_thread::frame_thread_guard("ProgressBar::new");
+        let _frame = crate::frame_thread::open_frame_guard("ProgressBar::new");
         unsafe { crate::sys::fl_progress_bar_impl(fraction, config.to_sys()) }
     }
 }

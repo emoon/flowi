@@ -17,7 +17,7 @@ impl Clipboard {
     #[inline]
     pub fn set_text(text: impl AsRef<str>) -> bool {
         let text = text.as_ref();
-        let _frame = crate::frame_thread::frame_thread_guard("Clipboard::set_text");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Clipboard::set_text");
         unsafe { crate::sys::fl_clipboard_set_text(crate::sys::RawStr::borrow(text)) }
     }
 }

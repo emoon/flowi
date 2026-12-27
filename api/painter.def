@@ -273,7 +273,7 @@ struct ImageSub {
 ///
 /// The software backend draws only rectangles, outlines, text and images. It skips circles, diamonds, arcs,
 /// lines, polylines and bars.
-#[frame_context]
+#[frame_context(open_frame)]
 api Painter {
     /// Sets the effect that later draws in the current element carry.
     ///

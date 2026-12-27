@@ -35,7 +35,7 @@ struct Cursor {
 ///
 /// The shape is a request for one frame. A widget that wants a pointer other than the arrow calls `Cursor::set`
 /// on every frame it is active. The visibility stays as you set it until you change it.
-#[frame_context]
+#[frame_context(live_context)]
 api Cursor {
     /// Requests the pointer shape for this frame.
     ///

@@ -1,7 +1,7 @@
 /// Per-frame helpers: frame-lifetime strings, the frame opacity, the frame time and the screen size.
 ///
 /// Call these from inside a frame, for example in an `AppFrameFn`.
-#[frame_context]
+#[frame_context(live_context)]
 api Frame {
     /// Copies `len` bytes at `ptr` into the frame and returns them as a string.
     ///

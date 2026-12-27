@@ -164,7 +164,7 @@ struct ListUniformResult {
 ///
 /// Only the rows on screen are drawn. This list only scrolls: for selection, keyboard navigation and row
 /// dragging, use `List::begin`.
-#[frame_context]
+#[manual]
 api ListUniform {
     /// Starts a list of `total_count` rows and returns the range of rows to draw.
     ///

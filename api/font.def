@@ -21,7 +21,7 @@ struct FontMetrics {
 /// Fonts load in the background. Call `Font::load` or `Font::load_default` for each font, then
 /// `Font::ensure_loaded` once before the first frame, or poll `Font::is_loaded`. Use `Font::set` or
 /// `Font::style_set` to choose which font text uses when it asks for font 0.
-#[frame_context]
+#[frame_context(live_context)]
 api Font {
     /// Starts loading the font file at `path` and returns its id, or 0 if the load cannot start.
     ///

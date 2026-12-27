@@ -22,14 +22,14 @@ impl Cell {
     /// `column_id` must be the id of a column in `ListConfig.columns`.
     #[inline]
     pub fn begin(column_id: u32) {
-        let _frame = crate::frame_thread::frame_thread_guard("Cell::begin");
+        let _frame = crate::frame_thread::open_frame_guard("Cell::begin");
         unsafe { crate::sys::fl_cell_begin(column_id) }
     }
 
     /// Ends the cell started with `Cell::begin`.
     #[inline]
     pub fn end() {
-        let _frame = crate::frame_thread::frame_thread_guard("Cell::end");
+        let _frame = crate::frame_thread::open_frame_guard("Cell::end");
         unsafe { crate::sys::fl_cell_end() }
     }
 }

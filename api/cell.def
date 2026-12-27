@@ -3,7 +3,7 @@
 /// Inside a row, between `List::item_begin` and `List::item_end`, call `Cell::begin` for each column you draw, draw
 /// the content and call `Cell::end`. Go through the columns from left to right. A column you skip stays empty,
 /// and a row that draws no cell spans every column.
-#[frame_context]
+#[frame_context(open_frame)]
 api Cell {
     /// Starts the cell of the current row in the column with the id `column_id`.
     ///

@@ -5,7 +5,7 @@
 /// ends it on drop). When the dialog closes, call `Modal::close`.
 ///
 /// `Popup::message_box` is a ready-made confirm dialog. Use this API when you draw the dialog content yourself.
-#[frame_context]
+#[frame_context(open_frame)]
 api Modal {
     /// Blocks input to the widgets outside the modal.
     ///

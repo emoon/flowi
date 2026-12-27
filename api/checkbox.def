@@ -1,7 +1,7 @@
 /// A checkbox.
 ///
 /// Call it inside a frame callback.
-#[frame_context]
+#[frame_context(open_frame)]
 api Checkbox {
     /// Draws a checkbox with a label and returns its `Signal`.
     ///

@@ -36,6 +36,7 @@ callback AppFrameFn(user_data: *void)
 /// main window closes. Emit the UI inside the `AppFrameFn` you pass. Call `App::destroy` when you are done.
 ///
 /// The `inject` and `headless` calls drive and read back an app created with `AppSettings.headless`, for tests.
+#[manual]
 api App {
     /// Creates an app from `settings` and returns it, or null if it could not be created.
     ///

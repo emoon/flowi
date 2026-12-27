@@ -18,7 +18,7 @@ impl Item {
     #[inline]
     pub fn behavior<'id>(id: impl Into<crate::LayoutId<'id>>, flags: crate::sys::ItemFlags) -> crate::sys::Signal {
         let id: crate::LayoutId<'_> = id.into();
-        let _frame = crate::frame_thread::frame_thread_guard("Item::behavior");
+        let _frame = crate::frame_thread::open_frame_guard("Item::behavior");
         unsafe { crate::sys::fl_item_behavior(id.into_sys(), flags) }
     }
 }

@@ -19,14 +19,14 @@ impl Scroll {
     #[inline]
     pub fn area_begin<'id>(id: impl Into<crate::LayoutId<'id>>, config: crate::sys::ScrollAreaConfig) {
         let id: crate::LayoutId<'_> = id.into();
-        let _frame = crate::frame_thread::frame_thread_guard("Scroll::area_begin");
+        let _frame = crate::frame_thread::open_frame_guard("Scroll::area_begin");
         unsafe { crate::sys::fl_scroll_area_begin(id.into_sys(), config) }
     }
 
     /// Closes the scroll area opened last.
     #[inline]
     pub fn area_end() {
-        let _frame = crate::frame_thread::frame_thread_guard("Scroll::area_end");
+        let _frame = crate::frame_thread::open_frame_guard("Scroll::area_end");
         unsafe { crate::sys::fl_scroll_area_end() }
     }
 }

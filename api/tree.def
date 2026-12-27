@@ -80,7 +80,7 @@ struct TreeResult {
 /// The Tree draws the indent and the arrows. Selection, type-ahead and the keyboard work as in a List. Right
 /// expands a row or moves to its first child, and Left collapses a row or moves to its parent. Rows stay
 /// selected while a collapsed parent hides them.
-#[frame_context]
+#[frame_context(open_frame)]
 api Tree {
     /// Starts a tree and returns the range of rows to draw.
     ///

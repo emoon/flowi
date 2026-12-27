@@ -25,7 +25,7 @@ impl Mesh {
     pub fn create(vertices: &[crate::sys::MeshVertex], indices: &[u16]) -> crate::sys::MeshHandle {
         let vertices_size = u32::try_from(vertices.len()).expect("slice length exceeds u32::MAX");
         let indices_size = u32::try_from(indices.len()).expect("slice length exceeds u32::MAX");
-        let _frame = crate::frame_thread::frame_thread_guard("Mesh::create");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Mesh::create");
         unsafe { crate::sys::fl_mesh_create(vertices.as_ptr(), vertices_size, indices.as_ptr(), indices_size) }
     }
 
@@ -40,7 +40,7 @@ impl Mesh {
     pub fn create_lines(vertices: &[crate::sys::MeshVertex], indices: &[u16]) -> crate::sys::MeshHandle {
         let vertices_size = u32::try_from(vertices.len()).expect("slice length exceeds u32::MAX");
         let indices_size = u32::try_from(indices.len()).expect("slice length exceeds u32::MAX");
-        let _frame = crate::frame_thread::frame_thread_guard("Mesh::create_lines");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Mesh::create_lines");
         unsafe { crate::sys::fl_mesh_create_lines(vertices.as_ptr(), vertices_size, indices.as_ptr(), indices_size) }
     }
 
@@ -50,7 +50,7 @@ impl Mesh {
     /// stale copy of the handle then draws that mesh.
     #[inline]
     pub fn destroy(mesh: crate::sys::MeshHandle) {
-        let _frame = crate::frame_thread::frame_thread_guard("Mesh::destroy");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Mesh::destroy");
         unsafe { crate::sys::fl_mesh_destroy(mesh) }
     }
 }
@@ -74,7 +74,7 @@ impl Viewport3d {
     #[inline]
     pub fn begin<'id>(id: impl Into<crate::LayoutId<'id>>) -> crate::sys::Vec2 {
         let id: crate::LayoutId<'_> = id.into();
-        let _frame = crate::frame_thread::frame_thread_guard("Viewport3d::begin");
+        let _frame = crate::frame_thread::open_frame_guard("Viewport3d::begin");
         unsafe { crate::sys::fl_viewport3d_begin(id.into_sys()) }
     }
 
@@ -86,7 +86,7 @@ impl Viewport3d {
     #[inline]
     pub fn set_view_projection(matrix: &[f32]) {
         let Ok(matrix_size) = u32::try_from(matrix.len()) else { return; };
-        let _frame = crate::frame_thread::frame_thread_guard("Viewport3d::set_view_projection");
+        let _frame = crate::frame_thread::open_frame_guard("Viewport3d::set_view_projection");
         unsafe { crate::sys::fl_viewport3d_set_view_projection(matrix.as_ptr(), matrix_size) }
     }
 
@@ -100,7 +100,7 @@ impl Viewport3d {
     /// dropped and an error is logged.
     #[inline]
     pub fn draw_mesh(mesh: crate::sys::MeshHandle, texture: crate::sys::ImageHandle, filter: crate::sys::ImageFilter) {
-        let _frame = crate::frame_thread::frame_thread_guard("Viewport3d::draw_mesh");
+        let _frame = crate::frame_thread::open_frame_guard("Viewport3d::draw_mesh");
         unsafe { crate::sys::fl_viewport3d_draw_mesh(mesh, texture, filter) }
     }
 
@@ -110,14 +110,14 @@ impl Viewport3d {
     /// The draw counts toward the same per-frame limit as `Viewport3d::draw_mesh`.
     #[inline]
     pub fn draw_lines(mesh: crate::sys::MeshHandle, depth_test: bool) {
-        let _frame = crate::frame_thread::frame_thread_guard("Viewport3d::draw_lines");
+        let _frame = crate::frame_thread::open_frame_guard("Viewport3d::draw_lines");
         unsafe { crate::sys::fl_viewport3d_draw_lines(mesh, depth_test) }
     }
 
     /// Ends the viewport started by `Viewport3d::begin` and sends its draws to the render backend.
     #[inline]
     pub fn end() {
-        let _frame = crate::frame_thread::frame_thread_guard("Viewport3d::end");
+        let _frame = crate::frame_thread::open_frame_guard("Viewport3d::end");
         unsafe { crate::sys::fl_viewport3d_end() }
     }
 }

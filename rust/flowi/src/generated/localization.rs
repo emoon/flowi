@@ -26,7 +26,7 @@ impl Localization {
     #[inline]
     pub fn set_language(tag: impl AsRef<str>) {
         let tag = tag.as_ref();
-        let _frame = crate::frame_thread::frame_thread_guard("Localization::set_language");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Localization::set_language");
         unsafe { crate::sys::fl_localization_set_language(crate::sys::RawStr::borrow(tag)) }
     }
 }
@@ -48,7 +48,7 @@ impl Localize {
     pub fn fmt(sid: impl AsRef<str>, args: &[crate::sys::FmtArg]) -> String {
         let sid = sid.as_ref();
         let args_size = u32::try_from(args.len()).expect("slice length exceeds u32::MAX");
-        let _frame = crate::frame_thread::frame_thread_guard("Localize::fmt");
+        let _frame = crate::frame_thread::open_frame_guard("Localize::fmt");
         unsafe { let ret = crate::sys::fl_localize_fmt(crate::sys::RawStr::borrow(sid), args.as_ptr(), args_size); ret.into_string() }
     }
 
@@ -63,7 +63,7 @@ impl Localize {
     pub fn plural(sid: impl AsRef<str>, count: i64, args: &[crate::sys::FmtArg]) -> String {
         let sid = sid.as_ref();
         let args_size = u32::try_from(args.len()).expect("slice length exceeds u32::MAX");
-        let _frame = crate::frame_thread::frame_thread_guard("Localize::plural");
+        let _frame = crate::frame_thread::open_frame_guard("Localize::plural");
         unsafe { let ret = crate::sys::fl_localize_plural(crate::sys::RawStr::borrow(sid), count, args.as_ptr(), args_size); ret.into_string() }
     }
 }

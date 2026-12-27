@@ -18,7 +18,7 @@ impl Floating {
     #[inline]
     pub fn start<'id>(id: impl Into<crate::LayoutId<'id>>) {
         let id: crate::LayoutId<'_> = id.into();
-        let _frame = crate::frame_thread::frame_thread_guard("Floating::start");
+        let _frame = crate::frame_thread::open_frame_guard("Floating::start");
         unsafe { crate::sys::fl_floating_start(id.into_sys()) }
     }
 
@@ -27,7 +27,7 @@ impl Floating {
     /// Call this once, right after `Floating::start`.
     #[inline]
     pub fn configure(config: crate::sys::FloatingConfig) {
-        let _frame = crate::frame_thread::frame_thread_guard("Floating::configure");
+        let _frame = crate::frame_thread::open_frame_guard("Floating::configure");
         unsafe { crate::sys::fl_floating_configure(config) }
     }
 }

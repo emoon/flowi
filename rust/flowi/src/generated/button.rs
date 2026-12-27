@@ -17,7 +17,7 @@ impl Button {
     #[inline]
     pub fn new(label: impl AsRef<str>, config: crate::generated::widget_config::WidgetConfig<'_>) -> crate::sys::Signal {
         let label = label.as_ref();
-        let _frame = crate::frame_thread::frame_thread_guard("Button::new");
+        let _frame = crate::frame_thread::open_frame_guard("Button::new");
         unsafe { crate::sys::fl_button_impl({ let s = label; crate::sys::fl_frame_str(s.as_ptr() as *const core::ffi::c_char, s.len()) }, config.to_sys()) }
     }
 
@@ -28,7 +28,7 @@ impl Button {
     #[inline]
     pub fn image(label: impl AsRef<str>, image: crate::sys::ImageHandle, config: crate::generated::widget_config::WidgetConfig<'_>) -> crate::sys::Signal {
         let label = label.as_ref();
-        let _frame = crate::frame_thread::frame_thread_guard("Button::image");
+        let _frame = crate::frame_thread::open_frame_guard("Button::image");
         unsafe { crate::sys::fl_button_image_impl({ let s = label; crate::sys::fl_frame_str(s.as_ptr() as *const core::ffi::c_char, s.len()) }, image, config.to_sys()) }
     }
 }

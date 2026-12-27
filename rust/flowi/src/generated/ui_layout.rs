@@ -19,7 +19,7 @@ impl Layout {
     #[inline]
     pub fn start<'id>(id: impl Into<crate::LayoutId<'id>>) {
         let id: crate::LayoutId<'_> = id.into();
-        let _frame = crate::frame_thread::frame_thread_guard("Layout::start");
+        let _frame = crate::frame_thread::open_frame_guard("Layout::start");
         unsafe { crate::sys::fl_layout_start(id.into_sys()) }
     }
 
@@ -28,7 +28,7 @@ impl Layout {
     /// Close the container with `Layout::end`.
     #[inline]
     pub fn start_auto() {
-        let _frame = crate::frame_thread::frame_thread_guard("Layout::start_auto");
+        let _frame = crate::frame_thread::open_frame_guard("Layout::start_auto");
         unsafe { crate::sys::fl_layout_start_auto() }
     }
 
@@ -37,7 +37,7 @@ impl Layout {
     /// Call this once, right after `Layout::start` or `Layout::start_auto`.
     #[inline]
     pub fn configure(config: crate::sys::LayoutConfig) {
-        let _frame = crate::frame_thread::frame_thread_guard("Layout::configure");
+        let _frame = crate::frame_thread::open_frame_guard("Layout::configure");
         unsafe { crate::sys::fl_layout_configure(config) }
     }
 
@@ -47,7 +47,7 @@ impl Layout {
     /// `Scroll::area_end`.
     #[inline]
     pub fn end() {
-        let _frame = crate::frame_thread::frame_thread_guard("Layout::end");
+        let _frame = crate::frame_thread::open_frame_guard("Layout::end");
         unsafe { crate::sys::fl_layout_end() }
     }
 }

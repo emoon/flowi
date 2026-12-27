@@ -10,8 +10,10 @@
 ///
 /// Each numeric field falls back to its default when left at 0.
 ///
-/// The safe twin of [`crate::sys::DragIntConfig`]: each FlString field is a plain &str and each optional
-/// pointer an `Option<&T>`, so the whole config is constructible from safe code with no
+/// The safe twin of [`crate::sys::DragIntConfig`]: each FlString field is a plain &str, each optional
+/// const pointer an `Option<&T>`, and each mutable pointer to a uniquely owned RAII
+/// handle an `Option<&mut Facade>` (call-scoped and non-owning: C may use it only
+/// during the call and must never retain or free it), so the whole config is constructible from safe code with no
 /// crate::sys import. Build one with ..Default::default() - [`Default`] is the C zero default -
 /// and pass it to any façade slot taking this config; the strings are copied into the per-frame
 /// arena at the call, so temporaries (a format! result) are fine.
@@ -89,7 +91,8 @@ impl Default for DragIntConfig<'_> {
 
 impl DragIntConfig<'_> {
     /// Lower to the ABI struct the C seam takes, copying each string into the per-frame arena.
-    /// The result borrows that arena, so it is valid for the rest of the current frame - pass it
+    /// String fields borrow that arena for the rest of the current frame; borrowed pointer
+    /// and handle fields are valid only for the borrow's call scope - pass the result
     /// straight to the call, never store it.
     #[inline]
     pub(crate) fn to_sys(self) -> crate::sys::DragIntConfig {

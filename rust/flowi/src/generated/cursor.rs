@@ -18,14 +18,14 @@ impl Cursor {
     /// If several requests are made in a frame, the last one wins. With no request the pointer is the arrow.
     #[inline]
     pub fn set(cursor: crate::sys::Cursor) {
-        let _frame = crate::frame_thread::frame_thread_guard("Cursor::set");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Cursor::set");
         unsafe { crate::sys::fl_cursor_set(cursor) }
     }
 
     /// Returns the pointer requested so far this frame, or the arrow if there is none.
     #[inline]
     pub fn get_requested() -> crate::sys::Cursor {
-        let _frame = crate::frame_thread::frame_thread_guard("Cursor::get_requested");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Cursor::get_requested");
         unsafe { crate::sys::fl_cursor_get_requested() }
     }
 
@@ -34,14 +34,14 @@ impl Cursor {
     /// Unlike the shape, this is not reset every frame.
     #[inline]
     pub fn set_visible(visible: bool) {
-        let _frame = crate::frame_thread::frame_thread_guard("Cursor::set_visible");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Cursor::set_visible");
         unsafe { crate::sys::fl_cursor_set_visible(visible) }
     }
 
     /// Returns true if the pointer is visible.
     #[inline]
     pub fn get_visible() -> bool {
-        let _frame = crate::frame_thread::frame_thread_guard("Cursor::get_visible");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Cursor::get_visible");
         unsafe { crate::sys::fl_cursor_get_visible() }
     }
 }

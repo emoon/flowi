@@ -22,7 +22,7 @@ impl Scrollbar {
     #[allow(clippy::new_ret_no_self)]
     #[inline]
     pub fn new(value: &mut f32, config: crate::generated::widget_config::ScrollbarConfig<'_>) -> crate::sys::Signal {
-        let _frame = crate::frame_thread::frame_thread_guard("Scrollbar::new");
+        let _frame = crate::frame_thread::open_frame_guard("Scrollbar::new");
         unsafe { crate::sys::fl_scrollbar_impl(value as *mut f32, config.to_sys()) }
     }
 }

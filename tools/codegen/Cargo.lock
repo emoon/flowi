@@ -5,7 +5,7 @@ version = 4
 [[package]]
 name = "api_gen"
 version = "0.1.0"
-source = "git+https://github.com/emoon/api-gen?rev=370b6431b2ba2f992e1afcbba2eded36b608df4d#370b6431b2ba2f992e1afcbba2eded36b608df4d"
+source = "git+https://github.com/emoon/api-gen?rev=a6a7c32f7a9beb899ba93f9b06ccb49b88585ae2#a6a7c32f7a9beb899ba93f9b06ccb49b88585ae2"
 dependencies = [
  "heck",
  "pest",

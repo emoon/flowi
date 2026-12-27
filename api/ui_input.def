@@ -2,18 +2,18 @@
 ///
 /// Call these inside a frame to read the mouse, keyboard, gamepad, wheel and file drops. The key and mouse button
 /// queries are global. They do not depend on focus or on what is under the cursor.
-#[frame_context]
+#[frame_context(live_context)]
 api Input {
     /// Makes the layout area `id` a scroll target for this frame.
     ///
     /// Call it once per frame, inside the layout scope of the area. Read the wheel over the area with
     /// `Input::mouse_wheel_delta`.
-    scroll_target(id: LayoutId)
+    [frame(open_frame)] scroll_target(id: LayoutId)
     /// Returns this frame's mouse wheel delta if `id` is the hot scroll target, and {0, 0} otherwise.
     ///
     /// Only the topmost hot scroll target gets the delta, so an area behind another one reads {0, 0}. The value is
     /// a per-frame delta. If you want an offset, add the deltas up yourself.
-    mouse_wheel_delta(id: LayoutId) -> Vec2
+    [frame(open_frame)] mouse_wheel_delta(id: LayoutId) -> Vec2
     /// Returns this frame's mouse wheel delta, whatever is under the cursor.
     ///
     /// Every caller sees the same value. To read the wheel over one area, use `Input::mouse_wheel_delta`.
@@ -24,7 +24,7 @@ api Input {
     ///
     /// This is the space the painter draws in. The rect comes from the previous frame, and `Input::mouse_position`
     /// returns {0, 0} if `id` has no recorded bounds from then.
-    mouse_position(id: LayoutId) -> Vec2
+    [frame(open_frame)] mouse_position(id: LayoutId) -> Vec2
     /// Returns the mouse position in the window, in logical pixels.
     mouse_window_position() -> Vec2
     /// Returns the layout viewport size, in logical pixels.
@@ -53,16 +53,16 @@ api Input {
     ///
     /// If the element was not laid out, `ElementState.found` is false. In C the rect is in physical pixels, so
     /// divide it by `Input::get_scale` to get logical pixels. The Rust binding already does that.
-    get_element_state(id: LayoutId) -> ElementState
+    [frame(open_frame)] get_element_state(id: LayoutId) -> ElementState
     /// Returns the state of an element from its hashed id.
     ///
     /// This is the same as `Input::get_element_state`. Use it to read a state outside of a frame, where a
     /// `LayoutId` cannot be built.
     [manual] get_element_state_by_id(id: ElementId) -> ElementState
     /// Returns the UI scale, the factor from logical to physical pixels.
-    get_scale() -> f32
+    [frame] get_scale() -> f32
     /// Returns the text scale, the factor from authored font size to physical pixels.
-    get_text_scale() -> f32
+    [frame] get_text_scale() -> f32
     /// Returns the pixel aspect ratio (horizontal scale / vertical scale; 1.0 for square pixels).
     get_pixel_aspect() -> f32
     /// Returns the id of the topmost hovered element, or 0 if nothing is hovered.

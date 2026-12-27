@@ -17,7 +17,7 @@ impl Font {
     /// Makes `font` the active font, used by text that asks for font 0.
     #[inline]
     pub fn set(font: crate::sys::FontId) {
-        let _frame = crate::frame_thread::frame_thread_guard("Font::set");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Font::set");
         unsafe { crate::sys::fl_font_set(font) }
     }
 
@@ -26,21 +26,21 @@ impl Font {
     /// Choose it with `Font::style_set`.
     #[inline]
     pub fn style_register(font: crate::sys::FontId, style: crate::sys::FontStyle) {
-        let _frame = crate::frame_thread::frame_thread_guard("Font::style_register");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Font::style_register");
         unsafe { crate::sys::fl_font_style_register(font, style) }
     }
 
     /// Makes the font registered for `style` the active font.
     #[inline]
     pub fn style_set(style: crate::sys::FontStyle) {
-        let _frame = crate::frame_thread::frame_thread_guard("Font::style_set");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Font::style_set");
         unsafe { crate::sys::fl_font_style_set(style) }
     }
 
     /// Returns true if `font` has finished loading and is ready to draw.
     #[inline]
     pub fn is_loaded(font: crate::sys::FontId) -> bool {
-        let _frame = crate::frame_thread::frame_thread_guard("Font::is_loaded");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Font::is_loaded");
         unsafe { crate::sys::fl_font_is_loaded(font) }
     }
 
@@ -50,7 +50,7 @@ impl Font {
     /// frame is drawn.
     #[inline]
     pub fn ensure_loaded() -> bool {
-        let _frame = crate::frame_thread::frame_thread_guard("Font::ensure_loaded");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Font::ensure_loaded");
         unsafe { crate::sys::fl_font_ensure_loaded() }
     }
 
@@ -60,7 +60,7 @@ impl Font {
     /// is not loaded gives all zeroes.
     #[inline]
     pub fn metrics(font: crate::sys::FontId, size: f32) -> crate::sys::FontMetrics {
-        let _frame = crate::frame_thread::frame_thread_guard("Font::metrics");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Font::metrics");
         unsafe { crate::sys::fl_font_metrics(font, size) }
     }
 }

@@ -1,7 +1,7 @@
 /// Fixed empty gaps in a layout.
 ///
 /// Call these inside a frame callback.
-#[frame_context]
+#[frame_context(open_frame)]
 api Spacer {
     /// Adds an empty gap of `height` logical pixels.
     ///

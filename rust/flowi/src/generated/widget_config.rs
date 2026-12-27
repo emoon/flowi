@@ -10,8 +10,10 @@
 ///
 /// Each widget config holds one of these as its `widget` field.
 ///
-/// The safe twin of [`crate::sys::WidgetConfig`]: each FlString field is a plain &str and each optional
-/// pointer an `Option<&T>`, so the whole config is constructible from safe code with no
+/// The safe twin of [`crate::sys::WidgetConfig`]: each FlString field is a plain &str, each optional
+/// const pointer an `Option<&T>`, and each mutable pointer to a uniquely owned RAII
+/// handle an `Option<&mut Facade>` (call-scoped and non-owning: C may use it only
+/// during the call and must never retain or free it), so the whole config is constructible from safe code with no
 /// crate::sys import. Build one with ..Default::default() - [`Default`] is the C zero default -
 /// and pass it to any façade slot taking this config; the strings are copied into the per-frame
 /// arena at the call, so temporaries (a format! result) are fine.
@@ -77,7 +79,8 @@ impl Default for WidgetConfig<'_> {
 
 impl WidgetConfig<'_> {
     /// Lower to the ABI struct the C seam takes, copying each string into the per-frame arena.
-    /// The result borrows that arena, so it is valid for the rest of the current frame - pass it
+    /// String fields borrow that arena for the rest of the current frame; borrowed pointer
+    /// and handle fields are valid only for the borrow's call scope - pass the result
     /// straight to the call, never store it.
     #[inline]
     pub(crate) fn to_sys(self) -> crate::sys::WidgetConfig {
@@ -106,8 +109,10 @@ impl WidgetConfig<'_> {
 ///
 /// Each numeric field falls back to its default when left at 0.
 ///
-/// The safe twin of [`crate::sys::ButtonConfig`]: each FlString field is a plain &str and each optional
-/// pointer an `Option<&T>`, so the whole config is constructible from safe code with no
+/// The safe twin of [`crate::sys::ButtonConfig`]: each FlString field is a plain &str, each optional
+/// const pointer an `Option<&T>`, and each mutable pointer to a uniquely owned RAII
+/// handle an `Option<&mut Facade>` (call-scoped and non-owning: C may use it only
+/// during the call and must never retain or free it), so the whole config is constructible from safe code with no
 /// crate::sys import. Build one with ..Default::default() - [`Default`] is the C zero default -
 /// and pass it to any façade slot taking this config; the strings are copied into the per-frame
 /// arena at the call, so temporaries (a format! result) are fine.
@@ -171,7 +176,8 @@ impl Default for ButtonConfig<'_> {
 
 impl ButtonConfig<'_> {
     /// Lower to the ABI struct the C seam takes, copying each string into the per-frame arena.
-    /// The result borrows that arena, so it is valid for the rest of the current frame - pass it
+    /// String fields borrow that arena for the rest of the current frame; borrowed pointer
+    /// and handle fields are valid only for the borrow's call scope - pass the result
     /// straight to the call, never store it.
     #[inline]
     pub(crate) fn to_sys(self) -> crate::sys::ButtonConfig {
@@ -196,8 +202,10 @@ impl ButtonConfig<'_> {
 ///
 /// Each numeric field falls back to its default when left at 0.
 ///
-/// The safe twin of [`crate::sys::CollapsibleHeaderConfig`]: each FlString field is a plain &str and each optional
-/// pointer an `Option<&T>`, so the whole config is constructible from safe code with no
+/// The safe twin of [`crate::sys::CollapsibleHeaderConfig`]: each FlString field is a plain &str, each optional
+/// const pointer an `Option<&T>`, and each mutable pointer to a uniquely owned RAII
+/// handle an `Option<&mut Facade>` (call-scoped and non-owning: C may use it only
+/// during the call and must never retain or free it), so the whole config is constructible from safe code with no
 /// crate::sys import. Build one with ..Default::default() - [`Default`] is the C zero default -
 /// and pass it to any façade slot taking this config; the strings are copied into the per-frame
 /// arena at the call, so temporaries (a format! result) are fine.
@@ -249,7 +257,8 @@ impl Default for CollapsibleHeaderConfig<'_> {
 
 impl CollapsibleHeaderConfig<'_> {
     /// Lower to the ABI struct the C seam takes, copying each string into the per-frame arena.
-    /// The result borrows that arena, so it is valid for the rest of the current frame - pass it
+    /// String fields borrow that arena for the rest of the current frame; borrowed pointer
+    /// and handle fields are valid only for the borrow's call scope - pass the result
     /// straight to the call, never store it.
     #[inline]
     pub(crate) fn to_sys(self) -> crate::sys::CollapsibleHeaderConfig {
@@ -269,8 +278,10 @@ impl CollapsibleHeaderConfig<'_> {
 
 /// Settings for a checkbox.
 ///
-/// The safe twin of [`crate::sys::CheckboxConfig`]: each FlString field is a plain &str and each optional
-/// pointer an `Option<&T>`, so the whole config is constructible from safe code with no
+/// The safe twin of [`crate::sys::CheckboxConfig`]: each FlString field is a plain &str, each optional
+/// const pointer an `Option<&T>`, and each mutable pointer to a uniquely owned RAII
+/// handle an `Option<&mut Facade>` (call-scoped and non-owning: C may use it only
+/// during the call and must never retain or free it), so the whole config is constructible from safe code with no
 /// crate::sys import. Build one with ..Default::default() - [`Default`] is the C zero default -
 /// and pass it to any façade slot taking this config; the strings are copied into the per-frame
 /// arena at the call, so temporaries (a format! result) are fine.
@@ -313,7 +324,8 @@ impl Default for CheckboxConfig<'_> {
 
 impl CheckboxConfig<'_> {
     /// Lower to the ABI struct the C seam takes, copying each string into the per-frame arena.
-    /// The result borrows that arena, so it is valid for the rest of the current frame - pass it
+    /// String fields borrow that arena for the rest of the current frame; borrowed pointer
+    /// and handle fields are valid only for the borrow's call scope - pass the result
     /// straight to the call, never store it.
     #[inline]
     pub(crate) fn to_sys(self) -> crate::sys::CheckboxConfig {
@@ -333,8 +345,10 @@ impl CheckboxConfig<'_> {
 /// A switch sets a bool like a checkbox does, but it is drawn as a pill-shaped track with a sliding knob. The
 /// knob is as large as fits inside the track height, less `knob_inset` on each side.
 ///
-/// The safe twin of [`crate::sys::SwitchConfig`]: each FlString field is a plain &str and each optional
-/// pointer an `Option<&T>`, so the whole config is constructible from safe code with no
+/// The safe twin of [`crate::sys::SwitchConfig`]: each FlString field is a plain &str, each optional
+/// const pointer an `Option<&T>`, and each mutable pointer to a uniquely owned RAII
+/// handle an `Option<&mut Facade>` (call-scoped and non-owning: C may use it only
+/// during the call and must never retain or free it), so the whole config is constructible from safe code with no
 /// crate::sys import. Build one with ..Default::default() - [`Default`] is the C zero default -
 /// and pass it to any façade slot taking this config; the strings are copied into the per-frame
 /// arena at the call, so temporaries (a format! result) are fine.
@@ -374,7 +388,8 @@ impl Default for SwitchConfig<'_> {
 
 impl SwitchConfig<'_> {
     /// Lower to the ABI struct the C seam takes, copying each string into the per-frame arena.
-    /// The result borrows that arena, so it is valid for the rest of the current frame - pass it
+    /// String fields borrow that arena for the rest of the current frame; borrowed pointer
+    /// and handle fields are valid only for the borrow's call scope - pass the result
     /// straight to the call, never store it.
     #[inline]
     pub(crate) fn to_sys(self) -> crate::sys::SwitchConfig {
@@ -390,8 +405,10 @@ impl SwitchConfig<'_> {
 
 /// Settings for a radio group.
 ///
-/// The safe twin of [`crate::sys::RadioConfig`]: each FlString field is a plain &str and each optional
-/// pointer an `Option<&T>`, so the whole config is constructible from safe code with no
+/// The safe twin of [`crate::sys::RadioConfig`]: each FlString field is a plain &str, each optional
+/// const pointer an `Option<&T>`, and each mutable pointer to a uniquely owned RAII
+/// handle an `Option<&mut Facade>` (call-scoped and non-owning: C may use it only
+/// during the call and must never retain or free it), so the whole config is constructible from safe code with no
 /// crate::sys import. Build one with ..Default::default() - [`Default`] is the C zero default -
 /// and pass it to any façade slot taking this config; the strings are copied into the per-frame
 /// arena at the call, so temporaries (a format! result) are fine.
@@ -415,7 +432,8 @@ impl Default for RadioConfig<'_> {
 
 impl RadioConfig<'_> {
     /// Lower to the ABI struct the C seam takes, copying each string into the per-frame arena.
-    /// The result borrows that arena, so it is valid for the rest of the current frame - pass it
+    /// String fields borrow that arena for the rest of the current frame; borrowed pointer
+    /// and handle fields are valid only for the borrow's call scope - pass the result
     /// straight to the call, never store it.
     #[inline]
     pub(crate) fn to_sys(self) -> crate::sys::RadioConfig {
@@ -429,8 +447,10 @@ impl RadioConfig<'_> {
 ///
 /// The fraction to show is passed to the call, not set here.
 ///
-/// The safe twin of [`crate::sys::ProgressConfig`]: each FlString field is a plain &str and each optional
-/// pointer an `Option<&T>`, so the whole config is constructible from safe code with no
+/// The safe twin of [`crate::sys::ProgressConfig`]: each FlString field is a plain &str, each optional
+/// const pointer an `Option<&T>`, and each mutable pointer to a uniquely owned RAII
+/// handle an `Option<&mut Facade>` (call-scoped and non-owning: C may use it only
+/// during the call and must never retain or free it), so the whole config is constructible from safe code with no
 /// crate::sys import. Build one with ..Default::default() - [`Default`] is the C zero default -
 /// and pass it to any façade slot taking this config; the strings are copied into the per-frame
 /// arena at the call, so temporaries (a format! result) are fine.
@@ -454,7 +474,8 @@ impl Default for ProgressConfig<'_> {
 
 impl ProgressConfig<'_> {
     /// Lower to the ABI struct the C seam takes, copying each string into the per-frame arena.
-    /// The result borrows that arena, so it is valid for the rest of the current frame - pass it
+    /// String fields borrow that arena for the rest of the current frame; borrowed pointer
+    /// and handle fields are valid only for the borrow's call scope - pass the result
     /// straight to the call, never store it.
     #[inline]
     pub(crate) fn to_sys(self) -> crate::sys::ProgressConfig {
@@ -466,12 +487,13 @@ impl ProgressConfig<'_> {
 
 /// Settings for a dropdown.
 ///
-/// The safe twin of [`crate::sys::DropdownConfig`]: each FlString field is a plain &str and each optional
-/// pointer an `Option<&T>`, so the whole config is constructible from safe code with no
+/// The safe twin of [`crate::sys::DropdownConfig`]: each FlString field is a plain &str, each optional
+/// const pointer an `Option<&T>`, and each mutable pointer to a uniquely owned RAII
+/// handle an `Option<&mut Facade>` (call-scoped and non-owning: C may use it only
+/// during the call and must never retain or free it), so the whole config is constructible from safe code with no
 /// crate::sys import. Build one with ..Default::default() - [`Default`] is the C zero default -
 /// and pass it to any façade slot taking this config; the strings are copied into the per-frame
 /// arena at the call, so temporaries (a format! result) are fine.
-#[derive(Copy, Clone)]
 pub struct DropdownConfig<'a> {
     /// Whether the popup has a cancel button (true by default).
     pub show_cancel: bool,
@@ -494,8 +516,8 @@ pub struct DropdownConfig<'a> {
     pub searchable: bool,
     /// The state of the search text box. Without it, the dropdown is not searchable.
     ///
-    /// The dropdown reads and changes this state. It is not available from Rust, which has no safe way to make one.
-    pub search_state: *mut crate::sys::TextInputState,
+    /// The dropdown reads and changes this state.
+    pub search_state: Option<&'a mut super::text_input::TextInput>,
     /// The most option rows the popup shows before it scrolls (0 uses about 10).
     pub max_visible_rows: i32,
     /// The settings shared by every widget.
@@ -520,7 +542,7 @@ impl Default for DropdownConfig<'_> {
             padding_v: zero.padding_v,
             corner_radius: zero.corner_radius,
             searchable: zero.searchable,
-            search_state: core::ptr::null_mut(),
+            search_state: None,
             max_visible_rows: zero.max_visible_rows,
             widget: Default::default(),
         }
@@ -529,7 +551,8 @@ impl Default for DropdownConfig<'_> {
 
 impl DropdownConfig<'_> {
     /// Lower to the ABI struct the C seam takes, copying each string into the per-frame arena.
-    /// The result borrows that arena, so it is valid for the rest of the current frame - pass it
+    /// String fields borrow that arena for the rest of the current frame; borrowed pointer
+    /// and handle fields are valid only for the borrow's call scope - pass the result
     /// straight to the call, never store it.
     #[inline]
     pub(crate) fn to_sys(self) -> crate::sys::DropdownConfig {
@@ -545,7 +568,7 @@ impl DropdownConfig<'_> {
                 padding_v: self.padding_v,
                 corner_radius: self.corner_radius,
                 searchable: self.searchable,
-                search_state: self.search_state,
+                search_state: self.search_state.map_or(core::ptr::null_mut(), |v| v.handle),
                 max_visible_rows: self.max_visible_rows,
                 widget: self.widget.to_sys(),
             }
@@ -555,8 +578,10 @@ impl DropdownConfig<'_> {
 
 /// Settings for a tab bar.
 ///
-/// The safe twin of [`crate::sys::TabBarConfig`]: each FlString field is a plain &str and each optional
-/// pointer an `Option<&T>`, so the whole config is constructible from safe code with no
+/// The safe twin of [`crate::sys::TabBarConfig`]: each FlString field is a plain &str, each optional
+/// const pointer an `Option<&T>`, and each mutable pointer to a uniquely owned RAII
+/// handle an `Option<&mut Facade>` (call-scoped and non-owning: C may use it only
+/// during the call and must never retain or free it), so the whole config is constructible from safe code with no
 /// crate::sys import. Build one with ..Default::default() - [`Default`] is the C zero default -
 /// and pass it to any façade slot taking this config; the strings are copied into the per-frame
 /// arena at the call, so temporaries (a format! result) are fine.
@@ -618,7 +643,8 @@ impl Default for TabBarConfig<'_> {
 
 impl TabBarConfig<'_> {
     /// Lower to the ABI struct the C seam takes, copying each string into the per-frame arena.
-    /// The result borrows that arena, so it is valid for the rest of the current frame - pass it
+    /// String fields borrow that arena for the rest of the current frame; borrowed pointer
+    /// and handle fields are valid only for the borrow's call scope - pass the result
     /// straight to the call, never store it.
     #[inline]
     pub(crate) fn to_sys(self) -> crate::sys::TabBarConfig {
@@ -639,8 +665,10 @@ impl TabBarConfig<'_> {
 
 /// Settings for a link.
 ///
-/// The safe twin of [`crate::sys::LinkConfig`]: each FlString field is a plain &str and each optional
-/// pointer an `Option<&T>`, so the whole config is constructible from safe code with no
+/// The safe twin of [`crate::sys::LinkConfig`]: each FlString field is a plain &str, each optional
+/// const pointer an `Option<&T>`, and each mutable pointer to a uniquely owned RAII
+/// handle an `Option<&mut Facade>` (call-scoped and non-owning: C may use it only
+/// during the call and must never retain or free it), so the whole config is constructible from safe code with no
 /// crate::sys import. Build one with ..Default::default() - [`Default`] is the C zero default -
 /// and pass it to any façade slot taking this config; the strings are copied into the per-frame
 /// arena at the call, so temporaries (a format! result) are fine.
@@ -671,7 +699,8 @@ impl Default for LinkConfig<'_> {
 
 impl LinkConfig<'_> {
     /// Lower to the ABI struct the C seam takes, copying each string into the per-frame arena.
-    /// The result borrows that arena, so it is valid for the rest of the current frame - pass it
+    /// String fields borrow that arena for the rest of the current frame; borrowed pointer
+    /// and handle fields are valid only for the borrow's call scope - pass the result
     /// straight to the call, never store it.
     #[inline]
     pub(crate) fn to_sys(self) -> crate::sys::LinkConfig {
@@ -684,8 +713,10 @@ impl LinkConfig<'_> {
 
 /// Settings for a scrollbar.
 ///
-/// The safe twin of [`crate::sys::ScrollbarConfig`]: each FlString field is a plain &str and each optional
-/// pointer an `Option<&T>`, so the whole config is constructible from safe code with no
+/// The safe twin of [`crate::sys::ScrollbarConfig`]: each FlString field is a plain &str, each optional
+/// const pointer an `Option<&T>`, and each mutable pointer to a uniquely owned RAII
+/// handle an `Option<&mut Facade>` (call-scoped and non-owning: C may use it only
+/// during the call and must never retain or free it), so the whole config is constructible from safe code with no
 /// crate::sys import. Build one with ..Default::default() - [`Default`] is the C zero default -
 /// and pass it to any façade slot taking this config; the strings are copied into the per-frame
 /// arena at the call, so temporaries (a format! result) are fine.
@@ -731,7 +762,8 @@ impl Default for ScrollbarConfig<'_> {
 
 impl ScrollbarConfig<'_> {
     /// Lower to the ABI struct the C seam takes, copying each string into the per-frame arena.
-    /// The result borrows that arena, so it is valid for the rest of the current frame - pass it
+    /// String fields borrow that arena for the rest of the current frame; borrowed pointer
+    /// and handle fields are valid only for the borrow's call scope - pass the result
     /// straight to the call, never store it.
     #[inline]
     pub(crate) fn to_sys(self) -> crate::sys::ScrollbarConfig {
@@ -749,8 +781,10 @@ impl ScrollbarConfig<'_> {
 
 /// Settings for a text input.
 ///
-/// The safe twin of [`crate::sys::TextInputConfig`]: each FlString field is a plain &str and each optional
-/// pointer an `Option<&T>`, so the whole config is constructible from safe code with no
+/// The safe twin of [`crate::sys::TextInputConfig`]: each FlString field is a plain &str, each optional
+/// const pointer an `Option<&T>`, and each mutable pointer to a uniquely owned RAII
+/// handle an `Option<&mut Facade>` (call-scoped and non-owning: C may use it only
+/// during the call and must never retain or free it), so the whole config is constructible from safe code with no
 /// crate::sys import. Build one with ..Default::default() - [`Default`] is the C zero default -
 /// and pass it to any façade slot taking this config; the strings are copied into the per-frame
 /// arena at the call, so temporaries (a format! result) are fine.
@@ -832,7 +866,8 @@ impl Default for TextInputConfig<'_> {
 
 impl TextInputConfig<'_> {
     /// Lower to the ABI struct the C seam takes, copying each string into the per-frame arena.
-    /// The result borrows that arena, so it is valid for the rest of the current frame - pass it
+    /// String fields borrow that arena for the rest of the current frame; borrowed pointer
+    /// and handle fields are valid only for the borrow's call scope - pass the result
     /// straight to the call, never store it.
     #[inline]
     pub(crate) fn to_sys(self) -> crate::sys::TextInputConfig {

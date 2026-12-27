@@ -18,7 +18,7 @@ impl Theme {
     /// Overrides nest, up to 16 at a time. An inner push builds on the theme the outer push produced.
     #[inline]
     pub fn push(theme_override: crate::sys::ThemeOverride) {
-        let _frame = crate::frame_thread::frame_thread_guard("Theme::push");
+        let _frame = crate::frame_thread::open_frame_guard("Theme::push");
         unsafe { crate::sys::fl_theme_push(theme_override) }
     }
 
@@ -27,7 +27,7 @@ impl Theme {
     /// Call it once for every push.
     #[inline]
     pub fn pop() {
-        let _frame = crate::frame_thread::frame_thread_guard("Theme::pop");
+        let _frame = crate::frame_thread::open_frame_guard("Theme::pop");
         unsafe { crate::sys::fl_theme_pop() }
     }
 }

@@ -17,7 +17,7 @@ impl Frame {
     /// It stays until you change it. The background is not affected.
     #[inline]
     pub fn set_alpha(alpha: u8) {
-        let _frame = crate::frame_thread::frame_thread_guard("Frame::set_alpha");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Frame::set_alpha");
         unsafe { crate::sys::fl_frame_set_alpha(alpha) }
     }
 
@@ -26,7 +26,7 @@ impl Frame {
     /// Multiply it into a per-second rate to animate independently of the frame rate.
     #[inline]
     pub fn delta_time() -> f32 {
-        let _frame = crate::frame_thread::frame_thread_guard("Frame::delta_time");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Frame::delta_time");
         unsafe { crate::sys::fl_frame_delta_time() }
     }
 
@@ -35,7 +35,7 @@ impl Frame {
     /// Use it to size a full-screen layout.
     #[inline]
     pub fn screen_size() -> crate::sys::Vec2 {
-        let _frame = crate::frame_thread::frame_thread_guard("Frame::screen_size");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Frame::screen_size");
         unsafe { crate::sys::fl_frame_screen_size() }
     }
 }

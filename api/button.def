@@ -1,7 +1,7 @@
 /// Push buttons.
 ///
 /// Call these inside a frame callback. Read `Signal.clicked` on the returned `Signal` to react to a click.
-#[frame_context]
+#[frame_context(open_frame)]
 api Button {
     /// Draws a button with a text label and returns its `Signal`.
     new_impl(label: String, config: WidgetConfig) -> Signal

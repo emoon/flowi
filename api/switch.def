@@ -1,7 +1,7 @@
 /// An on/off toggle drawn as a sliding knob, with the same role as a checkbox.
 ///
 /// Call it inside a frame callback.
-#[frame_context]
+#[frame_context(open_frame)]
 api Switch {
     /// Draws a switch with a label and returns its `Signal`.
     ///

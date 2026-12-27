@@ -15,7 +15,7 @@ impl Icon {
     /// Returns the image handle of `icon`, or an invalid handle if `icon` is out of range.
     #[inline]
     pub fn get(icon: crate::sys::Icon) -> crate::sys::ImageHandle {
-        let _frame = crate::frame_thread::frame_thread_guard("Icon::get");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Icon::get");
         unsafe { crate::sys::fl_icon_get(icon) }
     }
 }

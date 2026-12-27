@@ -19,7 +19,7 @@ impl Background {
     /// Pass the invalid handle to remove the image. This also sets the opacity back to 255 and ends any blend.
     #[inline]
     pub fn set(handle: crate::sys::ImageHandle) {
-        let _frame = crate::frame_thread::frame_thread_guard("Background::set");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Background::set");
         unsafe { crate::sys::fl_background_set(handle) }
     }
 
@@ -28,14 +28,14 @@ impl Background {
     /// A blend from `Background::set_blend` ignores it.
     #[inline]
     pub fn set_alpha(alpha: u8) {
-        let _frame = crate::frame_thread::frame_thread_guard("Background::set_alpha");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Background::set_alpha");
         unsafe { crate::sys::fl_background_set_alpha(alpha) }
     }
 
     /// Sets the color drawn where no background image covers the screen.
     #[inline]
     pub fn set_clear_color(r: u8, g: u8, b: u8) {
-        let _frame = crate::frame_thread::frame_thread_guard("Background::set_clear_color");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Background::set_clear_color");
         unsafe { crate::sys::fl_background_set_clear_color(r, g, b) }
     }
 
@@ -45,7 +45,7 @@ impl Background {
     /// crossfade yourself and pass the new `t` each time it changes.
     #[inline]
     pub fn set_blend(prev: crate::sys::ImageHandle, current: crate::sys::ImageHandle, t: u8) {
-        let _frame = crate::frame_thread::frame_thread_guard("Background::set_blend");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Background::set_blend");
         unsafe { crate::sys::fl_background_set_blend(prev, current, t) }
     }
 }

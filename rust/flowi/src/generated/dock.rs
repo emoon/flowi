@@ -23,7 +23,7 @@ impl Dock {
     /// the layout but draw nothing.
     #[inline]
     pub fn workspace_begin() {
-        let _frame = crate::frame_thread::frame_thread_guard("Dock::workspace_begin");
+        let _frame = crate::frame_thread::open_frame_guard("Dock::workspace_begin");
         unsafe { crate::sys::fl_dock_workspace_begin() }
     }
 
@@ -32,7 +32,7 @@ impl Dock {
     /// If the active panel is hidden, reserved or a background tab by now, there is no active panel afterwards.
     #[inline]
     pub fn workspace_end() {
-        let _frame = crate::frame_thread::frame_thread_guard("Dock::workspace_end");
+        let _frame = crate::frame_thread::open_frame_guard("Dock::workspace_end");
         unsafe { crate::sys::fl_dock_workspace_end() }
     }
 
@@ -48,7 +48,7 @@ impl Dock {
     #[inline]
     pub fn panel(id: u64, title: impl AsRef<str>) -> bool {
         let title = title.as_ref();
-        let _frame = crate::frame_thread::frame_thread_guard("Dock::panel");
+        let _frame = crate::frame_thread::open_frame_guard("Dock::panel");
         unsafe { crate::sys::fl_dock_panel(id, crate::sys::RawStr::borrow(title)) }
     }
 
@@ -57,7 +57,7 @@ impl Dock {
     /// Only call it if `Dock::panel` returned true.
     #[inline]
     pub fn panel_end() {
-        let _frame = crate::frame_thread::frame_thread_guard("Dock::panel_end");
+        let _frame = crate::frame_thread::open_frame_guard("Dock::panel_end");
         unsafe { crate::sys::fl_dock_panel_end() }
     }
 
@@ -67,7 +67,7 @@ impl Dock {
     /// `Dock::dock_outer` to add a region next to the existing ones.
     #[inline]
     pub fn add_panel(panel: u64) {
-        let _frame = crate::frame_thread::frame_thread_guard("Dock::add_panel");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Dock::add_panel");
         unsafe { crate::sys::fl_dock_add_panel(panel) }
     }
 
@@ -76,7 +76,7 @@ impl Dock {
     /// On an empty workspace, the first call just places the panel.
     #[inline]
     pub fn dock_outer(panel: u64, side: crate::sys::DockSide) {
-        let _frame = crate::frame_thread::frame_thread_guard("Dock::dock_outer");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Dock::dock_outer");
         unsafe { crate::sys::fl_dock_dock_outer(panel, side) }
     }
 
@@ -86,7 +86,7 @@ impl Dock {
     /// of the width. It is limited so that both regions keep their minimum size. A `share` of 0 or less takes half.
     #[inline]
     pub fn dock_outer_share(panel: u64, side: crate::sys::DockSide, share: f32) {
-        let _frame = crate::frame_thread::frame_thread_guard("Dock::dock_outer_share");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Dock::dock_outer_share");
         unsafe { crate::sys::fl_dock_dock_outer_share(panel, side, share) }
     }
 
@@ -96,7 +96,7 @@ impl Dock {
     /// is not docked in a leaf or the split request is rejected.
     #[inline]
     pub fn split_panel(panel: u64, target_panel: u64, side: crate::sys::DockSide, share: f32) -> bool {
-        let _frame = crate::frame_thread::frame_thread_guard("Dock::split_panel");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Dock::split_panel");
         unsafe { crate::sys::fl_dock_split_panel(panel, target_panel, side, share) }
     }
 
@@ -105,7 +105,7 @@ impl Dock {
     /// Returns false if `target_panel` is not docked in a leaf or the tab request is rejected.
     #[inline]
     pub fn tab_panel(panel: u64, target_panel: u64) -> bool {
-        let _frame = crate::frame_thread::frame_thread_guard("Dock::tab_panel");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Dock::tab_panel");
         unsafe { crate::sys::fl_dock_tab_panel(panel, target_panel) }
     }
 
@@ -114,7 +114,7 @@ impl Dock {
     /// Returns true if the panel was present and removed.
     #[inline]
     pub fn close_panel(panel: u64) -> bool {
-        let _frame = crate::frame_thread::frame_thread_guard("Dock::close_panel");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Dock::close_panel");
         unsafe { crate::sys::fl_dock_close_panel(panel) }
     }
 
@@ -123,7 +123,7 @@ impl Dock {
     /// Call it after `Dock::workspace_begin` and before the first `Dock::panel`, inside the UI frame.
     #[inline]
     pub fn workspace_emit() {
-        let _frame = crate::frame_thread::frame_thread_guard("Dock::workspace_emit");
+        let _frame = crate::frame_thread::open_frame_guard("Dock::workspace_emit");
         unsafe { crate::sys::fl_dock_workspace_emit() }
     }
 
@@ -133,7 +133,7 @@ impl Dock {
     /// app has no dock host.
     #[inline]
     pub fn promote_panel(panel: u64) {
-        let _frame = crate::frame_thread::frame_thread_guard("Dock::promote_panel");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Dock::promote_panel");
         unsafe { crate::sys::fl_dock_promote_panel(panel) }
     }
 
@@ -142,7 +142,7 @@ impl Dock {
     /// It is false for a hidden panel and for a panel that is being dragged.
     #[inline]
     pub fn panel_should_emit(id: u64) -> bool {
-        let _frame = crate::frame_thread::frame_thread_guard("Dock::panel_should_emit");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Dock::panel_should_emit");
         unsafe { crate::sys::fl_dock_panel_should_emit(id) }
     }
 
@@ -155,7 +155,7 @@ impl Dock {
     /// The setting is not saved with the layout. Set it again each session.
     #[inline]
     pub fn set_panel_visible(id: u64, visible: bool) {
-        let _frame = crate::frame_thread::frame_thread_guard("Dock::set_panel_visible");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Dock::set_panel_visible");
         unsafe { crate::sys::fl_dock_set_panel_visible(id, visible) }
     }
 
@@ -164,7 +164,7 @@ impl Dock {
     /// It is true for a panel that was never hidden, also one that the workspace has not seen.
     #[inline]
     pub fn panel_visible(id: u64) -> bool {
-        let _frame = crate::frame_thread::frame_thread_guard("Dock::panel_visible");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Dock::panel_visible");
         unsafe { crate::sys::fl_dock_panel_visible(id) }
     }
 
@@ -173,14 +173,14 @@ impl Dock {
     /// A panel that is being dragged, or one that is not in the layout, has no tile.
     #[inline]
     pub fn panel_leaf(id: u64) -> u32 {
-        let _frame = crate::frame_thread::frame_thread_guard("Dock::panel_leaf");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Dock::panel_leaf");
         unsafe { crate::sys::fl_dock_panel_leaf(id) }
     }
 
     /// Returns true if a panel has a place in the layout but was not declared this frame.
     #[inline]
     pub fn panel_reserved(id: u64) -> bool {
-        let _frame = crate::frame_thread::frame_thread_guard("Dock::panel_reserved");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Dock::panel_reserved");
         unsafe { crate::sys::fl_dock_panel_reserved(id) }
     }
 
@@ -194,7 +194,7 @@ impl Dock {
     /// previous frame's layout.
     #[inline]
     pub fn panel_size(id: u64) -> crate::sys::Vec2 {
-        let _frame = crate::frame_thread::frame_thread_guard("Dock::panel_size");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Dock::panel_size");
         unsafe { crate::sys::fl_dock_panel_size(id) }
     }
 
@@ -204,14 +204,14 @@ impl Dock {
     /// `Dock::set_family_filter`.
     #[inline]
     pub fn set_panel_family(id: u64, family: u32) {
-        let _frame = crate::frame_thread::frame_thread_guard("Dock::set_panel_family");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Dock::set_panel_family");
         unsafe { crate::sys::fl_dock_set_panel_family(id, family) }
     }
 
     /// Returns the dock family of a panel on the current workspace (0 if it has none).
     #[inline]
     pub fn panel_family(id: u64) -> u32 {
-        let _frame = crate::frame_thread::frame_thread_guard("Dock::panel_family");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Dock::panel_family");
         unsafe { crate::sys::fl_dock_panel_family(id) }
     }
 
@@ -221,7 +221,7 @@ impl Dock {
     /// value is not saved with the layout, so it starts at 0 each session.
     #[inline]
     pub fn active_panel() -> u64 {
-        let _frame = crate::frame_thread::frame_thread_guard("Dock::active_panel");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Dock::active_panel");
         unsafe { crate::sys::fl_dock_active_panel() }
     }
 
@@ -231,7 +231,7 @@ impl Dock {
     /// again.
     #[inline]
     pub fn set_active_panel(id: u64) {
-        let _frame = crate::frame_thread::frame_thread_guard("Dock::set_active_panel");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Dock::set_active_panel");
         unsafe { crate::sys::fl_dock_set_active_panel(id) }
     }
 
@@ -240,14 +240,14 @@ impl Dock {
     /// A non-zero filter only lets a dragged panel dock here if its family is the same.
     #[inline]
     pub fn set_family_filter(family: u32) {
-        let _frame = crate::frame_thread::frame_thread_guard("Dock::set_family_filter");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Dock::set_family_filter");
         unsafe { crate::sys::fl_dock_set_family_filter(family) }
     }
 
     /// Returns which dock family the current workspace accepts (0 accepts any).
     #[inline]
     pub fn family_filter() -> u32 {
-        let _frame = crate::frame_thread::frame_thread_guard("Dock::family_filter");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Dock::family_filter");
         unsafe { crate::sys::fl_dock_family_filter() }
     }
 }

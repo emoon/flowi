@@ -1,7 +1,7 @@
 /// An element that floats above the layout, such as a modal dialog, popup or tooltip.
 ///
 /// Call `Floating::start`, then `Floating::configure`. Draw the contents, then close it with `Layout::end`.
-#[frame_context]
+#[frame_context(open_frame)]
 api Floating {
     /// Opens a floating element with the given id.
     ///

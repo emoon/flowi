@@ -11,8 +11,10 @@
 /// Pass it to `Popup::begin`. A zeroed config anchors to the element with no offset, draws at z-index 0, lets
 /// pointer input through and never closes by itself.
 ///
-/// The safe twin of [`crate::sys::PopupConfig`]: each FlString field is a plain &str and each optional
-/// pointer an `Option<&T>`, so the whole config is constructible from safe code with no
+/// The safe twin of [`crate::sys::PopupConfig`]: each FlString field is a plain &str, each optional
+/// const pointer an `Option<&T>`, and each mutable pointer to a uniquely owned RAII
+/// handle an `Option<&mut Facade>` (call-scoped and non-owning: C may use it only
+/// during the call and must never retain or free it), so the whole config is constructible from safe code with no
 /// crate::sys import. Build one with ..Default::default() - [`Default`] is the C zero default -
 /// and pass it to any façade slot taking this config; the strings are copied into the per-frame
 /// arena at the call, so temporaries (a format! result) are fine.
@@ -57,7 +59,8 @@ impl Default for PopupConfig {
 
 impl PopupConfig {
     /// Lower to the ABI struct the C seam takes, copying each string into the per-frame arena.
-    /// The result borrows that arena, so it is valid for the rest of the current frame - pass it
+    /// String fields borrow that arena for the rest of the current frame; borrowed pointer
+    /// and handle fields are valid only for the borrow's call scope - pass the result
     /// straight to the call, never store it.
     #[inline]
     pub(crate) fn to_sys(self) -> crate::sys::PopupConfig {
@@ -76,8 +79,10 @@ impl PopupConfig {
 ///
 /// Pass it to `Popup::tooltip`. Each field falls back to its default when left at 0.
 ///
-/// The safe twin of [`crate::sys::TooltipConfig`]: each FlString field is a plain &str and each optional
-/// pointer an `Option<&T>`, so the whole config is constructible from safe code with no
+/// The safe twin of [`crate::sys::TooltipConfig`]: each FlString field is a plain &str, each optional
+/// const pointer an `Option<&T>`, and each mutable pointer to a uniquely owned RAII
+/// handle an `Option<&mut Facade>` (call-scoped and non-owning: C may use it only
+/// during the call and must never retain or free it), so the whole config is constructible from safe code with no
 /// crate::sys import. Build one with ..Default::default() - [`Default`] is the C zero default -
 /// and pass it to any façade slot taking this config; the strings are copied into the per-frame
 /// arena at the call, so temporaries (a format! result) are fine.
@@ -123,7 +128,8 @@ impl Default for TooltipConfig {
 
 impl TooltipConfig {
     /// Lower to the ABI struct the C seam takes, copying each string into the per-frame arena.
-    /// The result borrows that arena, so it is valid for the rest of the current frame - pass it
+    /// String fields borrow that arena for the rest of the current frame; borrowed pointer
+    /// and handle fields are valid only for the borrow's call scope - pass the result
     /// straight to the call, never store it.
     #[inline]
     pub(crate) fn to_sys(self) -> crate::sys::TooltipConfig {
@@ -141,8 +147,10 @@ impl TooltipConfig {
 ///
 /// Pass it to `Popup::message_box`. Each field falls back to its default when left empty or 0.
 ///
-/// The safe twin of [`crate::sys::MessageBoxConfig`]: each FlString field is a plain &str and each optional
-/// pointer an `Option<&T>`, so the whole config is constructible from safe code with no
+/// The safe twin of [`crate::sys::MessageBoxConfig`]: each FlString field is a plain &str, each optional
+/// const pointer an `Option<&T>`, and each mutable pointer to a uniquely owned RAII
+/// handle an `Option<&mut Facade>` (call-scoped and non-owning: C may use it only
+/// during the call and must never retain or free it), so the whole config is constructible from safe code with no
 /// crate::sys import. Build one with ..Default::default() - [`Default`] is the C zero default -
 /// and pass it to any façade slot taking this config; the strings are copied into the per-frame
 /// arena at the call, so temporaries (a format! result) are fine.
@@ -179,7 +187,8 @@ impl Default for MessageBoxConfig<'_> {
 
 impl MessageBoxConfig<'_> {
     /// Lower to the ABI struct the C seam takes, copying each string into the per-frame arena.
-    /// The result borrows that arena, so it is valid for the rest of the current frame - pass it
+    /// String fields borrow that arena for the rest of the current frame; borrowed pointer
+    /// and handle fields are valid only for the borrow's call scope - pass the result
     /// straight to the call, never store it.
     #[inline]
     pub(crate) fn to_sys(self) -> crate::sys::MessageBoxConfig {
@@ -197,25 +206,6 @@ impl MessageBoxConfig<'_> {
     }
 }
 
-/// RAII scope guard returned by [`Popup::begin`]. The scope it opens closes when this guard drops
-/// (the paired fl_popup_end runs); bind it (let _guard = Popup::begin(...)) so it lives for the duration
-/// of the scoped content rather than closing immediately. Close it explicitly instead by handing it
-/// to [`Popup::end`], which consumes the guard so the scope never closes twice.
-#[must_use = "the scope closes when this guard drops; bind it for the duration of the scoped content"]
-pub struct PopupScope {
-    // Zero-sized token: the scope is state on the thread-local UI context, so the guard carries no
-    // data - its sole job is to run fl_popup_end on drop. Private so the only way to obtain one is
-    // Popup::begin.
-    _priv: (),
-}
-
-impl Drop for PopupScope {
-    fn drop(&mut self) {
-        let _frame = crate::frame_thread::frame_thread_guard("Popup::end");
-        unsafe { crate::sys::fl_popup_end() };
-    }
-}
-
 /// Popups, tooltips and message boxes, drawn above the main UI.
 ///
 /// Draw the content of a popup between `Popup::begin` and `Popup::end`. `Popup::tooltip` and `Popup::message_box`
@@ -226,21 +216,21 @@ impl Popup {
     /// Returns true on the frame an auto-closing popup was dismissed (for example by Escape or an outside click).
     #[inline]
     pub fn was_closed() -> bool {
-        let _frame = crate::frame_thread::frame_thread_guard("Popup::was_closed");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Popup::was_closed");
         unsafe { crate::sys::fl_popup_was_closed() }
     }
 
     /// Returns the hashed scope id of the popup or menu dismissed this frame, or 0 if none.
     #[inline]
     pub fn closed_scope_id() -> crate::sys::ElementId {
-        let _frame = crate::frame_thread::frame_thread_guard("Popup::closed_scope_id");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Popup::closed_scope_id");
         unsafe { crate::sys::fl_popup_closed_scope_id() }
     }
 
     /// Returns the currently active focus scope id (popup, menu, modal, or message box), or 0 if none.
     #[inline]
     pub fn active_scope_id() -> crate::sys::ElementId {
-        let _frame = crate::frame_thread::frame_thread_guard("Popup::active_scope_id");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Popup::active_scope_id");
         unsafe { crate::sys::fl_popup_active_scope_id() }
     }
 
@@ -254,7 +244,7 @@ impl Popup {
     pub fn tooltip<'id>(anchor_id: impl Into<crate::LayoutId<'id>>, text: impl AsRef<str>, config: crate::generated::popup::TooltipConfig) {
         let anchor_id: crate::LayoutId<'_> = anchor_id.into();
         let text = text.as_ref();
-        let _frame = crate::frame_thread::frame_thread_guard("Popup::tooltip");
+        let _frame = crate::frame_thread::open_frame_guard("Popup::tooltip");
         unsafe { crate::sys::fl_popup_tooltip(anchor_id.into_sys(), { let s = text; crate::sys::fl_frame_str(s.as_ptr() as *const core::ffi::c_char, s.len()) }, config.to_sys()) }
     }
 
@@ -269,7 +259,7 @@ impl Popup {
     pub fn message_box(title: impl AsRef<str>, message: impl AsRef<str>, open: &mut bool, config: crate::generated::popup::MessageBoxConfig<'_>) -> crate::sys::DialogResult {
         let title = title.as_ref();
         let message = message.as_ref();
-        let _frame = crate::frame_thread::frame_thread_guard("Popup::message_box");
+        let _frame = crate::frame_thread::open_frame_guard("Popup::message_box");
         unsafe { crate::sys::fl_popup_message_box({ let s = title; crate::sys::fl_frame_str(s.as_ptr() as *const core::ffi::c_char, s.len()) }, { let s = message; crate::sys::fl_frame_str(s.as_ptr() as *const core::ffi::c_char, s.len()) }, open as *mut bool, config.to_sys()) }
     }
 }

@@ -20,14 +20,14 @@ impl Menu {
     #[inline]
     pub fn begin<'id>(menu_id: impl Into<crate::LayoutId<'id>>, config: crate::generated::menu::MenuConfig) -> bool {
         let menu_id: crate::LayoutId<'_> = menu_id.into();
-        let _frame = crate::frame_thread::frame_thread_guard("Menu::begin");
+        let _frame = crate::frame_thread::open_frame_guard("Menu::begin");
         unsafe { crate::sys::fl_menu_begin_impl(menu_id.into_sys(), config.to_sys()) }
     }
 
     /// Ends the menu panel.
     #[inline]
     pub fn end() {
-        let _frame = crate::frame_thread::frame_thread_guard("Menu::end");
+        let _frame = crate::frame_thread::open_frame_guard("Menu::end");
         unsafe { crate::sys::fl_menu_end() }
     }
 
@@ -38,7 +38,7 @@ impl Menu {
     #[inline]
     pub fn item(label: impl AsRef<str>, config: crate::generated::menu::MenuItemConfig<'_>) -> crate::sys::Signal {
         let label = label.as_ref();
-        let _frame = crate::frame_thread::frame_thread_guard("Menu::item");
+        let _frame = crate::frame_thread::open_frame_guard("Menu::item");
         unsafe { crate::sys::fl_menu_item_impl({ let s = label; crate::sys::fl_frame_str(s.as_ptr() as *const core::ffi::c_char, s.len()) }, config.to_sys()) }
     }
 
@@ -49,7 +49,7 @@ impl Menu {
     #[inline]
     pub fn check(label: impl AsRef<str>, checked: &mut bool, config: crate::generated::menu::MenuItemConfig<'_>) -> crate::sys::Signal {
         let label = label.as_ref();
-        let _frame = crate::frame_thread::frame_thread_guard("Menu::check");
+        let _frame = crate::frame_thread::open_frame_guard("Menu::check");
         unsafe { crate::sys::fl_menu_check_impl({ let s = label; crate::sys::fl_frame_str(s.as_ptr() as *const core::ffi::c_char, s.len()) }, checked as *mut bool, config.to_sys()) }
     }
 
@@ -60,7 +60,7 @@ impl Menu {
     #[inline]
     pub fn radio(label: impl AsRef<str>, selected: &mut i32, value: i32, config: crate::generated::menu::MenuItemConfig<'_>) -> crate::sys::Signal {
         let label = label.as_ref();
-        let _frame = crate::frame_thread::frame_thread_guard("Menu::radio");
+        let _frame = crate::frame_thread::open_frame_guard("Menu::radio");
         unsafe { crate::sys::fl_menu_radio_impl({ let s = label; crate::sys::fl_frame_str(s.as_ptr() as *const core::ffi::c_char, s.len()) }, selected as *mut i32, value, config.to_sys()) }
     }
 
@@ -69,7 +69,7 @@ impl Menu {
     /// It cannot be activated.
     #[inline]
     pub fn separator() {
-        let _frame = crate::frame_thread::frame_thread_guard("Menu::separator");
+        let _frame = crate::frame_thread::open_frame_guard("Menu::separator");
         unsafe { crate::sys::fl_menu_separator() }
     }
 
@@ -79,14 +79,14 @@ impl Menu {
     #[inline]
     pub fn header(label: impl AsRef<str>) {
         let label = label.as_ref();
-        let _frame = crate::frame_thread::frame_thread_guard("Menu::header");
+        let _frame = crate::frame_thread::open_frame_guard("Menu::header");
         unsafe { crate::sys::fl_menu_header({ let s = label; crate::sys::fl_frame_str(s.as_ptr() as *const core::ffi::c_char, s.len()) }) }
     }
 
     /// Ends the region started with `Menu::region_begin`.
     #[inline]
     pub fn region_end() {
-        let _frame = crate::frame_thread::frame_thread_guard("Menu::region_end");
+        let _frame = crate::frame_thread::open_frame_guard("Menu::region_end");
         unsafe { crate::sys::fl_menu_region_end() }
     }
 
@@ -96,7 +96,7 @@ impl Menu {
     #[inline]
     pub fn open<'id>(menu_id: impl Into<crate::LayoutId<'id>>, point: crate::sys::Vec2) {
         let menu_id: crate::LayoutId<'_> = menu_id.into();
-        let _frame = crate::frame_thread::frame_thread_guard("Menu::open");
+        let _frame = crate::frame_thread::open_frame_guard("Menu::open");
         unsafe { crate::sys::fl_menu_open(menu_id.into_sys(), point) }
     }
 
@@ -106,7 +106,7 @@ impl Menu {
     #[inline]
     pub fn close<'id>(menu_id: impl Into<crate::LayoutId<'id>>) {
         let menu_id: crate::LayoutId<'_> = menu_id.into();
-        let _frame = crate::frame_thread::frame_thread_guard("Menu::close");
+        let _frame = crate::frame_thread::open_frame_guard("Menu::close");
         unsafe { crate::sys::fl_menu_close(menu_id.into_sys()) }
     }
 
@@ -114,7 +114,7 @@ impl Menu {
     #[inline]
     pub fn is_open<'id>(menu_id: impl Into<crate::LayoutId<'id>>) -> bool {
         let menu_id: crate::LayoutId<'_> = menu_id.into();
-        let _frame = crate::frame_thread::frame_thread_guard("Menu::is_open");
+        let _frame = crate::frame_thread::open_frame_guard("Menu::is_open");
         unsafe { crate::sys::fl_menu_is_open(menu_id.into_sys()) }
     }
 }
@@ -132,14 +132,14 @@ impl Submenu {
     #[inline]
     pub fn begin(label: impl AsRef<str>, config: crate::generated::menu::SubmenuConfig) -> bool {
         let label = label.as_ref();
-        let _frame = crate::frame_thread::frame_thread_guard("Submenu::begin");
+        let _frame = crate::frame_thread::open_frame_guard("Submenu::begin");
         unsafe { crate::sys::fl_submenu_begin_impl({ let s = label; crate::sys::fl_frame_str(s.as_ptr() as *const core::ffi::c_char, s.len()) }, config.to_sys()) }
     }
 
     /// Ends the submenu panel.
     #[inline]
     pub fn end() {
-        let _frame = crate::frame_thread::frame_thread_guard("Submenu::end");
+        let _frame = crate::frame_thread::open_frame_guard("Submenu::end");
         unsafe { crate::sys::fl_submenu_end() }
     }
 }
@@ -157,14 +157,14 @@ impl Menubar {
     #[inline]
     pub fn begin<'id>(bar_id: impl Into<crate::LayoutId<'id>>, config: crate::generated::menu::MenuBarConfig) {
         let bar_id: crate::LayoutId<'_> = bar_id.into();
-        let _frame = crate::frame_thread::frame_thread_guard("Menubar::begin");
+        let _frame = crate::frame_thread::open_frame_guard("Menubar::begin");
         unsafe { crate::sys::fl_menubar_begin_impl(bar_id.into_sys(), config.to_sys()) }
     }
 
     /// Ends the menu bar.
     #[inline]
     pub fn end() {
-        let _frame = crate::frame_thread::frame_thread_guard("Menubar::end");
+        let _frame = crate::frame_thread::open_frame_guard("Menubar::end");
         unsafe { crate::sys::fl_menubar_end() }
     }
 
@@ -174,7 +174,7 @@ impl Menubar {
     #[inline]
     pub fn is_open<'id>(bar_id: impl Into<crate::LayoutId<'id>>) -> bool {
         let bar_id: crate::LayoutId<'_> = bar_id.into();
-        let _frame = crate::frame_thread::frame_thread_guard("Menubar::is_open");
+        let _frame = crate::frame_thread::open_frame_guard("Menubar::is_open");
         unsafe { crate::sys::fl_menubar_is_open(bar_id.into_sys()) }
     }
 }
@@ -189,14 +189,14 @@ impl MenubarMenu {
     #[inline]
     pub fn begin(label: impl AsRef<str>, config: crate::generated::menu::MenuBarMenuConfig) -> bool {
         let label = label.as_ref();
-        let _frame = crate::frame_thread::frame_thread_guard("MenubarMenu::begin");
+        let _frame = crate::frame_thread::open_frame_guard("MenubarMenu::begin");
         unsafe { crate::sys::fl_menubar_menu_begin_impl({ let s = label; crate::sys::fl_frame_str(s.as_ptr() as *const core::ffi::c_char, s.len()) }, config.to_sys()) }
     }
 
     /// Ends the dropdown.
     #[inline]
     pub fn end() {
-        let _frame = crate::frame_thread::frame_thread_guard("MenubarMenu::end");
+        let _frame = crate::frame_thread::open_frame_guard("MenubarMenu::end");
         unsafe { crate::sys::fl_menubar_menu_end() }
     }
 }

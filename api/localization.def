@@ -32,7 +32,7 @@ struct FmtArg {
 /// Call `Localization::init` once at startup. After that, any widget text that starts with `SID_` is looked up in
 /// the active language and drawn translated, with no change to the widget calls. Use `Localization::set_language`
 /// to switch language.
-#[frame_context]
+#[frame_context(live_context)]
 api Localization {
     /// Loads the language manifest at `manifest_path` inside `mount`, and the language it names as its default.
     ///
@@ -57,7 +57,7 @@ api Localization {
 /// Localized text with values filled in.
 ///
 /// Each call returns a string that you pass to any widget the way plain text is.
-#[frame_context]
+#[frame_context(open_frame)]
 api Localize {
     /// Looks up `sid` in the active language and puts the `count` values at `args` into its placeholders.
     ///

@@ -1,7 +1,7 @@
 /// Clickable text for hyperlinks.
 ///
 /// Call it inside a frame callback.
-#[frame_context]
+#[frame_context(open_frame)]
 api Link {
     /// Draws a link and returns its `Signal`.
     ///

@@ -107,7 +107,7 @@ struct ThemeOverride {
 ///
 /// Call `Theme::update` to set the base palette. Between `Theme::push` and the matching `Theme::pop`, widgets use
 /// the pushed override instead.
-#[frame_context]
+#[frame_context(open_frame)]
 api Theme {
     /// Sets the base palette that flowi paints with.
     ///

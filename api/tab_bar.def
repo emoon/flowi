@@ -1,7 +1,7 @@
 /// A row or column of tabs for choosing one of several labels.
 ///
 /// Call it inside a frame callback.
-#[frame_context]
+#[frame_context(open_frame)]
 api TabBar {
     /// Draws one tab per label and returns true if the selection changed this frame.
     ///

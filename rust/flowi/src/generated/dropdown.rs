@@ -25,7 +25,7 @@ impl Dropdown {
         let label = label.as_ref();
         let Ok(options_size) = u32::try_from(options.len()) else { return; };
         let options: Vec<&str> = options.iter().map(|s| s.as_ref()).collect();
-        let _frame = crate::frame_thread::frame_thread_guard("Dropdown::new");
+        let _frame = crate::frame_thread::open_frame_guard("Dropdown::new");
         unsafe {
             let options_frame = crate::sys::fl_frame_str_array(options_size);
             for (i, s) in options.iter().take(options_size as usize).enumerate() { *options_frame.add(i) = crate::sys::fl_frame_str(s.as_ptr() as *const core::ffi::c_char, s.len()); }

@@ -246,7 +246,7 @@ typedef struct FlDropdownConfig {
     bool searchable;
     // The state of the search text box. Without it, the dropdown is not searchable.
     //
-    // The dropdown reads and changes this state. It is not available from Rust, which has no safe way to make one.
+    // The dropdown reads and changes this state.
     FlTextInputState* search_state;
     // The most option rows the popup shows before it scrolls (0 uses about 10).
     int32_t max_visible_rows;

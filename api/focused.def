@@ -1,5 +1,5 @@
 /// The widget that holds keyboard focus.
-#[frame_context]
+#[frame_context(live_context)]
 api Focused {
     /// Returns the id of the widget that holds focus this frame, or 0 when nothing is focused.
     id() -> u32

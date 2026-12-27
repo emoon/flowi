@@ -2,7 +2,7 @@
 ///
 /// Call `Scroll::area_begin`, draw the content, then call `Scroll::area_end`. Scroll areas can nest, and the wheel
 /// scrolls the innermost one under the cursor.
-#[frame_context]
+#[frame_context(open_frame)]
 api Scroll {
     /// Opens a scroll area with the given id and `config`.
     ///

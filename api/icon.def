@@ -17,7 +17,7 @@ extern opaque FlVfsMount
 /// The built-in icons, which you load once from a VFS mount.
 ///
 /// Load the icons first, then get the image handle of each icon you want to draw.
-#[frame_context]
+#[frame_context(live_context)]
 api Icon {
     /// Returns the image handle of `icon`, or an invalid handle if `icon` is out of range.
     get(icon: Icon) -> ImageHandle

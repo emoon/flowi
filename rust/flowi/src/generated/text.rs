@@ -17,7 +17,7 @@ impl Text {
     #[inline]
     pub fn emit(text: impl AsRef<str>) {
         let text = text.as_ref();
-        let _frame = crate::frame_thread::frame_thread_guard("Text::emit");
+        let _frame = crate::frame_thread::open_frame_guard("Text::emit");
         unsafe { crate::sys::fl_text_emit({ let s = text; crate::sys::fl_frame_str(s.as_ptr() as *const core::ffi::c_char, s.len()) }) }
     }
 
@@ -25,7 +25,7 @@ impl Text {
     #[inline]
     pub fn styled(text: impl AsRef<str>, config: crate::sys::TextConfig) {
         let text = text.as_ref();
-        let _frame = crate::frame_thread::frame_thread_guard("Text::styled");
+        let _frame = crate::frame_thread::open_frame_guard("Text::styled");
         unsafe { crate::sys::fl_text_styled({ let s = text; crate::sys::fl_frame_str(s.as_ptr() as *const core::ffi::c_char, s.len()) }, config) }
     }
 
@@ -36,7 +36,7 @@ impl Text {
     #[inline]
     pub fn measure(text: impl AsRef<str>, style: crate::sys::TextStyle) -> crate::sys::TextMetrics {
         let text = text.as_ref();
-        let _frame = crate::frame_thread::frame_thread_guard("Text::measure");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Text::measure");
         unsafe { crate::sys::fl_text_measure(crate::sys::RawStr::borrow(text), style) }
     }
 
@@ -48,7 +48,7 @@ impl Text {
     #[inline]
     pub fn x_to_offset(text: impl AsRef<str>, style: crate::sys::TextStyle, x: f32) -> u32 {
         let text = text.as_ref();
-        let _frame = crate::frame_thread::frame_thread_guard("Text::x_to_offset");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Text::x_to_offset");
         unsafe { crate::sys::fl_text_x_to_offset(crate::sys::RawStr::borrow(text), style, x) }
     }
 
@@ -60,7 +60,7 @@ impl Text {
     #[inline]
     pub fn offset_to_x(text: impl AsRef<str>, style: crate::sys::TextStyle, offset: u32) -> f32 {
         let text = text.as_ref();
-        let _frame = crate::frame_thread::frame_thread_guard("Text::offset_to_x");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Text::offset_to_x");
         unsafe { crate::sys::fl_text_offset_to_x(crate::sys::RawStr::borrow(text), style, offset) }
     }
 }

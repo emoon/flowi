@@ -20,7 +20,7 @@ impl Input {
     #[inline]
     pub fn scroll_target<'id>(id: impl Into<crate::LayoutId<'id>>) {
         let id: crate::LayoutId<'_> = id.into();
-        let _frame = crate::frame_thread::frame_thread_guard("Input::scroll_target");
+        let _frame = crate::frame_thread::open_frame_guard("Input::scroll_target");
         unsafe { crate::sys::fl_input_scroll_target(id.into_sys()) }
     }
 
@@ -31,7 +31,7 @@ impl Input {
     #[inline]
     pub fn mouse_wheel_delta<'id>(id: impl Into<crate::LayoutId<'id>>) -> crate::sys::Vec2 {
         let id: crate::LayoutId<'_> = id.into();
-        let _frame = crate::frame_thread::frame_thread_guard("Input::mouse_wheel_delta");
+        let _frame = crate::frame_thread::open_frame_guard("Input::mouse_wheel_delta");
         unsafe { crate::sys::fl_input_mouse_wheel_delta(id.into_sys()) }
     }
 
@@ -40,14 +40,14 @@ impl Input {
     /// Every caller sees the same value. To read the wheel over one area, use `Input::mouse_wheel_delta`.
     #[inline]
     pub fn mouse_wheel() -> crate::sys::Vec2 {
-        let _frame = crate::frame_thread::frame_thread_guard("Input::mouse_wheel");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Input::mouse_wheel");
         unsafe { crate::sys::fl_input_mouse_wheel() }
     }
 
     /// Returns the modifier keys held this frame.
     #[inline]
     pub fn keyboard_modifiers() -> crate::sys::KeyModifier {
-        let _frame = crate::frame_thread::frame_thread_guard("Input::keyboard_modifiers");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Input::keyboard_modifiers");
         unsafe { crate::sys::fl_input_keyboard_modifiers() }
     }
 
@@ -58,42 +58,42 @@ impl Input {
     #[inline]
     pub fn mouse_position<'id>(id: impl Into<crate::LayoutId<'id>>) -> crate::sys::Vec2 {
         let id: crate::LayoutId<'_> = id.into();
-        let _frame = crate::frame_thread::frame_thread_guard("Input::mouse_position");
+        let _frame = crate::frame_thread::open_frame_guard("Input::mouse_position");
         unsafe { crate::sys::fl_input_mouse_position(id.into_sys()) }
     }
 
     /// Returns the mouse position in the window, in logical pixels.
     #[inline]
     pub fn mouse_window_position() -> crate::sys::Vec2 {
-        let _frame = crate::frame_thread::frame_thread_guard("Input::mouse_window_position");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Input::mouse_window_position");
         unsafe { crate::sys::fl_input_mouse_window_position() }
     }
 
     /// Returns the layout viewport size, in logical pixels.
     #[inline]
     pub fn viewport_size() -> crate::sys::Vec2 {
-        let _frame = crate::frame_thread::frame_thread_guard("Input::viewport_size");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Input::viewport_size");
         unsafe { crate::sys::fl_input_viewport_size() }
     }
 
     /// Returns true if `button` went down this frame.
     #[inline]
     pub fn mouse_pressed(button: crate::sys::MouseButton) -> bool {
-        let _frame = crate::frame_thread::frame_thread_guard("Input::mouse_pressed");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Input::mouse_pressed");
         unsafe { crate::sys::fl_input_mouse_pressed(button) }
     }
 
     /// Returns true if `button` is held down.
     #[inline]
     pub fn mouse_down(button: crate::sys::MouseButton) -> bool {
-        let _frame = crate::frame_thread::frame_thread_guard("Input::mouse_down");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Input::mouse_down");
         unsafe { crate::sys::fl_input_mouse_down(button) }
     }
 
     /// Returns true if `button` was released this frame.
     #[inline]
     pub fn mouse_released(button: crate::sys::MouseButton) -> bool {
-        let _frame = crate::frame_thread::frame_thread_guard("Input::mouse_released");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Input::mouse_released");
         unsafe { crate::sys::fl_input_mouse_released(button) }
     }
 
@@ -103,21 +103,21 @@ impl Input {
     /// `Input::text_input_active` to leave those keys alone.
     #[inline]
     pub fn key_pressed(key: crate::sys::Key) -> bool {
-        let _frame = crate::frame_thread::frame_thread_guard("Input::key_pressed");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Input::key_pressed");
         unsafe { crate::sys::fl_input_key_pressed(key) }
     }
 
     /// Returns true if `key` is held down.
     #[inline]
     pub fn key_down(key: crate::sys::Key) -> bool {
-        let _frame = crate::frame_thread::frame_thread_guard("Input::key_down");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Input::key_down");
         unsafe { crate::sys::fl_input_key_down(key) }
     }
 
     /// Returns true if `key` was released this frame.
     #[inline]
     pub fn key_released(key: crate::sys::Key) -> bool {
-        let _frame = crate::frame_thread::frame_thread_guard("Input::key_released");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Input::key_released");
         unsafe { crate::sys::fl_input_key_released(key) }
     }
 
@@ -127,7 +127,7 @@ impl Input {
     /// Backspace, Delete and the arrows.
     #[inline]
     pub fn text_input_active() -> bool {
-        let _frame = crate::frame_thread::frame_thread_guard("Input::text_input_active");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Input::text_input_active");
         unsafe { crate::sys::fl_input_text_input_active() }
     }
 
@@ -138,7 +138,7 @@ impl Input {
     #[inline]
     pub fn get_element_state<'id>(id: impl Into<crate::LayoutId<'id>>) -> crate::sys::ElementState {
         let id: crate::LayoutId<'_> = id.into();
-        let _frame = crate::frame_thread::frame_thread_guard("Input::get_element_state");
+        let _frame = crate::frame_thread::open_frame_guard("Input::get_element_state");
         unsafe { crate::sys::fl_input_get_element_state(id.into_sys()) }
     }
 
@@ -159,7 +159,7 @@ impl Input {
     /// Returns the pixel aspect ratio (horizontal scale / vertical scale; 1.0 for square pixels).
     #[inline]
     pub fn get_pixel_aspect() -> f32 {
-        let _frame = crate::frame_thread::frame_thread_guard("Input::get_pixel_aspect");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Input::get_pixel_aspect");
         unsafe { crate::sys::fl_input_get_pixel_aspect() }
     }
 
@@ -169,7 +169,7 @@ impl Input {
     /// `Input::mouse_hidden_drag_end` when the drag is over. The cursor then goes back to where the drag began.
     #[inline]
     pub fn mouse_hidden_drag_begin(scale: f32) {
-        let _frame = crate::frame_thread::frame_thread_guard("Input::mouse_hidden_drag_begin");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Input::mouse_hidden_drag_begin");
         unsafe { crate::sys::fl_input_mouse_hidden_drag_begin(scale) }
     }
 
@@ -178,7 +178,7 @@ impl Input {
     /// The cursor is shown again at the position where the drag began.
     #[inline]
     pub fn mouse_hidden_drag_end() {
-        let _frame = crate::frame_thread::frame_thread_guard("Input::mouse_hidden_drag_end");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Input::mouse_hidden_drag_end");
         unsafe { crate::sys::fl_input_mouse_hidden_drag_end() }
     }
 
@@ -188,7 +188,7 @@ impl Input {
     /// does, use `Input::mouse_delta`.
     #[inline]
     pub fn mouse_drag_delta() -> crate::sys::Vec2 {
-        let _frame = crate::frame_thread::frame_thread_guard("Input::mouse_drag_delta");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Input::mouse_drag_delta");
         unsafe { crate::sys::fl_input_mouse_drag_delta() }
     }
 
@@ -197,7 +197,7 @@ impl Input {
     /// It stops at the screen edge. For a drag that does not, use `Input::mouse_drag_delta`.
     #[inline]
     pub fn mouse_delta() -> crate::sys::Vec2 {
-        let _frame = crate::frame_thread::frame_thread_guard("Input::mouse_delta");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Input::mouse_delta");
         unsafe { crate::sys::fl_input_mouse_delta() }
     }
 
@@ -206,7 +206,7 @@ impl Input {
     /// A `slot` that is out of range reads as not connected.
     #[inline]
     pub fn gamepad_connected(slot: u32) -> bool {
-        let _frame = crate::frame_thread::frame_thread_guard("Input::gamepad_connected");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Input::gamepad_connected");
         unsafe { crate::sys::fl_input_gamepad_connected(slot) }
     }
 
@@ -215,7 +215,7 @@ impl Input {
     /// It is false if the slot has no gamepad.
     #[inline]
     pub fn gamepad_button_down(slot: u32, button: crate::sys::GamepadButton) -> bool {
-        let _frame = crate::frame_thread::frame_thread_guard("Input::gamepad_button_down");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Input::gamepad_button_down");
         unsafe { crate::sys::fl_input_gamepad_button_down(slot, button) }
     }
 
@@ -224,7 +224,7 @@ impl Input {
     /// It is false if the slot has no gamepad.
     #[inline]
     pub fn gamepad_button_pressed(slot: u32, button: crate::sys::GamepadButton) -> bool {
-        let _frame = crate::frame_thread::frame_thread_guard("Input::gamepad_button_pressed");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Input::gamepad_button_pressed");
         unsafe { crate::sys::fl_input_gamepad_button_pressed(slot, button) }
     }
 
@@ -233,7 +233,7 @@ impl Input {
     /// It is false if the slot has no gamepad.
     #[inline]
     pub fn gamepad_button_released(slot: u32, button: crate::sys::GamepadButton) -> bool {
-        let _frame = crate::frame_thread::frame_thread_guard("Input::gamepad_button_released");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Input::gamepad_button_released");
         unsafe { crate::sys::fl_input_gamepad_button_released(slot, button) }
     }
 
@@ -242,7 +242,7 @@ impl Input {
     /// It is 0 if the button is up or the slot has no gamepad.
     #[inline]
     pub fn gamepad_button_hold_duration(slot: u32, button: crate::sys::GamepadButton) -> f32 {
-        let _frame = crate::frame_thread::frame_thread_guard("Input::gamepad_button_hold_duration");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Input::gamepad_button_hold_duration");
         unsafe { crate::sys::fl_input_gamepad_button_hold_duration(slot, button) }
     }
 
@@ -251,7 +251,7 @@ impl Input {
     /// It is 0 if the slot has no gamepad.
     #[inline]
     pub fn gamepad_axis(slot: u32, axis: crate::sys::GamepadAxis) -> f32 {
-        let _frame = crate::frame_thread::frame_thread_guard("Input::gamepad_axis");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Input::gamepad_axis");
         unsafe { crate::sys::fl_input_gamepad_axis(slot, axis) }
     }
 
@@ -261,7 +261,7 @@ impl Input {
     /// read each file.
     #[inline]
     pub fn dropped_file_count() -> u32 {
-        let _frame = crate::frame_thread::frame_thread_guard("Input::dropped_file_count");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Input::dropped_file_count");
         unsafe { crate::sys::fl_input_dropped_file_count() }
     }
 
@@ -271,7 +271,7 @@ impl Input {
     /// empty string.
     #[inline]
     pub fn dropped_file(index: u32) -> String {
-        let _frame = crate::frame_thread::frame_thread_guard("Input::dropped_file");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Input::dropped_file");
         unsafe { let ret = crate::sys::fl_input_dropped_file(index); ret.into_string() }
     }
 
@@ -280,7 +280,7 @@ impl Input {
     /// An `index` that is out of range gives {0, 0}.
     #[inline]
     pub fn dropped_file_position(index: u32) -> crate::sys::Vec2 {
-        let _frame = crate::frame_thread::frame_thread_guard("Input::dropped_file_position");
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Input::dropped_file_position");
         unsafe { crate::sys::fl_input_dropped_file_position(index) }
     }
 }
