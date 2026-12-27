@@ -10,6 +10,11 @@
 #include "layout.h"
 #include "animation.h"
 #include "image/image.h"
+#include <flowi/ui/checkbox.h>
+#include <flowi/ui/chip.h>
+#include <flowi/ui/pill.h>
+#include <flowi/ui/radio_group.h>
+#include <flowi/ui/switch.h>
 #include <core/core.h>
 #include <core/math.h>
 #include <core/log.h>
@@ -84,7 +89,7 @@ static void checkbox_draw_mark(f32 check_anim_t, float mark_base) {
     }
 }
 
-FlSignal ui_checkbox_impl(FlString label, bool* checked, FlCheckboxConfig cfg) {
+FlSignal fl_checkbox_impl(FlString label, bool* checked, FlCheckboxConfig cfg) {
     // Checkbox is custom-coloured (it blends an animated fill between two theme slots below).
     UiWidgetState w = ui_widget_begin(label, cfg.widget, STANDARD_WIDGET_FLAGS);
     FlLayoutId checkbox_id = w.id;
@@ -175,7 +180,7 @@ static void switch_draw_track(const SwitchLook* look) {
     }
 }
 
-FlSignal ui_switch_impl(FlString label, bool* value, FlSwitchConfig cfg) {
+FlSignal fl_switch_impl(FlString label, bool* value, FlSwitchConfig cfg) {
     // Switch is custom-coloured (animated track blend below).
     UiWidgetState w = ui_widget_begin(label, cfg.widget, STANDARD_WIDGET_FLAGS);
     FlLayoutId switch_id = w.id;
@@ -295,9 +300,11 @@ static void radio_draw_option(const RadioStyle* style, FlLayoutId opt_id, FlStri
     }
 }
 
-FlSignal ui_radio_group_impl(FlString* options, int option_count, int* selected_index, FlRadioConfig cfg) {
+FlSignal fl_radio_group_impl(const FlString* options, uint32_t options_size, int32_t* selected_index,
+                             FlRadioConfig cfg) {
+    const int option_count = (int)options_size;
     if (!radio_args_valid(options, option_count, selected_index)) {
-        log_error("ui_radio_group_impl: invalid parameters");
+        log_error("fl_radio_group_impl: invalid parameters");
         return (FlSignal) { 0 };
     }
 
@@ -380,9 +387,9 @@ static ToggleWidgetState toggle_widget_prepare(FlString label, bool* selected, F
 }
 
 // clang-format off
-FlSignal ui_pill_impl(FlString label, bool* selected, FlWidgetConfig cfg) {
+FlSignal fl_pill_impl(FlString label, bool* selected, FlWidgetConfig cfg) {
     if (!selected) {
-        log_error("ui_pill_impl: selected pointer is null");
+        log_error("fl_pill_impl: selected pointer is null");
         return (FlSignal) { 0 };
     }
 
@@ -405,9 +412,9 @@ FlSignal ui_pill_impl(FlString label, bool* selected, FlWidgetConfig cfg) {
 static const f32 CHIP_SELECTED_ALPHA_BOOST = 1.5f;
 
 // clang-format off
-FlSignal ui_chip_impl(FlString label, bool* selected, FlWidgetConfig cfg) {
+FlSignal fl_chip_impl(FlString label, bool* selected, FlWidgetConfig cfg) {
     if (!selected) {
-        log_error("ui_chip_impl: selected pointer is null");
+        log_error("fl_chip_impl: selected pointer is null");
         return (FlSignal) { 0 };
     }
 

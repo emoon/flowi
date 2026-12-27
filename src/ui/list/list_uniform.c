@@ -160,7 +160,7 @@ static bool is_measured(const ListUniformState* state) {
 
 static void refresh_measured_viewport(FlListUniformContext* self) {
     ListUniformFrame* f = &self->active;
-    FlElementState elem = ui_get_element_state_by_id(f->current_layout_id);
+    FlElementState elem = fl_input_get_element_state_by_id(f->current_layout_id);
     if (!elem.found) {
         return;
     }
@@ -301,7 +301,7 @@ static bool apply_wheel_axis(f64 step_px, f64 max_scroll, bool immediate, f64* o
 
 static void scroll_by_wheel(FlListUniformContext* self, f64 max_scroll_y, f64 max_scroll_x, bool immediate) {
     ListUniformFrame* f = &self->active;
-    FlVec2 wheel = ui_get_mouse_wheel();
+    FlVec2 wheel = fl_input_mouse_wheel();
     bool has_wheel = wheel.x != 0.0f || wheel.y != 0.0f;
     if (!has_wheel || !wheel_scope_owns_wheel(self->ui_ctx, f->current_layout_id)) {
         return;
@@ -602,7 +602,7 @@ FlListUniformRange list_uniform_begin_rows(FlListUniformContext* self, FlString 
     f->current_state->rows = rows;
 
     FlLayoutId layout_id = list_container_layout_id(id);
-    f->current_layout_id = ui_layout_id_to_clay_id(layout_id);
+    f->current_layout_id = fl_input_hashed_id(layout_id);
     refresh_measured_viewport(self);
 
     f32 req_gutter_logical = sanitize_positive_f32(scroll.pinned_gutter_width);
@@ -876,7 +876,7 @@ bool list_uniform_scrollbar_engaged(FlListUniformContext* self, FlString id) {
 
 bool list_uniform_viewport(const FlListUniformContext* self, FlString id, ListViewport* out) {
     (void)self;
-    FlElementState state = ui_get_element_state(list_container_layout_id(id));
+    FlElementState state = fl_input_get_element_state(list_container_layout_id(id));
     if (!state.found) {
         return false;
     }
@@ -963,4 +963,24 @@ void fl_list_uniform_ensure_visible(FlString id, uint32_t row, float margin) {
                                  .row = row,
                                  .margin = margin,
                              });
+}
+
+FlListUniformRange fl_list_uniform_begin(FlString id, uint32_t total_count, FlListUniformOpts opts) {
+    return list_uniform_begin(g_ui_ctx->list_uniform_ctx, id, total_count, opts);
+}
+
+void fl_list_uniform_item_begin(uint32_t index) {
+    list_uniform_item_begin(g_ui_ctx->list_uniform_ctx, index);
+}
+
+void fl_list_uniform_item_end(void) {
+    list_uniform_item_end(g_ui_ctx->list_uniform_ctx);
+}
+
+void fl_list_uniform_end(void) {
+    (void)list_uniform_end(g_ui_ctx->list_uniform_ctx);
+}
+
+FlListUniformResult fl_list_uniform_end_result(void) {
+    return list_uniform_end(g_ui_ctx->list_uniform_ctx);
 }

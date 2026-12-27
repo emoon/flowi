@@ -87,8 +87,8 @@ UTEST(ui_menu, menubar) {
     ASSERT_FALSE_MSG(fl_menubar_is_open(k_menubar_id), "the bar starts with no dropdown open");
 
     UiMenuState* m = &st.ctx->shared->menu;
-    const u32 file_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("File"), .id = 0 });
-    const u32 edit_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("Edit"), .id = 1 });
+    const u32 file_id = fl_input_hashed_id((FlLayoutId) { .name = FL_S("File"), .id = 0 });
+    const u32 edit_id = fl_input_hashed_id((FlLayoutId) { .name = FL_S("Edit"), .id = 1 });
 
     i32 fx = 0, fy = 0, ex = 0, ey = 0;
     ASSERT_TRUE_MSG(menu_row_center(st.ctx, MENU_ROW(FL_S("File"), 0, 0), &fx, &fy), "File top was not laid out");
@@ -159,7 +159,7 @@ static void bar_over_content_frame(void* user_data) {
     }
     // Content drawn after the bar is outside the bar's popup scope. Inside it, a click on the content would count
     // as a click inside the menu and the chain would never dismiss.
-    ui_button(FL_S("under_the_bar"));
+    fl_button(FL_S("under_the_bar"));
 }
 
 // The two ways out of an open menu bar with the mouse. A click on app content outside the menu dismisses the whole
@@ -183,9 +183,9 @@ UTEST(ui_menu, menubar_dismissal) {
     ASSERT_TRUE_MSG(fl_menubar_is_open(k_menubar_id), "clicking the File top opened its dropdown");
 
     fl_app_tick(app, &st, bar_over_content_frame); // the opening frame lays the content out again, so let it settle
-    u32 bar_scope = ui_layout_id_to_clay_id(k_menubar_id);
+    u32 bar_scope = fl_input_hashed_id(k_menubar_id);
     ItemState* under = hashmap_get(&st.ctx->shared->item_state,
-                                   ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("under_the_bar"), .id = 0 }));
+                                   fl_input_hashed_id((FlLayoutId) { .name = FL_S("under_the_bar"), .id = 0 }));
     ASSERT_TRUE_MSG(under != nullptr, "the content button was not registered");
     ASSERT_NE_MSG((unsigned)under->popup_scope_id, (unsigned)bar_scope,
                   "content drawn after the bar must not inherit its popup scope");
@@ -288,7 +288,7 @@ UTEST(ui_menu, menubar_beside_popup) {
 
         st.open_requested = true;
         bp_ticks(app, &st, 2);
-        ASSERT_TRUE_MSG(m->active && m->owner_scope_id == ui_layout_id_to_clay_id(k_popup_id), "the popup opened");
+        ASSERT_TRUE_MSG(m->active && m->owner_scope_id == fl_input_hashed_id(k_popup_id), "the popup opened");
         ASSERT_EQ_MSG((int)m->levels[0].highlight_index, 1,
                       "the popup's first navigable row (after its header) claims the initial highlight");
 
@@ -305,7 +305,7 @@ UTEST(ui_menu, menubar_beside_popup) {
         bp_click(app, &st, tx, ty);
         ASSERT_TRUE_MSG(fl_menubar_is_open(k_menubar_id), "the bar opens on a click after the popup closed");
         ASSERT_EQ_MSG((unsigned)m->levels[0].expanded_child_id,
-                      (unsigned)ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("File"), .id = 0 }),
+                      (unsigned)fl_input_hashed_id((FlLayoutId) { .name = FL_S("File"), .id = 0 }),
                       "File is the open root");
 
         fl_app_destroy(app);
@@ -358,13 +358,12 @@ UTEST(ui_menu, panel_fits_wide_rows) {
     ASSERT_TRUE_MSG(fl_menubar_is_open(k_menubar_id), "clicking the Edit top opened its dropdown");
 
     // The dropdown's floating panel. fl_popup_begin keys it by (anchor label, the bar's popup scope id).
-    u32 bar_scope = ui_layout_id_to_clay_id(k_menubar_id);
-    u32 panel_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("Edit"), .id = bar_scope });
+    u32 bar_scope = fl_input_hashed_id(k_menubar_id);
+    u32 panel_id = fl_input_hashed_id((FlLayoutId) { .name = FL_S("Edit"), .id = bar_scope });
     Clay_ElementData panel = Clay_GetElementData((Clay_ElementId) { .id = panel_id });
     ASSERT_TRUE_MSG(panel.found, "the dropdown panel was not laid out");
 
-    u32 row_id
-        = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("Duplicate Time"), .id = ui_menu_row_id_seed(1, 1) });
+    u32 row_id = fl_input_hashed_id((FlLayoutId) { .name = FL_S("Duplicate Time"), .id = ui_menu_row_id_seed(1, 1) });
     ItemState* row = hashmap_get(&st.ctx->shared->item_state, row_id);
     ASSERT_TRUE_MSG(row != nullptr && row->state.size.x > 0.0f, "the wide row was not laid out");
 
@@ -454,7 +453,7 @@ static void single_top_bar_frame(void* user_data) {
                 ui_menu_item(FL_S("Ghost"));
             }
         }
-        ui_button(FL_S("menubar_host_btn"));
+        fl_button(FL_S("menubar_host_btn"));
     }
 }
 
@@ -481,7 +480,7 @@ UTEST(ui_menu, menubar_single_enabled_top_right_enter_preserves_open_branch) {
     fl_app_tick(app, &st, single_top_bar_frame);
     ASSERT_TRUE_MSG(st.ctx != nullptr, "frame did not run / no UI context");
 
-    const u32 host_btn_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("menubar_host_btn"), .id = 0 });
+    const u32 host_btn_id = fl_input_hashed_id((FlLayoutId) { .name = FL_S("menubar_host_btn"), .id = 0 });
     fl_app_inject_key(app, FlKey_Tab, true);
     fl_app_tick(app, &st, single_top_bar_frame);
     fl_app_inject_key(app, FlKey_Tab, false);
@@ -531,8 +530,8 @@ UTEST(ui_menu, menubar_dropdown_padding_click_keeps_open) {
     mb_click(app, &st, fx, fy);
     ASSERT_TRUE_MSG(fl_menubar_is_open(k_menubar_id), "File dropdown opened");
 
-    const u32 bar_scope = ui_layout_id_to_clay_id(k_menubar_id);
-    const u32 panel_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("File"), .id = bar_scope });
+    const u32 bar_scope = fl_input_hashed_id(k_menubar_id);
+    const u32 panel_id = fl_input_hashed_id((FlLayoutId) { .name = FL_S("File"), .id = bar_scope });
     const Clay_ElementData panel = Clay_GetElementData((Clay_ElementId) { .id = panel_id });
     ASSERT_TRUE_MSG(panel.found && panel.boundingBox.width > 0.0f, "menubar dropdown panel laid out");
 
@@ -566,8 +565,8 @@ UTEST(ui_menu, menubar_jump_off_sibling_top_and_press_outside_closes) {
     mb_click(app, &st, fx, fy);
     mb_hover(app, &st, ex, ey);
     mb_key_tap(app, &st, FlKey_Left);
-    const u32 file_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("File"), .id = 0 });
-    const u32 edit_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("Edit"), .id = 1 });
+    const u32 file_id = fl_input_hashed_id((FlLayoutId) { .name = FL_S("File"), .id = 0 });
+    const u32 edit_id = fl_input_hashed_id((FlLayoutId) { .name = FL_S("Edit"), .id = 1 });
     ASSERT_TRUE_CHECKS(TRUE_CHECK(st.ctx->shared->menu.levels[0].expanded_child_id == file_id, "File is open"),
                        TRUE_CHECK(st.ctx->hot_id == edit_id, "stale hot_id sits on sibling Edit top"));
 

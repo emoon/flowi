@@ -80,7 +80,7 @@ static void popup_mark_emitted(FlUiCtx* ctx, u32 popup_id, bool matches_active_s
 void fl_popup_begin(FlLayoutId anchor_id, FlPopupConfig config) {
     FlUiCtx* ctx = g_ui_ctx;
 
-    u32 anchor_widget_id = ui_layout_id_to_clay_id(anchor_id);
+    u32 anchor_widget_id = fl_input_hashed_id(anchor_id);
 
     // An already-open popup keeps its scope id; a fresh one takes the anchor's.
     u32 popup_id = ctx->popup_focus_scope_id ? ctx->popup_focus_scope_id : anchor_widget_id;
@@ -102,7 +102,7 @@ void fl_popup_begin(FlLayoutId anchor_id, FlPopupConfig config) {
     popup_mark_emitted(ctx, popup_id, matches_active_scope);
 
     FlLayoutId popup_layout_id = { .name = anchor_id.name, .id = popup_id };
-    u32 popup_element_id_value = ui_layout_id_to_clay_id(popup_layout_id);
+    u32 popup_element_id_value = fl_input_hashed_id(popup_layout_id);
     ui_popup_register_panel(ctx, popup_id, popup_element_id_value);
     Clay_ElementId popup_element_id = { .id = popup_element_id_value };
     Clay__OpenElementWithId(popup_element_id);
@@ -158,7 +158,7 @@ FlElementId fl_popup_active_scope_id(void) {
 
 void fl_popup_close_scope(FlLayoutId anchor_id) {
     FlUiCtx* ctx = g_ui_ctx;
-    u32 scope = ui_layout_id_to_clay_id(anchor_id);
+    u32 scope = fl_input_hashed_id(anchor_id);
     if (scope == 0 || ctx->popup_focus_scope_id != scope) {
         return;
     }

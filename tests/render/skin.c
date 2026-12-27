@@ -232,7 +232,7 @@ UTEST(render, public_read_getters) {
 
     ASSERT_EQ_MSG(fl_focused_id(), 0u, "fl_focused_id must report 0 when nothing is focused");
     fl_set_focus(ID("getters_focus_target"));
-    ASSERT_EQ_MSG(fl_focused_id(), ui_layout_id_to_clay_id(ID("getters_focus_target")),
+    ASSERT_EQ_MSG(fl_focused_id(), fl_input_hashed_id(ID("getters_focus_target")),
                   "fl_focused_id must return the widget id that took focus");
 
     // 100 items of 20px scrolled 200px into a 100px viewport give rows [10, 16): first = 200/20 = 10 and
@@ -274,7 +274,7 @@ UTEST(render, public_nav_query) {
     ASSERT_FALSE_MSG(fl_action_pressed(FlAction_Confirm), "fl_action_pressed must clear once the key is released");
 
     fl_set_focus(ID("nav_query_focus_target"));
-    ASSERT_EQ_MSG(fl_focused_id(), ui_layout_id_to_clay_id(ID("nav_query_focus_target")),
+    ASSERT_EQ_MSG(fl_focused_id(), fl_input_hashed_id(ID("nav_query_focus_target")),
                   "fl_set_focus + fl_focused_id must round-trip the resolved widget id");
 }
 
@@ -595,7 +595,7 @@ UTEST(render, widget_slot_override) {
     const FlColor I2 = { 40, 40, 200, 255 }; // widget override: interactive.base (border)
     const FlColor S2 = { 70, 50, 10, 255 };  // widget override: surface.base (background)
 
-    // The per-widget overrides are named locals because a compound literal inside the ui_button() macro would
+    // The per-widget overrides are named locals because a compound literal inside the fl_button() macro would
     // split on its internal commas. The preprocessor protects parentheses but not braces.
     const FlThemeOverride ov_interactive
         = { .slots = FlThemeSlot_InteractiveBase, .colors = { .interactive.base = I2 } };
@@ -611,20 +611,20 @@ UTEST(render, widget_slot_override) {
     ui_update_begin(ctx);
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() },
                    .direction = FlLayoutDirection_TopToBottom, .padding = fl_padding_md(), .child_gap = FlSpacing_MD) {
-        ui_button(FL_S("plain"), .variant = FlWidgetVariant_Outline);
+        fl_button(FL_S("plain"), .variant = FlWidgetVariant_Outline);
 
         fl_theme_push((FlThemeOverride) {
             .slots = FlThemeSlot_SurfaceBase | FlThemeSlot_InteractiveBase,
             .colors = { .surface.base = S1, .interactive.base = I1 },
         });
-        ui_button(FL_S("sib"), .variant = FlWidgetVariant_Outline);
-        ui_button(FL_S("wbase"), .variant = FlWidgetVariant_Outline, .theme_override = &ov_interactive);
-        ui_button(FL_S("wsurf"), .variant = FlWidgetVariant_Outline, .theme_override = &ov_surface);
+        fl_button(FL_S("sib"), .variant = FlWidgetVariant_Outline);
+        fl_button(FL_S("wbase"), .variant = FlWidgetVariant_Outline, .theme_override = &ov_interactive);
+        fl_button(FL_S("wsurf"), .variant = FlWidgetVariant_Outline, .theme_override = &ov_surface);
         fl_theme_pop();
 
-        ui_button(FL_S("plain2"), .variant = FlWidgetVariant_Outline);
+        fl_button(FL_S("plain2"), .variant = FlWidgetVariant_Outline);
 
-        ui_link(FL_S("lnk"), .widget.theme_override = &ov_link);
+        fl_link(FL_S("lnk"), .widget.theme_override = &ov_link);
     }
     ui_update_end(ctx, 1.0f / 60.0f);
 
@@ -691,8 +691,8 @@ UTEST(render, switch_skin) {
     bool off_skin = false;
     ui_update_begin(ctx);
     ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }, .direction = LayoutDirection_TopToBottom) {
-        ui_switch(FL_S("default"), &off_default, .track_width = 0.0f);
-        ui_switch(FL_S("skin"), &off_skin, .track_width = 26.0f, .track_height = 13.0f);
+        fl_switch(FL_S("default"), &off_default, .track_width = 0.0f);
+        fl_switch(FL_S("skin"), &off_skin, .track_width = 26.0f, .track_height = 13.0f);
     }
     ui_update_end(ctx, 1.0f / 60.0f);
 
@@ -741,8 +741,8 @@ UTEST(render, slider_skin) {
     for (int pass = 0; pass < 2; pass++) {
         ui_update_begin(ctx);
         ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }, .direction = LayoutDirection_TopToBottom) {
-            ui_slider_float(FL_S("slider_skin_default"), &value_default, 0.0f, 1.0f, .thumb_size = 0.0f);
-            ui_slider_float(FL_S("slider_skin_thin"), &value_skin, 0.0f, 1.0f, .track_height = 3.0f,
+            fl_slider_float(FL_S("slider_skin_default"), &value_default, 0.0f, 1.0f, .thumb_size = 0.0f);
+            fl_slider_float(FL_S("slider_skin_thin"), &value_skin, 0.0f, 1.0f, .track_height = 3.0f,
                             .thumb_size = 13.0f);
         }
         ui_update_end(ctx, 1.0f / 60.0f);
@@ -796,8 +796,8 @@ UTEST(render, tab_bar_skin) {
     for (int pass = 0; pass < 2; pass++) {
         ui_update_begin(ctx);
         ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }, .direction = LayoutDirection_TopToBottom) {
-            ui_tab_bar(tabs_default, 3, &sel_default);
-            ui_tab_bar(tabs_skin, 3, &sel_skin, .item_padding_h = 18.0f, .item_padding_v = 6.0f, .item_radius = 6.0f,
+            fl_tab_bar(tabs_default, 3, &sel_default);
+            fl_tab_bar(tabs_skin, 3, &sel_skin, .item_padding_h = 18.0f, .item_padding_v = 6.0f, .item_radius = 6.0f,
                        .container_padding = 3.0f, .container_radius = 8.0f, .font_size = 10);
         }
         ui_update_end(ctx, 1.0f / 60.0f);
@@ -874,8 +874,8 @@ UTEST(render, dropdown_skin) {
     for (int pass = 0; pass < 2; pass++) {
         ui_update_begin(ctx);
         ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }, .direction = LayoutDirection_TopToBottom) {
-            ui_dropdown(FL_S("Wave"), &open_default, opts, 2, &sel_default);
-            ui_dropdown(FL_S("Shape"), &open_skin, opts, 2, &sel_skin, .padding_h = 12.0f, .padding_v = 7.0f,
+            fl_dropdown(FL_S("Wave"), &open_default, opts, 2, &sel_default);
+            fl_dropdown(FL_S("Shape"), &open_skin, opts, 2, &sel_skin, .padding_h = 12.0f, .padding_v = 7.0f,
                         .corner_radius = 8.0f, .min_width = 180.0f);
         }
         ui_update_end(ctx, 1.0f / 60.0f);
@@ -1048,10 +1048,10 @@ UTEST(render, styled_button_compact_selected_disabled_and_ghost) {
     }
     ui_update_end(ctx, 1.0f / 60.0f);
 
-    FlElementState compact = ui_get_element_state(ID("btn_compact"));
-    FlElementState selected = ui_get_element_state(ID("btn_selected"));
-    FlElementState ghost_dis = ui_get_element_state(ID("btn_ghost_disabled"));
-    FlElementState full = ui_get_element_state(ID("btn_full"));
+    FlElementState compact = fl_input_get_element_state(ID("btn_compact"));
+    FlElementState selected = fl_input_get_element_state(ID("btn_selected"));
+    FlElementState ghost_dis = fl_input_get_element_state(ID("btn_ghost_disabled"));
+    FlElementState full = fl_input_get_element_state(ID("btn_full"));
 
     ASSERT_TRUE_MSG(compact.found && selected.found && ghost_dis.found && full.found,
                     "all styled buttons register element bounds");
@@ -1152,7 +1152,7 @@ UTEST(render, styled_button_ghost_hover_after_click_focus_and_disable_release) {
     ctx->focused_id = 0;
     styled_button_interaction_frame(ctx, &ov);
 
-    FlElementState btn = ui_get_element_state(ID("btn_ghost_live"));
+    FlElementState btn = fl_input_get_element_state(ID("btn_ghost_live"));
     ASSERT_TRUE_MSG(btn.found, "live ghost button lays out");
 
     // Hover -> press -> release while still hovered.
@@ -1183,7 +1183,7 @@ UTEST(render, styled_button_ghost_hover_after_click_focus_and_disable_release) {
 
     // Hover -> press -> drag off -> release -> re-hover on Outline button (verifies hover recovers after active_t
     // decay).
-    FlElementState outline = ui_get_element_state(ID("btn_outline_live"));
+    FlElementState outline = fl_input_get_element_state(ID("btn_outline_live"));
     ASSERT_TRUE_MSG(outline.found, "live outline button lays out");
     ctx->input_state.mouse.x = outline.pos.x + outline.size.x * 0.5f;
     ctx->input_state.mouse.y = outline.pos.y + outline.size.y * 0.5f;
@@ -1219,7 +1219,7 @@ UTEST(render, styled_button_ghost_hover_after_click_focus_and_disable_release) {
     // Move mouse away while keeping focus: focus border must remain visible even after prior hover/press.
     ctx->input_state.mouse.x = 200.0f;
     ctx->input_state.mouse.y = 140.0f;
-    u32 btn_id = ui_layout_id_to_clay_id(ID("btn_ghost_live"));
+    u32 btn_id = fl_input_hashed_id(ID("btn_ghost_live"));
     ctx->focused_id = btn_id;
     for_count(i, 40) {
         styled_button_interaction_frame(ctx, &ov);
@@ -1268,6 +1268,6 @@ UTEST(render, styled_button_ghost_hover_after_click_focus_and_disable_release) {
     }
     ui_update_end(ctx, 1.0f / 60.0f);
     ASSERT_EQ_MSG(fl_focused_id(), 0u, "disabling a focused button clears global focus");
-    ASSERT_FALSE_MSG(ui_get_element_state(ID("btn_ghost_live")).focused,
+    ASSERT_FALSE_MSG(fl_input_get_element_state(ID("btn_ghost_live")).focused,
                      "disabled button element state reports focused=false");
 }

@@ -50,7 +50,7 @@ u32 list_row_cell_under_mouse(const FlListContext* self, FlLayoutId row_id) {
     if (self->column_count == 0) {
         return 0;
     }
-    FlElementState row = ui_get_element_state(row_id);
+    FlElementState row = fl_input_get_element_state(row_id);
     if (!row.found) {
         return 0;
     }
@@ -240,7 +240,7 @@ void fl_cell_begin(u32 column_id) {
 
     f32 right = left + self->column_widths[index];
     if (self->cell_cursor < left) {
-        ui_spacer_h(left - self->cell_cursor);
+        fl_spacer_h(left - self->cell_cursor);
         self->cell_cursor = left;
     }
     f32 width = right - self->cell_cursor;

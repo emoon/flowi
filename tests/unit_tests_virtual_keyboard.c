@@ -66,7 +66,7 @@ static void vk_focus_input_frame(VkFocusRig* rig) {
     rig->ctx->mouse_released_this_frame = false;
     ui_update_begin(rig->ctx);
     ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {
-        ui_text_input(FL_S("vk_focus_input"), &rig->state, (FlTextInputConfig) { 0 });
+        fl_text_input_show_impl(FL_S("vk_focus_input"), &rig->state, (FlTextInputConfig) { 0 });
     }
     ui_update_end(rig->ctx, 1.0f / 60.0f);
 }
@@ -92,7 +92,7 @@ static bool pointer_within(const void* ptr, const void* low, const void* high) {
     return (const u8*)ptr >= (const u8*)low && (const u8*)ptr < (const u8*)high;
 }
 
-// Runs a real ui_text_input through the focus-gain path and checks that the keyboard is allocated from
+// Runs a real fl_text_input_show_impl through the focus-gain path and checks that the keyboard is allocated from
 // ctx->vk_arena and not the persistent arena, and that repeated focus-gain cycles do not grow it.
 UTEST(virtual_keyboard, focus_gain_uses_vk_arena_and_does_not_grow) {
     FlUiCtx* ctx = render_fixture_get();
@@ -109,8 +109,7 @@ UTEST(virtual_keyboard, focus_gain_uses_vk_arena_and_does_not_grow) {
     ctx->vk_target_text_input = nullptr;
 
     VkFocusRig rig
-        = { .ctx = ctx,
-            .input_clay_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("vk_focus_input"), .id = 0 }) };
+        = { .ctx = ctx, .input_clay_id = fl_input_hashed_id((FlLayoutId) { .name = FL_S("vk_focus_input"), .id = 0 }) };
 
     vk_focus_until_keyboard_spawns(&rig);
     ASSERT_TRUE_MSG(ctx->active_virtual_keyboard != nullptr, "focus-gain with no physical keyboard spawns a VK");
@@ -149,17 +148,17 @@ UTEST(virtual_keyboard, close_out_commits_on_submit_and_discards_on_cancel) {
     ctx->vk_target_text_input = nullptr;
 
     FlTextInputState state = { 0 };
-    const u32 ti_clay = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("vk_closeout_input"), .id = 0 });
+    const u32 ti_clay = fl_input_hashed_id((FlLayoutId) { .name = FL_S("vk_closeout_input"), .id = 0 });
 
-#define VK_TI_FRAME()                                                                    \
-    do {                                                                                 \
-        ctx->mouse_pressed_this_frame = false;                                           \
-        ctx->mouse_released_this_frame = false;                                          \
-        ui_update_begin(ctx);                                                            \
-        ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {                     \
-            ui_text_input(FL_S("vk_closeout_input"), &state, (FlTextInputConfig) { 0 }); \
-        }                                                                                \
-        ui_update_end(ctx, dt);                                                          \
+#define VK_TI_FRAME()                                                                              \
+    do {                                                                                           \
+        ctx->mouse_pressed_this_frame = false;                                                     \
+        ctx->mouse_released_this_frame = false;                                                    \
+        ui_update_begin(ctx);                                                                      \
+        ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {                               \
+            fl_text_input_show_impl(FL_S("vk_closeout_input"), &state, (FlTextInputConfig) { 0 }); \
+        }                                                                                          \
+        ui_update_end(ctx, dt);                                                                    \
     } while (0)
 
     // Submit: the keyboard's buffer is written to the target input.
@@ -179,7 +178,7 @@ UTEST(virtual_keyboard, close_out_commits_on_submit_and_discards_on_cancel) {
 
     VK_TI_FRAME();
 
-    FlString committed = ui_text_input_get_text(&state);
+    FlString committed = fl_text_input_get_text(&state);
     ASSERT_EQ_MSG(5u, (u32)committed.length, "submitted text length reaches the input");
     ASSERT_TRUE_MSG(memcmp(committed.data, "hello", 5) == 0, "submitted text content reaches the input");
     ASSERT_TRUE_MSG(ctx->active_virtual_keyboard == nullptr, "submit clears active_virtual_keyboard");
@@ -205,7 +204,7 @@ UTEST(virtual_keyboard, close_out_commits_on_submit_and_discards_on_cancel) {
 
     VK_TI_FRAME();
 
-    FlString after_cancel = ui_text_input_get_text(&state);
+    FlString after_cancel = fl_text_input_get_text(&state);
     ASSERT_EQ_MSG(5u, (u32)after_cancel.length, "cancel leaves the input text untouched");
     ASSERT_TRUE_MSG(memcmp(after_cancel.data, "hello", 5) == 0, "cancel discards the keyboard buffer");
     ASSERT_TRUE_MSG(ctx->active_virtual_keyboard == nullptr, "cancel clears active_virtual_keyboard");
@@ -234,13 +233,13 @@ static bool vk_has_text_run(const char* text) {
 }
 
 static void vk_open_for_input(FlUiCtx* ctx, FlString name, FlTextInputState* state, FlTextInputConfig cfg) {
-    ctx->focused_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = name, .id = 0 });
+    ctx->focused_id = fl_input_hashed_id((FlLayoutId) { .name = name, .id = 0 });
     for (int i = 0; i < 8 && ctx->active_virtual_keyboard == nullptr; i++) {
         ctx->mouse_pressed_this_frame = false;
         ctx->mouse_released_this_frame = false;
         ui_update_begin(ctx);
         ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {
-            ui_text_input(name, state, cfg);
+            fl_text_input_show_impl(name, state, cfg);
         }
         arena_scratch_auto(churn);
         char* noise = arena_alloc_array(churn.arena, char, 128);
@@ -270,14 +269,14 @@ UTEST(virtual_keyboard, destroying_target_text_input_detaches_active_keyboard) {
     ctx->active_virtual_keyboard = nullptr;
     ctx->vk_target_text_input = nullptr;
 
-    FlTextInputState* state = ui_text_input_create(64);
+    FlTextInputState* state = fl_text_input_create(64);
     ASSERT_TRUE(state != nullptr);
     vk_open_for_input(ctx, FL_S("vk_detach_input"), state, (FlTextInputConfig) { 0 });
     ASSERT_TRUE_CHECKS(TRUE_CHECK(ctx->active_virtual_keyboard != nullptr, "VK opened for target TextInput"),
                        TRUE_CHECK(ctx->vk_target_text_input == state, "VK targets the created TextInput"), );
 
     VirtualKeyboard* vk = ctx->active_virtual_keyboard;
-    ui_text_input_destroy(state);
+    fl_text_input_destroy(state);
 
     ASSERT_TRUE_CHECKS(
         TRUE_CHECK(ctx->active_virtual_keyboard == nullptr, "destroying target clears active_virtual_keyboard"),
@@ -300,7 +299,7 @@ UTEST(virtual_keyboard, cross_context_reattach_and_destroy_detaches_cleanly) {
     ctx->active_virtual_keyboard = nullptr;
     ctx->vk_target_text_input = nullptr;
 
-    FlTextInputState* cross = ui_text_input_create(64);
+    FlTextInputState* cross = fl_text_input_create(64);
     ASSERT_TRUE(cross != nullptr);
     vk_open_for_input(ctx, FL_S("vk_cross_ctx_input"), cross, (FlTextInputConfig) { 0 });
     ASSERT_TRUE_MSG(ctx->active_virtual_keyboard != nullptr, "VK opened on primary context");
@@ -324,7 +323,7 @@ UTEST(virtual_keyboard, cross_context_reattach_and_destroy_detaches_cleanly) {
 
     // Destroying the field while the first context is current detaches the second context's VK.
     ui_make_current(ctx);
-    ui_text_input_destroy(cross);
+    fl_text_input_destroy(cross);
     ASSERT_TRUE_CHECKS(
         TRUE_CHECK(other->active_virtual_keyboard == nullptr, "cross-context destroy detaches second context VK"),
         TRUE_CHECK(other->vk_target_text_input == nullptr,
@@ -365,7 +364,8 @@ UTEST(virtual_keyboard, password_mode_and_status_lines_survive_frame_layout) {
     ctx->active_virtual_keyboard->config.password_mode = false;
     ui_update_begin(ctx);
     ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {
-        ui_text_input(FL_S("vk_pwd_input"), &state, (FlTextInputConfig) { .max_length = 8, .password_mode = true });
+        fl_text_input_show_impl(FL_S("vk_pwd_input"), &state,
+                                (FlTextInputConfig) { .max_length = 8, .password_mode = true });
     }
     ui_update_end(ctx, 1.0f / 60.0f);
     ASSERT_TRUE_MSG(vk_has_text_run("\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2"),
@@ -425,8 +425,8 @@ static void vk_pad_frame(FlUiCtx* ctx, FlTextInputState* state) {
     ui_input_update(ctx, 1.0f / 60.0f);
     ui_update_begin(ctx);
     ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }, .direction = LayoutDirection_TopToBottom) {
-        ui_button(FL_S("vk_sibling_btn"));
-        ui_text_input(FL_S("vk_pad_input"), state, (FlTextInputConfig) { 0 });
+        fl_button(FL_S("vk_sibling_btn"));
+        fl_text_input_show_impl(FL_S("vk_pad_input"), state, (FlTextInputConfig) { 0 });
     }
     ui_update_end(ctx, 1.0f / 60.0f);
 }
@@ -455,8 +455,8 @@ UTEST(virtual_keyboard, shoulder_buttons_switch_pages_without_moving_background_
     ctx->input_state.gamepads[0].connected = true;
 
     FlTextInputState state = { 0 };
-    const u32 input_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("vk_pad_input"), .id = 0 });
-    const u32 sibling_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("vk_sibling_btn"), .id = 0 });
+    const u32 input_id = fl_input_hashed_id((FlLayoutId) { .name = FL_S("vk_pad_input"), .id = 0 });
+    const u32 sibling_id = fl_input_hashed_id((FlLayoutId) { .name = FL_S("vk_sibling_btn"), .id = 0 });
 
     ctx->focused_id = input_id;
     for_count(i, 8) {

@@ -18,7 +18,7 @@ static FlListRange huge_frame(FlUiCtx* ctx, FlLayoutId list_id, u32 total) {
 
 static FlElementState huge_row_state(FlLayoutId list_id, u32 row) {
     const FlLayoutId id = list_row_layout_id(list_id.name, row);
-    return ui_get_element_state_by_id(ui_layout_id_to_clay_id(id));
+    return fl_input_get_element_state_by_id(fl_input_hashed_id(id));
 }
 
 static void huge_expect_exact_rows(int* utest_result, FlUiCtx* ctx, FlLayoutId list_id, u32 total) {
@@ -31,7 +31,7 @@ static void huge_expect_exact_rows(int* utest_result, FlUiCtx* ctx, FlLayoutId l
     range = huge_frame(ctx, list_id, total);
 
     const f64 offset = list_uniform_scroll_offset(ctx->list_uniform_ctx, list_id.name);
-    const FlElementState container = ui_get_element_state(list_container_layout_id(list_id.name));
+    const FlElementState container = fl_input_get_element_state(list_container_layout_id(list_id.name));
     ASSERT_TRUE_MSG(container.found, "the list container was laid out");
     ASSERT_EQ_MSG(total, range.end, "scrolled to the end, the window reaches the last row");
 
@@ -130,7 +130,7 @@ UTEST(list_scroll, wheel_goes_to_the_list_under_the_cursor) {
     FlUiCtx* ctx = wheel_list_fixture();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
     const FlLayoutId list = ID("wheel_list");
-    const u32 area_id = ui_layout_id_to_clay_id(FL_ID("wheel_list_area"));
+    const u32 area_id = fl_input_hashed_id(FL_ID("wheel_list_area"));
 
     for_count(i, 3) {
         wheel_list_frame(ctx, list, (WheelListInput) { .mx = 150.0f, .my = 110.0f });
@@ -157,7 +157,7 @@ UTEST(list_scroll, wheel_over_a_list_that_fits_scrolls_the_enclosing_area) {
     FlUiCtx* ctx = wheel_list_fixture();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
     const FlLayoutId list = ID("wheel_short_list");
-    const u32 area_id = ui_layout_id_to_clay_id(FL_ID("wheel_list_area"));
+    const u32 area_id = fl_input_hashed_id(FL_ID("wheel_list_area"));
 
     for_count(i, 3) {
         wheel_list_frame(ctx, list, (WheelListInput) { .mx = 150.0f, .my = 30.0f, .rows = 2 });
@@ -206,8 +206,8 @@ UTEST(list_scroll, scrollbar_drag_scrolls_without_selecting) {
 
 static f32 list_row_y(FlLayoutId list, u32 row) {
     const FlLayoutId row_id = list_row_layout_id(list.name, row);
-    const Clay_ElementData box = Clay_GetElementData((Clay_ElementId) { .id = ui_layout_id_to_clay_id(row_id) });
-    const Clay_ElementData view = Clay_GetElementData((Clay_ElementId) { .id = ui_layout_id_to_clay_id(list) });
+    const Clay_ElementData box = Clay_GetElementData((Clay_ElementId) { .id = fl_input_hashed_id(row_id) });
+    const Clay_ElementData view = Clay_GetElementData((Clay_ElementId) { .id = fl_input_hashed_id(list) });
     return box.boundingBox.y - view.boundingBox.y;
 }
 
@@ -259,10 +259,9 @@ UTEST(list_scroll, a_scaled_scrollbar_stays_inside_its_list) {
     for_count(i, 4) {
         wheel_list_frame(ctx, list, idle);
     }
-    const u32 owner = ui_layout_id_to_clay_id(list);
+    const u32 owner = fl_input_hashed_id(list);
     const FlLayoutId bar_id = { .name = fl_sprintf_arena(ctx->render_frame_allocator, "_sb_%u", owner) };
-    const Clay_BoundingBox bar
-        = Clay_GetElementData((Clay_ElementId) { .id = ui_layout_id_to_clay_id(bar_id) }).boundingBox;
+    const Clay_BoundingBox bar = Clay_GetElementData((Clay_ElementId) { .id = fl_input_hashed_id(bar_id) }).boundingBox;
     const Clay_BoundingBox view = Clay_GetElementData((Clay_ElementId) { .id = owner }).boundingBox;
     wheel_list_fixture();
 
@@ -892,7 +891,7 @@ static void run_slider_in_list_uniform_frame(FlUiCtx* ctx, FlString list_id, FlV
         for (u32 i = r.start; i < r.end; i++) {
             list_uniform_item_begin(ctx->list_uniform_ctx, i);
             if (i == 0) {
-                ui_slider_float(FL_S("lu_row0_slider"), value, 0.0f, 100.0f, .step = 5.0f);
+                fl_slider_float(FL_S("lu_row0_slider"), value, 0.0f, 100.0f, .step = 5.0f);
             } else {
                 ui_layout_area(.sizing = { sizing_grow(), sizing_fixed(56) }) {}
             }
@@ -913,7 +912,7 @@ UTEST(list_scroll, wheel_over_scroll_target_inside_list_uniform_does_not_scroll_
     run_slider_in_list_uniform_frame(ctx, list_id, off, 0.0f, &value);
     run_slider_in_list_uniform_frame(ctx, list_id, off, 0.0f, &value);
 
-    const FlElementState slider = ui_get_element_state(ID("lu_row0_slider"));
+    const FlElementState slider = fl_input_get_element_state(ID("lu_row0_slider"));
     ASSERT_TRUE_MSG(slider.found, "slider inside ListUniform row was laid out");
     const FlVec2 center = { slider.pos.x + slider.size.x * 0.5f, slider.pos.y + slider.size.y * 0.5f };
 

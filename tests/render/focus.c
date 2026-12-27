@@ -31,8 +31,8 @@ UTEST(render, item_behavior_auto_focus) {
     }
     ui_update_end(ctx, 1.0f / 60.0f);
 
-    FlElementState sa = ui_get_element_state(id_a);
-    FlElementState sb = ui_get_element_state(id_b);
+    FlElementState sa = fl_input_get_element_state(id_a);
+    FlElementState sb = fl_input_get_element_state(id_b);
     ASSERT_TRUE_MSG(sa.found && sb.found, "both focusable elements are laid out");
     ASSERT_TRUE_MSG(sb.focused, "auto_focus moves focus to the requesting element");
     ASSERT_FALSE_MSG(sa.focused, "the first focusable element is not focused — auto_focus, not auto-restore, won");
@@ -55,7 +55,7 @@ UTEST(render, a_spacer_follows_the_ui_scale) {
     for (int i = 0; i < 2; i++) {
         ui_update_begin(ctx);
         ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
-            // The fill makes each box emit a render command carrying its id, which gives ui_get_element_state a
+            // The fill makes each box emit a render command carrying its id, which gives fl_input_get_element_state a
             // rect to report.
             ui_layout_area_id(row, .sizing = { sizing_fit(), sizing_fixed(10) }, .color = ui_color(40, 40, 60, 255)) {
                 fl_item_behavior(row, FlItemFlags_clickable);
@@ -70,8 +70,8 @@ UTEST(render, a_spacer_follows_the_ui_scale) {
         ui_update_end(ctx, 1.0f / 60.0f);
     }
 
-    FlElementState h = ui_get_element_state(row);
-    FlElementState v = ui_get_element_state(col);
+    FlElementState h = fl_input_get_element_state(row);
+    FlElementState v = fl_input_get_element_state(col);
 
     ASSERT_TRUE_MSG(h.found && v.found, "both spacer holders are laid out");
     ASSERT_EQ_MSG((int)h.size.x, 20, "a 10px horizontal spacer is 20 physical px at scale 2");
@@ -426,8 +426,8 @@ UTEST(render, adjacent_tab_bars_no_id_collision) {
     ui_update_begin(ctx);
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() },
                    .direction = FlLayoutDirection_TopToBottom) {
-        ui_tab_bar(tabs_a, 5, &sel.a);
-        ui_tab_bar(tabs_b, 3, &sel.b);
+        fl_tab_bar(tabs_a, 5, &sel.a);
+        fl_tab_bar(tabs_b, 3, &sel.b);
     }
     ui_update_end(ctx, 1.0f / 60.0f);
 
@@ -436,7 +436,7 @@ UTEST(render, adjacent_tab_bars_no_id_collision) {
     ASSERT_TRUE_MSG(ui_get_render_command_count() > 0, "adjacent tab bars must emit render commands");
 }
 
-// Covers the two places in ui_tab_bar_impl that seed ids for keyboard nav (previous and next tab). A mismatch
+// Covers the two places in fl_tab_bar_impl that seed ids for keyboard nav (previous and next tab). A mismatch
 // there would not trip the duplicate-id assert, since only the render pass opens elements. It would point
 // fl_set_focus at the wrong id without any error.
 
@@ -456,14 +456,14 @@ UTEST(render, tab_bar_keyboard_nav_uses_seeded_ids) {
     const u32 tab0 = ui_item_id_seed(key, 0u);
     const u32 tab1 = ui_item_id_seed(key, 1u);
     const u32 tab2 = ui_item_id_seed(key, 2u);
-    const u32 tab0_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("tab"), .id = tab0 });
-    const u32 tab1_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("tab"), .id = tab1 });
-    const u32 tab2_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("tab"), .id = tab2 });
+    const u32 tab0_id = fl_input_hashed_id((FlLayoutId) { .name = FL_S("tab"), .id = tab0 });
+    const u32 tab1_id = fl_input_hashed_id((FlLayoutId) { .name = FL_S("tab"), .id = tab1 });
+    const u32 tab2_id = fl_input_hashed_id((FlLayoutId) { .name = FL_S("tab"), .id = tab2 });
 
     // Frame 1 lays out a focusable tab bar so the per-tab ItemStates exist.
     ui_update_begin(ctx);
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
-        ui_tab_bar(tabs, 3, &sel, .widget.focusable = FlFocusable_Yes);
+        fl_tab_bar(tabs, 3, &sel, .widget.focusable = FlFocusable_Yes);
     }
     ui_update_end(ctx, 1.0f / 60.0f);
 
@@ -475,7 +475,7 @@ UTEST(render, tab_bar_keyboard_nav_uses_seeded_ids) {
     ui_update_begin(ctx);
     ctx->nav_frame.nav_right = true; // set after begin. The tab bar consumes it before core spatial nav in update_end
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
-        ui_tab_bar(tabs, 3, &sel, .widget.focusable = FlFocusable_Yes);
+        fl_tab_bar(tabs, 3, &sel, .widget.focusable = FlFocusable_Yes);
     }
     ui_update_end(ctx, 1.0f / 60.0f);
     ASSERT_EQ_MSG(fl_focused_id(), tab2_id, "nav-right from tab 1 must focus tab 2 (next-tab seed site)");
@@ -487,7 +487,7 @@ UTEST(render, tab_bar_keyboard_nav_uses_seeded_ids) {
     ui_update_begin(ctx);
     ctx->nav_frame.nav_left = true;
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
-        ui_tab_bar(tabs, 3, &sel, .widget.focusable = FlFocusable_Yes);
+        fl_tab_bar(tabs, 3, &sel, .widget.focusable = FlFocusable_Yes);
     }
     ui_update_end(ctx, 1.0f / 60.0f);
     ASSERT_EQ_MSG(fl_focused_id(), tab0_id, "nav-left from tab 1 must focus tab 0 (prev-tab seed site)");
@@ -508,7 +508,7 @@ UTEST(render, tab_bar_keyboard_nav_uses_seeded_ids) {
 // ui_update_end removes every ItemState the frame did not touch (remove_deleted_items), so a lookup after it could
 // find the state already gone.
 static bool item_flags_by_name(FlUiCtx* ctx, FlString name, FlItemFlags* out_flags) {
-    const ItemState* s = hashmap_get(&ctx->shared->item_state, ui_layout_id_to_clay_id((FlLayoutId) { .name = name }));
+    const ItemState* s = hashmap_get(&ctx->shared->item_state, fl_input_hashed_id((FlLayoutId) { .name = name }));
     if (s == nullptr) {
         return false;
     }
@@ -520,12 +520,12 @@ static bool item_flags_by_name(FlUiCtx* ctx, FlString name, FlItemFlags* out_fla
 // repairs focus on a vanished widget, so the stale id makes it run and land on the strip's first entry.
 static void check_default_focusable_tab_bar(int* utest_result, FlUiCtx* ctx, FlString* tabs, int* sel) {
     const u32 tab0_id
-        = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("tab"), .id = ui_item_id_seed((u32)(uintptr_t)sel, 0u) });
+        = fl_input_hashed_id((FlLayoutId) { .name = FL_S("tab"), .id = ui_item_id_seed((u32)(uintptr_t)sel, 0u) });
     ctx->focused_id = 0xBADF0CU;
     ctx->last_focused_id = 0;
     ui_update_begin(ctx);
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
-        ui_tab_bar(tabs, 3, sel);
+        fl_tab_bar(tabs, 3, sel);
     }
     ui_update_end(ctx, 1.0f / 60.0f);
     ASSERT_EQ_MSG(fl_focused_id(), tab0_id, "a zeroed config (FlFocusable_Default) keeps the tab order it had");
@@ -538,14 +538,14 @@ static void check_zero_config_button_and_slider(int* utest_result, FlUiCtx* ctx)
     ctx->last_focused_id = 0;
     static float slider_value;
     slider_value = 0.5f;
-    const u32 button_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("def_button"), .id = 0 });
+    const u32 button_id = fl_input_hashed_id((FlLayoutId) { .name = FL_S("def_button"), .id = 0 });
 
     FlItemFlags slider_flags = 0;
     bool slider_found = false;
     ui_update_begin(ctx);
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
-        ui_button(FL_S("def_button"));
-        ui_slider_float(FL_S("def_slider"), &slider_value, 0.0f, 1.0f);
+        fl_button(FL_S("def_button"));
+        fl_slider_float(FL_S("def_slider"), &slider_value, 0.0f, 1.0f);
         slider_found = item_flags_by_name(ctx, FL_S("def_slider"), &slider_flags);
     }
     ui_update_end(ctx, 1.0f / 60.0f);
@@ -565,12 +565,12 @@ static void check_scrollbar_focusable_flags(int* utest_result, FlUiCtx* ctx) {
 
     ui_update_begin(ctx);
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
-        ui_scrollbar(&bar_value, .max = 100.0f, .widget.id_override = FL_S("sbar_default"));
-        ui_scrollbar(&bar_value, .max = 100.0f, .widget.id_override = FL_S("sbar_yes"),
+        fl_scrollbar(&bar_value, .max = 100.0f, .widget.id_override = FL_S("sbar_default"));
+        fl_scrollbar(&bar_value, .max = 100.0f, .widget.id_override = FL_S("sbar_yes"),
                      .widget.focusable = FlFocusable_Yes);
         // The No bar tells == FlFocusable_Yes from a truthiness test: No is 2, so a truthiness test would make
         // this one focusable.
-        ui_scrollbar(&bar_value, .max = 100.0f, .widget.id_override = FL_S("sbar_no"),
+        fl_scrollbar(&bar_value, .max = 100.0f, .widget.id_override = FL_S("sbar_no"),
                      .widget.focusable = FlFocusable_No);
         found[0] = item_flags_by_name(ctx, FL_S("sbar_default"), &flags[0]);
         found[1] = item_flags_by_name(ctx, FL_S("sbar_yes"), &flags[1]);
@@ -605,12 +605,12 @@ UTEST(render, focusable_no_stays_out_of_focus_order) {
     sel = 0;
     FlString tabs[] = { FL_S("N0"), FL_S("N1"), FL_S("N2") };
     const u32 key = (u32)(uintptr_t)&sel;
-    const u32 tab0_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("tab"), .id = ui_item_id_seed(key, 0u) });
+    const u32 tab0_id = fl_input_hashed_id((FlLayoutId) { .name = FL_S("tab"), .id = ui_item_id_seed(key, 0u) });
 
     for (int frame = 0; frame < 4; frame++) {
         ui_update_begin(ctx);
         ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
-            ui_tab_bar(tabs, 3, &sel, .widget.focusable = FlFocusable_No);
+            fl_tab_bar(tabs, 3, &sel, .widget.focusable = FlFocusable_No);
         }
         ui_update_end(ctx, 1.0f / 60.0f);
 
@@ -644,13 +644,13 @@ UTEST(render, focusable_default_keeps_tab_bar_arrow_nav) {
     sel = 1;
     FlString tabs[] = { FL_S("D0"), FL_S("D1"), FL_S("D2") };
     const u32 key = (u32)(uintptr_t)&sel;
-    const u32 tab1_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("tab"), .id = ui_item_id_seed(key, 1u) });
-    const u32 tab2_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("tab"), .id = ui_item_id_seed(key, 2u) });
+    const u32 tab1_id = fl_input_hashed_id((FlLayoutId) { .name = FL_S("tab"), .id = ui_item_id_seed(key, 1u) });
+    const u32 tab2_id = fl_input_hashed_id((FlLayoutId) { .name = FL_S("tab"), .id = ui_item_id_seed(key, 2u) });
 
     // Frame 1 lays the strip out, with the field never set, so the per-tab ItemStates exist.
     ui_update_begin(ctx);
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
-        ui_tab_bar(tabs, 3, &sel);
+        fl_tab_bar(tabs, 3, &sel);
     }
     ui_update_end(ctx, 1.0f / 60.0f);
 
@@ -668,7 +668,7 @@ UTEST(render, focusable_default_keeps_tab_bar_arrow_nav) {
     ui_update_begin(ctx);
     ctx->nav_frame.nav_right = true; // set after begin. The strip consumes it before core spatial nav
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
-        ui_tab_bar(tabs, 3, &sel);
+        fl_tab_bar(tabs, 3, &sel);
         consumed_by_strip = !ctx->nav_frame.nav_right;
     }
     ui_update_end(ctx, 1.0f / 60.0f);
@@ -709,8 +709,8 @@ UTEST(render, offscreen_auto_focus_claims_focus_once) {
 
     const FlLayoutId top_id = ID("af_off_top");
     const FlLayoutId offscreen_id = ID("af_off_bottom");
-    const u32 top_clay = ui_layout_id_to_clay_id(top_id);
-    const u32 offscreen_clay = ui_layout_id_to_clay_id(offscreen_id);
+    const u32 top_clay = fl_input_hashed_id(top_id);
+    const u32 offscreen_clay = fl_input_hashed_id(offscreen_id);
 
     run_offscreen_auto_focus_frame(ctx, top_id, offscreen_id);
     ASSERT_EQ_MSG(fl_focused_id(), offscreen_clay, "offscreen auto_focus claims focus on its first frame");

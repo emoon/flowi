@@ -73,7 +73,7 @@ static int UI_LAYOUT_LATCH UNUSED_VARIABLE = 0;
 FlVec2 ui_get_scroll_offset(void);
 
 // Viewport size + content extent of a scroll container, keyed by its clay element id. This is the only wrapper
-// over Clay_GetScrollContainerData; content_extent is the piece ui_get_element_state does not expose (it carries
+// over Clay_GetScrollContainerData; content_extent is the piece fl_input_get_element_state does not expose (it carries
 // only the element rect). found=false when the container is not in the previous frame's layout.
 typedef struct FlScrollContainerExtent {
     FlVec2 viewport_size;

@@ -278,7 +278,7 @@ void ui_drag_int_teardown(FlUiCtx* ctx) {
     di->press_widget_id = 0;
     drag_int_clear_edit_state(di);
     if (di->edit_input != nullptr) {
-        ui_text_input_destroy(di->edit_input);
+        fl_text_input_destroy(di->edit_input);
         di->edit_input = nullptr;
     }
 }
@@ -288,7 +288,7 @@ static bool drag_int_shift_held(const FlUiCtx* ctx) {
 }
 
 static bool drag_int_cancel_pressed(FlUiCtx* ctx) {
-    return ui_key_pressed(FlKey_Escape) || ui_action_pressed(ctx, FlAction_Cancel);
+    return fl_input_key_pressed(FlKey_Escape) || ui_action_pressed(ctx, FlAction_Cancel);
 }
 
 static bool drag_int_mouse_released(const FlUiCtx* ctx) {
@@ -321,11 +321,11 @@ static void drag_int_apply_drag_delta(const DragIntContext* d, UiDragIntState* d
 }
 
 static float drag_int_read_motion_dx(const FlUiCtx* ctx) {
-    const float raw_dx = ui_mouse_drag_delta().x;
+    const float raw_dx = fl_input_mouse_drag_delta().x;
     if (raw_dx != 0.0f) {
         return ui_to_logical(ctx, raw_dx, 0.0f).x;
     }
-    return ui_mouse_delta().x;
+    return fl_input_mouse_delta().x;
 }
 
 static void drag_int_start_drag(const DragIntContext* d, UiDragIntState* di, float initial_dx) {
@@ -353,11 +353,11 @@ static void drag_int_commit_flick(const DragIntContext* d, UiDragIntState* di, f
 
 static void drag_int_begin_edit(const DragIntContext* d, UiDragIntState* di) {
     if (di->edit_input == nullptr) {
-        di->edit_input = ui_text_input_create(64);
+        di->edit_input = fl_text_input_create(64);
     }
     const FlString initial = fl_sprintf_arena(d->ui->render_frame_allocator, "%d", *d->value);
     ui_text_input_set_text(di->edit_input, initial);
-    ui_text_input_request_focus(di->edit_input, /*select_all=*/true);
+    fl_text_input_request_focus(di->edit_input, /*select_all=*/true);
 
     di->edit_widget_id = d->body_clay_id;
     di->edit_had_focus = false;
@@ -376,7 +376,7 @@ static bool drag_int_edit_was_modified(const DragIntContext* d, const UiDragIntS
 
 static void drag_int_commit_edit_text(const DragIntContext* d, UiDragIntState* di, bool force_commit,
                                       FlDragIntResult* res) {
-    const FlString text = ui_text_input_get_text(di->edit_input);
+    const FlString text = fl_text_input_get_text(di->edit_input);
     if (!force_commit && !drag_int_edit_was_modified(d, di, text)) {
         *d->value = drag_int_clamp_only(di->edit_start_value, &d->range);
         return;
@@ -479,8 +479,8 @@ static FlLayoutId drag_int_edit_id(u32 body_clay_id) {
 
 static i64 drag_int_read_arrow_step(FlUiCtx* ctx) {
     const i64 mult = drag_int_shift_held(ctx) ? UI_DRAG_INT_KEY_SHIFT_MULT : 1;
-    const bool step_up = fl_nav_up_pressed() || ui_key_pressed(FlKey_Up);
-    const bool step_down = fl_nav_down_pressed() || ui_key_pressed(FlKey_Down);
+    const bool step_up = fl_nav_up_pressed() || fl_input_key_pressed(FlKey_Up);
+    const bool step_down = fl_nav_down_pressed() || fl_input_key_pressed(FlKey_Down);
     fl_consume_nav_up();
     fl_consume_nav_down();
     if (step_up) {
@@ -496,7 +496,7 @@ static bool drag_int_edit_can_step(const DragIntContext* d, u32 edit_clay_id) {
     if (drag_int_cancel_pressed(d->ui)) {
         return false;
     }
-    return !ui_key_pressed(FlKey_Enter) && !ui_key_pressed(FlKey_Kp_Enter);
+    return !fl_input_key_pressed(FlKey_Enter) && !fl_input_key_pressed(FlKey_Kp_Enter);
 }
 
 static void drag_int_step_edit_draft(const DragIntContext* d, UiDragIntState* di, u32 edit_clay_id,
@@ -514,7 +514,7 @@ static void drag_int_step_edit_draft(const DragIntContext* d, UiDragIntState* di
         }
         d->ui->text_input_this_frame = (FlString) { 0 };
     }
-    const FlString cur = ui_text_input_get_text(di->edit_input);
+    const FlString cur = fl_text_input_get_text(di->edit_input);
     i32 base = drag_int_clamp_only(*d->value, &d->range);
     drag_int_parse_value(cur, &d->range, /*snap=*/false, &base);
     const i32 next = drag_int_step_grid(base, step_count, &d->range);
@@ -531,7 +531,7 @@ static FlDragIntResult drag_int_run_edit(const DragIntContext* d, UiDragIntState
     ui_track_element(d->body_id);
 
     const FlLayoutId edit_id = drag_int_edit_id(d->body_clay_id);
-    const u32 edit_clay_id = ui_layout_id_to_clay_id(edit_id);
+    const u32 edit_clay_id = fl_input_hashed_id(edit_id);
     const FlTextInputConfig ti_cfg = {
         .max_length = UI_DRAG_INT_EDIT_MAX_LEN,
         .allowed_chars = FL_S("0123456789+-"),
@@ -549,7 +549,7 @@ static FlDragIntResult drag_int_run_edit(const DragIntContext* d, UiDragIntState
                       .child_alignment = ui_align(Left, Center), .padding = fl_padding_hv(FlSpacing_SM, 0),
                       .radius = corner_radius(d->box.radius), .color = bg,
                       .border = fl_border(d->theme.border.focus, d->box.border_width)) {
-        ti_sig = ui_text_input(edit_id.name, di->edit_input, ti_cfg);
+        ti_sig = fl_text_input_show_impl(edit_id.name, di->edit_input, ti_cfg);
     }
 
     if (just_entered) {
@@ -683,11 +683,11 @@ static void drag_int_apply_keyboard(const DragIntContext* d, FlSignal body_sig, 
         *out_edit = true;
         return;
     }
-    if (ui_key_pressed(FlKey_Home)) {
+    if (fl_input_key_pressed(FlKey_Home)) {
         drag_int_set_value(d, d->range.min_val, res);
         return;
     }
-    if (ui_key_pressed(FlKey_End)) {
+    if (fl_input_key_pressed(FlKey_End)) {
         drag_int_set_value(d, d->range.max_val, res);
         return;
     }
@@ -804,7 +804,7 @@ static DragIntContext drag_int_init_ctx(FlString label, i32* value, i32 min_val,
         .range = drag_int_resolve_range(min_val, max_val, &cfg),
         .cfg = cfg,
         .body_id = body_id,
-        .body_clay_id = ui_layout_id_to_clay_id(body_id),
+        .body_clay_id = fl_input_hashed_id(body_id),
         .box = drag_int_resolve_box(&cfg),
         .theme = *theme,
     };
@@ -888,7 +888,7 @@ static void drag_int_disable_item(FlUiCtx* ui, FlLayoutId id, FlWidgetConfig cfg
     if (register_item) {
         ui_item_behavior(id, (FlItemFlags)0, cfg);
     }
-    drag_int_clear_item_capture(ui, ui_layout_id_to_clay_id(id));
+    drag_int_clear_item_capture(ui, fl_input_hashed_id(id));
 }
 
 static void drag_int_release_disabled_state(const DragIntContext* d, UiDragIntState* di) {
@@ -899,7 +899,7 @@ static void drag_int_release_disabled_state(const DragIntContext* d, UiDragIntSt
         drag_int_release_hidden_capture(d->ui, /*schedule_warp=*/true);
     }
     if (drag_int_owns_id(di->edit_widget_id, d->body_clay_id)) {
-        const u32 edit_clay_id = ui_layout_id_to_clay_id(drag_int_edit_id(d->body_clay_id));
+        const u32 edit_clay_id = fl_input_hashed_id(drag_int_edit_id(d->body_clay_id));
         ui_item_release_focus(d->ui, edit_clay_id);
         drag_int_clear_edit_state(di);
     }

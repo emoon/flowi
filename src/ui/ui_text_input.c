@@ -138,7 +138,7 @@ static void handle_keyboard(const TextField* f, FlSignal* signal) {
     const bool clipped = apply_clipboard_actions(f);
 
     signal->text_changed = typed || keyed || clipped;
-    signal->submitted = ui_key_pressed(FlKey_Enter) || ui_key_pressed(FlKey_Kp_Enter);
+    signal->submitted = fl_input_key_pressed(FlKey_Enter) || fl_input_key_pressed(FlKey_Kp_Enter);
     signal->cancelled = ui_action_pressed(f->ctx, FlAction_Cancel);
 }
 
@@ -202,7 +202,7 @@ typedef struct FieldBox {
 
 // The text, or the placeholder while empty, followed by the optional character counter.
 static void render_content(const TextField* f, const FieldBox* box, FlString display) {
-    const FlTextInputState* state = f->state;
+    FlTextInputState* state = f->state;
     const FlTextInputConfig* cfg = f->cfg;
     const struct FlThemeColors* theme = ui_get_theme_colors(f->ctx);
 
@@ -219,7 +219,7 @@ static void render_content(const TextField* f, const FieldBox* box, FlString dis
     }
 
     if (cfg->show_character_count && cfg->max_length > 0) {
-        const u32 count = (u32)utf8_codepoint_count(ui_text_input_get_text(state));
+        const u32 count = (u32)utf8_codepoint_count(fl_text_input_get_text(state));
         const FlString counter = fl_sprintf_arena(f->ctx->render_frame_allocator, "%u/%u", count, cfg->max_length);
         fl_text_styled(counter, (FlTextConfig) { .color = theme->text.secondary, .valign = FlTextVAlign_Center });
     }
@@ -256,7 +256,7 @@ static FieldBox bordered_box(const FlTextInputConfig* cfg) {
 
 // No chrome: the field takes the size of the box it is in, as measured on the previous frame.
 static FieldBox borderless_box(const FlUiCtx* ctx, u32 clay_id) {
-    const FlElementState last = ui_get_element_state_by_id(clay_id);
+    const FlElementState last = fl_input_get_element_state_by_id(clay_id);
     const FlVec2 logical = ui_to_logical(ctx, last.size.x, last.size.y);
     return (FieldBox) {
         .outer_width = sizing_grow(),
@@ -326,7 +326,7 @@ static void open_virtual_keyboard(const TextField* f, FlString label) {
     VirtualKeyboardConfig vk_config = { .max_length = f->cfg->max_length,
                                         .allowed_chars = f->cfg->allowed_chars,
                                         .title = label,
-                                        .initial_text = ui_text_input_get_text(f->state),
+                                        .initial_text = fl_text_input_get_text(f->state),
                                         .show_character_count = f->cfg->max_length > 0,
                                         .password_mode = f->cfg->password_mode,
                                         .initial_page = VK_PAGE_LOWERCASE };
@@ -353,7 +353,7 @@ static void revert_and_unfocus(const TextField* f, FlLayoutId input_id, FlSignal
         state->target_scroll_x = 0.0f;
     }
 
-    ui_item_release_focus(f->ctx, ui_layout_id_to_clay_id(input_id));
+    ui_item_release_focus(f->ctx, fl_input_hashed_id(input_id));
 
     signal->focused = false;
     signal->text_changed = false;
@@ -423,7 +423,7 @@ static void update_focused(const TextField* f, FlString label, FlLayoutId input_
 // The field: focus ring, clipped scrolling content and the cursor.
 static void render_field(const TextField* f, FlLayoutId input_id, bool focused) {
     FlTextInputState* state = f->state;
-    const u32 clay_id = ui_layout_id_to_clay_id(input_id);
+    const u32 clay_id = fl_input_hashed_id(input_id);
     ItemState* item = hashmap_get(&f->ctx->shared->item_state, clay_id);
     const struct FlThemeColors* theme = ui_get_theme_colors(f->ctx);
 
@@ -433,7 +433,7 @@ static void render_field(const TextField* f, FlLayoutId input_id, bool focused) 
     const FlColor border_color = chrome ? ui_apply_focus_border(theme->border.default_color, item, theme) : none;
     const FieldBox box = field_box(f, clay_id);
 
-    const FlString display = text_buffer_display_copy(f->ctx->render_frame_allocator, ui_text_input_get_text(state),
+    const FlString display = text_buffer_display_copy(f->ctx->render_frame_allocator, fl_text_input_get_text(state),
                                                       f->cfg->password_mode);
     const float cursor_x = (focused && state->stb_state) ? cursor_offset(f, display) : 0.0f;
     if (focused) {
@@ -464,7 +464,7 @@ static void render_field(const TextField* f, FlLayoutId input_id, bool focused) 
     }
 }
 
-void ui_text_input_request_focus(FlTextInputState* state, bool select_all) {
+void fl_text_input_request_focus(FlTextInputState* state, bool select_all) {
     state->focus_requested = true;
     state->select_all_requested = select_all;
 }
@@ -481,7 +481,11 @@ static void apply_focus_request(FlTextInputState* state, FlLayoutId input_id) {
     state->select_all_requested = false;
 }
 
-FlSignal ui_text_input(FlString label, FlTextInputState* state, FlTextInputConfig cfg) {
+FlSignal(fl_text_input_show)(FlString label, FlTextInputState* state) {
+    return fl_text_input_show_impl(label, state, (FlTextInputConfig) { 0 });
+}
+
+FlSignal fl_text_input_show_impl(FlString label, FlTextInputState* state, FlTextInputConfig cfg) {
     FlUiCtx* ctx = g_ui_ctx;
     if (!state) {
         return (FlSignal) { 0 };
@@ -500,7 +504,7 @@ FlSignal ui_text_input(FlString label, FlTextInputState* state, FlTextInputConfi
 
     // Text input needs explicit focus when clicked (UI doesn't auto-focus clickable widgets)
     if (signal.clicked) {
-        ctx->focused_id = ui_layout_id_to_clay_id(input_id);
+        ctx->focused_id = fl_input_hashed_id(input_id);
     }
 
     update_focused(&field, label, input_id, &signal);

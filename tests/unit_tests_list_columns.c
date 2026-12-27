@@ -37,7 +37,7 @@ static FlLayoutId lc_id(FlString name, i32 id) {
 }
 
 static FlElementState lc_state(FlString name, i32 id) {
-    return ui_get_element_state_by_id(ui_layout_id_to_clay_id(lc_id(name, id)));
+    return fl_input_get_element_state_by_id(fl_input_hashed_id(lc_id(name, id)));
 }
 
 static void lc_wide_child(void) {
@@ -146,7 +146,7 @@ static LcFrame lc_settle(FlUiCtx* ctx, FlLayoutId list_id, u32 total, LcOpts o) 
 }
 
 static void lc_stamp_hot(FlUiCtx* ctx, FlLayoutId id) {
-    ItemState* it = hashmap_get(&ctx->shared->item_state, ui_layout_id_to_clay_id(id));
+    ItemState* it = hashmap_get(&ctx->shared->item_state, fl_input_hashed_id(id));
     if (it != nullptr) {
         it->state.hot = 1;
     }
@@ -154,7 +154,7 @@ static void lc_stamp_hot(FlUiCtx* ctx, FlLayoutId id) {
 
 // Parks the mouse on the element for two frames, so the hit test has settled on it before a press.
 static void lc_hover(FlUiCtx* ctx, FlLayoutId list, FlLayoutId target) {
-    const FlElementState es = ui_get_element_state_by_id(ui_layout_id_to_clay_id(target));
+    const FlElementState es = fl_input_get_element_state_by_id(fl_input_hashed_id(target));
     ctx->input_state.mouse.x = es.pos.x + 2.0f;
     ctx->input_state.mouse.y = es.pos.y + 5.0f;
     lc_frame(ctx, list, LC_ROWS, (LcOpts) { 0 });
@@ -260,7 +260,7 @@ UTEST(list_columns_ui, dragging_a_header_edge_reports_the_width_from_the_press_w
     const FlLayoutId list = ID("lc_resize");
     lc_settle(ctx, list, LC_ROWS, (LcOpts) { 0 });
     const FlLayoutId handle = lc_id(list.name, -4);
-    const FlElementState hs = ui_get_element_state_by_id(ui_layout_id_to_clay_id(handle));
+    const FlElementState hs = fl_input_get_element_state_by_id(fl_input_hashed_id(handle));
     ASSERT_TRUE_MSG(hs.found, "the resize handle was laid out");
 
     lc_hover(ctx, list, handle);
@@ -326,7 +326,7 @@ UTEST(list_columns_ui, a_hovered_row_names_the_column_under_the_mouse) {
     const FlLayoutId list = ID("lc_cell");
     lc_settle(ctx, list, LC_ROWS, (LcOpts) { 0 });
     const FlLayoutId row = lc_id(list.name, 1);
-    const FlElementState rs = ui_get_element_state_by_id(ui_layout_id_to_clay_id(row));
+    const FlElementState rs = fl_input_get_element_state_by_id(fl_input_hashed_id(row));
     ASSERT_TRUE_MSG(rs.found, "the first row was laid out");
 
     const f32 xs[3] = { 50.0f, 150.0f, 290.0f };
@@ -386,7 +386,7 @@ UTEST(list_columns_ui, a_press_on_the_header_gives_the_list_keyboard_focus) {
     ctx->mouse_pressed_this_frame = true;
     lc_frame(ctx, list, LC_ROWS, (LcOpts) { 0 });
     ctx->mouse_pressed_this_frame = false;
-    ASSERT_EQ_MSG(ui_layout_id_to_clay_id(list), ctx->focused_id, "the header press focuses the list");
+    ASSERT_EQ_MSG(fl_input_hashed_id(list), ctx->focused_id, "the header press focuses the list");
 }
 
 UTEST(list_columns_ui, the_columns_fit_beside_the_scrollbar_at_scale_two) {

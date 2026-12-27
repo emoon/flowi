@@ -1,4 +1,4 @@
-// ui_list marquee (rubber-band) selection tests
+// fl_input_list marquee (rubber-band) selection tests
 
 #include "list/common.h"
 

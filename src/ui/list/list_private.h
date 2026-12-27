@@ -82,7 +82,7 @@ struct FlListContext {
 
     // Current list being emitted (set in begin)
     FlLayoutId current_id;      // Identifies the list container; row ids derive from its name
-    u32 current_clay_id;        // ui_layout_id_to_clay_id(current_id), the key into list_states
+    u32 current_clay_id;        // fl_input_hashed_id(current_id), the key into list_states
     ListRows rows;              // The list's rows, borrowed for this begin->end scope
     FlSelectionSet* set;        // Caller-owned selection storage (nullptr = opt out of auto-apply/highlight)
     u32 emit_pos;               // Auto-tracked emission position of the next row (absolute index)
@@ -90,7 +90,7 @@ struct FlListContext {
     bool suppress_drag_visuals; // config.suppress_drag_visuals this frame (gates the built-in ghost/insertion line)
 
     // Policy toggles resolved at begin (default off = the scoped face's always-multi-select, always-reorderable
-    // behavior). The declarative face (ui_list) sets them from FlListOpts; the scoped begin leaves them off.
+    // behavior). The declarative face (fl_input_list) sets them from FlListOpts; the scoped begin leaves them off.
     bool single_select;   // true: ignore ctrl/shift/marquee/Ctrl+A; plain click replace only (single-selection).
     bool disable_reorder; // true: a row press never arms a drag-reorder gesture.
     i32 (*key_target_row)(i32 cursor_row);

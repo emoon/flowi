@@ -317,13 +317,12 @@ UTEST(tree, rows_indent_by_depth) {
     for_count(i, 3) {
         tree_key(ctx, tree, model, (TreeInput) { 0 });
     }
-    const u32 container_id = ui_layout_id_to_clay_id(list_container_layout_id(tree.name));
+    const u32 container_id = fl_input_hashed_id(list_container_layout_id(tree.name));
     const Clay_ElementData container = Clay_GetElementData((Clay_ElementId) { .id = container_id });
     ASSERT_TRUE_MSG(container.found, "the tree container was laid out");
     for_count(row, sizeof_array(s_open_rows)) {
         const FlLayoutId arrow_id = list_layout_id(tree.name, LIST_ID_TREE_ARROW(row));
-        const Clay_ElementData arrow
-            = Clay_GetElementData((Clay_ElementId) { .id = ui_layout_id_to_clay_id(arrow_id) });
+        const Clay_ElementData arrow = Clay_GetElementData((Clay_ElementId) { .id = fl_input_hashed_id(arrow_id) });
         ASSERT_EQ_MSG(s_open_rows[row].has_children, arrow.found, "only rows with children have an arrow slot");
         if (!arrow.found) {
             continue;
@@ -454,12 +453,12 @@ typedef struct TreeColsFrame {
 
 static FlElementState tree_probe(u32 row, u32 col) {
     FlLayoutId id = { .name = FL_S("tcp"), .id = (i32)(row * 10 + col + 1) };
-    return ui_get_element_state_by_id(ui_layout_id_to_clay_id(id));
+    return fl_input_get_element_state_by_id(fl_input_hashed_id(id));
 }
 
 static FlElementState tree_header_cell(FlLayoutId tree, i32 col) {
     FlLayoutId id = { .name = tree.name, .id = -3 - 2 * col };
-    return ui_get_element_state_by_id(ui_layout_id_to_clay_id(id));
+    return fl_input_get_element_state_by_id(fl_input_hashed_id(id));
 }
 
 static void tree_cells(u32 row) {

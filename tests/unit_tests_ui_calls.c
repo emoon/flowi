@@ -540,8 +540,8 @@ UTEST(hit_clip, an_overflowing_element_takes_input_only_where_it_paints) {
 
     hit_clip_emit(ctx);
 
-    const u32 item_id = ui_layout_id_to_clay_id(ID("hc_item"));
-    Clay_ElementData box = Clay_GetElementData((Clay_ElementId) { .id = ui_layout_id_to_clay_id(ID("hc_clip")) });
+    const u32 item_id = fl_input_hashed_id(ID("hc_item"));
+    Clay_ElementData box = Clay_GetElementData((Clay_ElementId) { .id = fl_input_hashed_id(ID("hc_clip")) });
     Clay_ElementData item = Clay_GetElementData((Clay_ElementId) { .id = item_id });
     ASSERT_TRUE_MSG(box.found && item.found, "the clip container and its child must lay out");
 
@@ -562,15 +562,14 @@ UTEST(hit_clip, an_overflowing_element_takes_input_only_where_it_paints) {
     ASSERT_NE_MSG(item_id, ctx->hot_id, "past the clip it paints nothing, so it must take no input either");
 
     // FlElementState.visible uses the same clip chain: it means inside the clip region, not only on screen.
-    Clay_ElementData hidden_box
-        = Clay_GetElementData((Clay_ElementId) { .id = ui_layout_id_to_clay_id(ID("hc_hidden")) });
+    Clay_ElementData hidden_box = Clay_GetElementData((Clay_ElementId) { .id = fl_input_hashed_id(ID("hc_hidden")) });
     ASSERT_TRUE_MSG(hidden_box.found, "the fully clipped element must still lay out");
     ASSERT_GT_MSG(hidden_box.boundingBox.y, clip_bottom, "it must sit entirely past the clip");
     ASSERT_LT_MSG(hidden_box.boundingBox.y + hidden_box.boundingBox.height, ctx->layout_height,
                   "while its own rect stays on screen, where the screen test alone would call it visible");
 
-    FlElementState hidden = ui_get_element_state(ID("hc_hidden"));
-    FlElementState shown = ui_get_element_state(ID("hc_item"));
+    FlElementState hidden = fl_input_get_element_state(ID("hc_hidden"));
+    FlElementState shown = fl_input_get_element_state(ID("hc_item"));
     ASSERT_TRUE_MSG(hidden.found && shown.found, "both elements must report state");
     ASSERT_FALSE_MSG(hidden.visible, "an element the clip chain cuts away entirely is not visible");
     ASSERT_TRUE_MSG(shown.visible, "an element that survives the clip in part stays visible");
@@ -608,7 +607,7 @@ UTEST(hit_clip, a_background_and_clip_update_the_item_once_per_frame) {
     Clay_SetLayoutDimensions((Clay_Dimensions) { .width = 400.0f, .height = 400.0f });
 
     hit_once_emit(ctx);
-    const u32 item_id = ui_layout_id_to_clay_id(ID("ho_item"));
+    const u32 item_id = fl_input_hashed_id(ID("ho_item"));
     ItemState* item = hashmap_get(&ctx->shared->item_state, item_id);
     ASSERT_TRUE_MSG(item != nullptr, "the behavior call must create the item");
     ASSERT_FALSE(item->state.focused);
@@ -661,7 +660,7 @@ UTEST(hit_clip, an_element_with_an_overlay_color_still_takes_hover) {
     Clay_SetLayoutDimensions((Clay_Dimensions) { .width = 400.0f, .height = 400.0f });
 
     hit_overlay_emit(ctx);
-    const u32 item_id = ui_layout_id_to_clay_id(ID("hov_item"));
+    const u32 item_id = fl_input_hashed_id(ID("hov_item"));
     Clay_ElementData box = Clay_GetElementData((Clay_ElementId) { .id = item_id });
     ASSERT_TRUE_MSG(box.found, "the overlaid element must lay out");
 
@@ -729,9 +728,8 @@ UTEST(hit_clip, a_push_past_the_stack_capacity_does_not_pop_a_live_clip) {
 
     hit_clip_deep_emit(ctx);
 
-    const u32 item_id = ui_layout_id_to_clay_id(ID("hc_deep_item"));
-    Clay_ElementData limit
-        = Clay_GetElementData((Clay_ElementId) { .id = ui_layout_id_to_clay_id(ID("hc_deep_limit")) });
+    const u32 item_id = fl_input_hashed_id(ID("hc_deep_item"));
+    Clay_ElementData limit = Clay_GetElementData((Clay_ElementId) { .id = fl_input_hashed_id(ID("hc_deep_limit")) });
     Clay_ElementData item = Clay_GetElementData((Clay_ElementId) { .id = item_id });
     ASSERT_TRUE_MSG(limit.found && item.found, "the deep nest must lay out");
 
@@ -792,7 +790,7 @@ static void emit_capacity_stress_frame(FlUiCtx* ctx, u32 element_pairs, u32 clip
 }
 
 static bool element_is_laid_out(FlLayoutId id) {
-    Clay_ElementData data = Clay_GetElementData((Clay_ElementId) { .id = ui_layout_id_to_clay_id(id) });
+    Clay_ElementData data = Clay_GetElementData((Clay_ElementId) { .id = fl_input_hashed_id(id) });
     return data.found && data.boundingBox.width > 0.0f && data.boundingBox.height > 0.0f;
 }
 

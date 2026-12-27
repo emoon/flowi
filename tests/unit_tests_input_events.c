@@ -222,28 +222,29 @@ UTEST(input, new_context_gamepads_start_at_default_dead_zone) {
     ui_destroy(ctx);
 }
 
-// ui_keyboard_modifiers() returns the raw keyboard modifier bitmask the input layer holds (Shift=1, Ctrl=2,
+// fl_input_keyboard_modifiers() returns the raw keyboard modifier bitmask the input layer holds (Shift=1, Ctrl=2,
 // Alt=4, Super=8). The bare render fixture has no key pump, so the bits are written straight onto the context.
 UTEST(input, modifiers_readback) {
     FlUiCtx* ctx = render_fixture_get();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
     canvas_fixture_reset(ctx);
 
-    // ui_keyboard_modifiers() reads the global context. One frame binds s_ctx to this fixture, and the binding
+    // fl_input_keyboard_modifiers() reads the global context. One frame binds s_ctx to this fixture, and the binding
     // outlasts the frame.
     ui_update_begin(ctx);
     ui_update_end(ctx, 1.0f / 60.0f);
 
     ctx->input_state.keyboard.modifiers = FlKeyModifier_Shift;
-    ASSERT_TRUE_MSG((ui_keyboard_modifiers() & FlKeyModifier_Shift) != 0, "Shift bit reads back");
-    ASSERT_EQ_MSG((int)(ui_keyboard_modifiers() & FlKeyModifier_Control), 0, "Ctrl absent when only Shift is held");
+    ASSERT_TRUE_MSG((fl_input_keyboard_modifiers() & FlKeyModifier_Shift) != 0, "Shift bit reads back");
+    ASSERT_EQ_MSG((int)(fl_input_keyboard_modifiers() & FlKeyModifier_Control), 0,
+                  "Ctrl absent when only Shift is held");
 
     ctx->input_state.keyboard.modifiers = FlKeyModifier_Control;
-    ASSERT_TRUE_MSG((ui_keyboard_modifiers() & FlKeyModifier_Control) != 0, "Ctrl bit reads back");
-    ASSERT_EQ_MSG((int)(ui_keyboard_modifiers() & FlKeyModifier_Shift), 0, "Shift absent when only Ctrl is held");
+    ASSERT_TRUE_MSG((fl_input_keyboard_modifiers() & FlKeyModifier_Control) != 0, "Ctrl bit reads back");
+    ASSERT_EQ_MSG((int)(fl_input_keyboard_modifiers() & FlKeyModifier_Shift), 0, "Shift absent when only Ctrl is held");
 
     ctx->input_state.keyboard.modifiers = FlKeyModifier_Shift | FlKeyModifier_Control;
-    u32 mods = ui_keyboard_modifiers();
+    u32 mods = fl_input_keyboard_modifiers();
     ASSERT_TRUE_MSG((mods & FlKeyModifier_Shift) && (mods & FlKeyModifier_Control), "Shift and Ctrl both read back");
     ASSERT_EQ_MSG((int)mods, (int)(FlKeyModifier_Shift | FlKeyModifier_Control), "exact union, no stray modifier bits");
 
@@ -334,9 +335,9 @@ UTEST(input, click_count_window_is_per_gap) {
     canvas_fixture_reset(ctx);
 }
 
-// ui_mouse_pressed and ui_mouse_released read the context's per-frame edge snapshot
+// fl_input_mouse_pressed and fl_input_mouse_released read the context's per-frame edge snapshot
 // (mouse_buttons_*_this_frame, captured before ui_input_update clears the raw buttons_pressed and
-// buttons_released arrays). ui_mouse_down reads the level in input_state.mouse.buttons[]. Buttons are global and
+// buttons_released arrays). fl_input_mouse_down reads the level in input_state.mouse.buttons[]. Buttons are global and
 // not routed, so the bare render fixture writes the context fields directly.
 UTEST(input, mouse_button_readback) {
     FlUiCtx* ctx = render_fixture_get();
@@ -355,22 +356,22 @@ UTEST(input, mouse_button_readback) {
 
     ctx->mouse_buttons_pressed_this_frame[FlMouseButton_Left] = true;
     mouse->buttons[FlMouseButton_Left] = true;
-    ASSERT_TRUE_MSG(ui_mouse_pressed(FlMouseButton_Left), "Left press edge reads back");
-    ASSERT_TRUE_MSG(ui_mouse_down(FlMouseButton_Left), "Left held level reads back");
-    ASSERT_FALSE_MSG(ui_mouse_released(FlMouseButton_Left), "Left not released on the press frame");
+    ASSERT_TRUE_MSG(fl_input_mouse_pressed(FlMouseButton_Left), "Left press edge reads back");
+    ASSERT_TRUE_MSG(fl_input_mouse_down(FlMouseButton_Left), "Left held level reads back");
+    ASSERT_FALSE_MSG(fl_input_mouse_released(FlMouseButton_Left), "Left not released on the press frame");
 
-    const bool right_pressed = ui_mouse_pressed(FlMouseButton_Right);
+    const bool right_pressed = fl_input_mouse_pressed(FlMouseButton_Right);
     ASSERT_FALSE_MSG(right_pressed, "Right press absent when only Left is pressed");
-    ASSERT_FALSE_MSG(ui_mouse_down(FlMouseButton_Right), "Right held absent when only Left is held");
+    ASSERT_FALSE_MSG(fl_input_mouse_down(FlMouseButton_Right), "Right held absent when only Left is held");
 
     ctx->mouse_buttons_pressed_this_frame[FlMouseButton_Left] = false;
-    ASSERT_FALSE_MSG(ui_mouse_pressed(FlMouseButton_Left), "press edge is one frame only");
-    ASSERT_TRUE_MSG(ui_mouse_down(FlMouseButton_Left), "Left stays held after the press edge");
+    ASSERT_FALSE_MSG(fl_input_mouse_pressed(FlMouseButton_Left), "press edge is one frame only");
+    ASSERT_TRUE_MSG(fl_input_mouse_down(FlMouseButton_Left), "Left stays held after the press edge");
 
     mouse->buttons[FlMouseButton_Left] = false;
     ctx->mouse_buttons_released_this_frame[FlMouseButton_Left] = true;
-    ASSERT_TRUE_MSG(ui_mouse_released(FlMouseButton_Left), "Left release edge reads back");
-    ASSERT_FALSE_MSG(ui_mouse_down(FlMouseButton_Left), "Left no longer held after release");
+    ASSERT_TRUE_MSG(fl_input_mouse_released(FlMouseButton_Left), "Left release edge reads back");
+    ASSERT_FALSE_MSG(fl_input_mouse_down(FlMouseButton_Left), "Left no longer held after release");
 
     // A fast click: pressed and released both set in one frame.
     memset(mouse->buttons, 0, sizeof(mouse->buttons));
@@ -378,12 +379,12 @@ UTEST(input, mouse_button_readback) {
     memset(ctx->mouse_buttons_released_this_frame, 0, sizeof(ctx->mouse_buttons_released_this_frame));
     ctx->mouse_buttons_pressed_this_frame[FlMouseButton_Middle] = true;
     ctx->mouse_buttons_released_this_frame[FlMouseButton_Middle] = true;
-    ASSERT_TRUE_MSG(ui_mouse_pressed(FlMouseButton_Middle), "tap: pressed set");
-    ASSERT_TRUE_MSG(ui_mouse_released(FlMouseButton_Middle), "tap: released set in the same frame");
+    ASSERT_TRUE_MSG(fl_input_mouse_pressed(FlMouseButton_Middle), "tap: pressed set");
+    ASSERT_TRUE_MSG(fl_input_mouse_released(FlMouseButton_Middle), "tap: released set in the same frame");
 
-    const bool count_button_pressed = ui_mouse_pressed((FlMouseButton)FlMouseButton_Count);
+    const bool count_button_pressed = fl_input_mouse_pressed((FlMouseButton)FlMouseButton_Count);
     ASSERT_FALSE_MSG(count_button_pressed, "out-of-range button reads false");
-    ASSERT_FALSE_MSG(ui_mouse_down((FlMouseButton)-1), "negative button index reads false");
+    ASSERT_FALSE_MSG(fl_input_mouse_down((FlMouseButton)-1), "negative button index reads false");
 
     canvas_fixture_reset(ctx);
 }
@@ -549,12 +550,12 @@ static void expect_popup_and_input_at_scale(int* utest_result, FlUiCtx* ctx, flo
     fl_popup_end();
     ui_update_end(ctx, 1.0f / 60.0f);
 
-    FlElementState point_card = ui_get_element_state(FL_ID("hidpi_popup_card"));
+    FlElementState point_card = fl_input_get_element_state(FL_ID("hidpi_popup_card"));
     EXPECT_TRUE(point_card.found);
     EXPECT_NEAR(64.0f * scale_x, point_card.pos.x, 1e-2f);
     EXPECT_NEAR(48.0f * scale_y, point_card.pos.y, 1e-2f);
 
-    FlElementState anchored_card = ui_get_element_state(FL_ID("hidpi_anchored_card"));
+    FlElementState anchored_card = fl_input_get_element_state(FL_ID("hidpi_anchored_card"));
     EXPECT_TRUE(anchored_card.found);
     EXPECT_NEAR(12.0f * scale_x, anchored_card.pos.x, 1e-2f);
     EXPECT_NEAR(36.0f * scale_y, anchored_card.pos.y, 1e-2f);
@@ -623,7 +624,7 @@ UTEST(input, offscreen_clip_retains_scissor_for_onscreen_transparent_child) {
         ui_update_end(ctx, 1.0f / 60.0f);
     }
 
-    FlElementState child = ui_get_element_state(FL_ID("escaped_child"));
+    FlElementState child = fl_input_get_element_state(FL_ID("escaped_child"));
     EXPECT_TRUE(child.found);
     EXPECT_FALSE_MSG(child.visible, "child of offscreen clip container must remain clipped");
     EXPECT_FALSE_MSG(child.hot, "child of offscreen clip container must not steal hover");
@@ -663,8 +664,8 @@ UTEST(input, transparent_item_hit_and_scissor_edge_rejection) {
         ui_update_end(ctx, 1.0f / 60.0f);
     }
 
-    FlElementState above = ui_get_element_state(FL_ID("above_edge"));
-    FlElementState at_edge = ui_get_element_state(FL_ID("at_edge"));
+    FlElementState above = fl_input_get_element_state(FL_ID("above_edge"));
+    FlElementState at_edge = fl_input_get_element_state(FL_ID("at_edge"));
     EXPECT_TRUE(above.found);
     EXPECT_TRUE(above.visible);
     EXPECT_TRUE(at_edge.found);

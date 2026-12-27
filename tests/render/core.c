@@ -271,7 +271,7 @@ UTEST(render, modal_scope) {
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
 
     const FlLayoutId scope_id = FL_ID("render_modal_scope");
-    const u32 scope_hash = ui_layout_id_to_clay_id(scope_id);
+    const u32 scope_hash = fl_input_hashed_id(scope_id);
     const u32 prior_focus = 0xABCD1234u;
 
     // A non-zero popup_focus_scope_id would make fl_modal_begin_frame skip the save.
@@ -403,8 +403,8 @@ UTEST(render, tracked_single_word_element_width_matches_the_painted_extent) {
 static void focus_idle_frame(FlUiCtx* ctx) {
     ui_update_begin(ctx);
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
-        ui_button(FL_S("idle_first"));
-        ui_button(FL_S("idle_second"));
+        fl_button(FL_S("idle_first"));
+        fl_button(FL_S("idle_second"));
     }
     ui_update_end(ctx, 1.0f / 60.0f);
 }
@@ -417,7 +417,7 @@ UTEST(render, idle_frame_leaves_the_keyboard_ring_unclaimed) {
     ui_set_scale(1.0f, 1.0f);
     render_use_default_font(ctx, 3);
 
-    const u32 first_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("idle_first"), .id = 0 });
+    const u32 first_id = fl_input_hashed_id((FlLayoutId) { .name = FL_S("idle_first"), .id = 0 });
 
     ctx->focused_id = 0;
     ctx->last_focused_id = 0;
@@ -432,8 +432,8 @@ UTEST(render, idle_frame_leaves_the_keyboard_ring_unclaimed) {
     ui_update_begin(ctx);
     ctx->nav_next_pressed = true; // set after begin, like the directional flags the tab bar consumes
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
-        ui_button(FL_S("idle_first"));
-        ui_button(FL_S("idle_second"));
+        fl_button(FL_S("idle_first"));
+        fl_button(FL_S("idle_second"));
     }
     ui_update_end(ctx, 1.0f / 60.0f);
     ctx->nav_next_pressed = false;
@@ -460,7 +460,7 @@ static void render_popup_frame(FlUiCtx* ctx, FlLayoutId id, bool emit_popup) {
         if (emit_popup) {
             ui_popup(id, .anchor = FlPopupAnchor_Point, .point = { 10.0f, 10.0f }, .auto_close = false,
                      .capture_input = true) {
-                ui_button(FL_S("popup_inner_btn"));
+                fl_button(FL_S("popup_inner_btn"));
             }
         }
     }
@@ -486,7 +486,7 @@ static void render_nested_popup_frame(FlUiCtx* ctx, FlLayoutId outer_id, FlLayou
                  .capture_input = true) {
             ui_popup(inner_id, .anchor = FlPopupAnchor_Point, .point = { 30.0f, 30.0f }, .auto_close = false,
                      .capture_input = true) {
-                ui_button(FL_S("popup_nested_btn"));
+                fl_button(FL_S("popup_nested_btn"));
             }
         }
     }
@@ -497,7 +497,7 @@ static void render_modal_only_frame(FlUiCtx* ctx, FlLayoutId modal_scope) {
     ui_update_begin(ctx);
     fl_modal_begin_frame(modal_scope);
     fl_modal_begin(modal_scope);
-    ui_button(FL_S("modal_ok_btn"));
+    fl_button(FL_S("modal_ok_btn"));
     fl_modal_end();
     ui_update_end(ctx, 1.0f / 60.0f);
 }
@@ -516,7 +516,7 @@ UTEST(render, unemitted_non_modal_popup_and_menu_scopes_auto_release) {
     const FlLayoutId popup_a = FL_ID("auto_release_popup_a");
     const FlLayoutId popup_b = FL_ID("auto_release_popup_b");
     const FlLayoutId popup_c = FL_ID("auto_release_popup_c");
-    const u32 scope_a = ui_layout_id_to_clay_id(popup_a);
+    const u32 scope_a = fl_input_hashed_id(popup_a);
 
     render_popup_frame(ctx, popup_a, true);
     ASSERT_EQ_MSG(ctx->popup_focus_scope_id, scope_a, "popup A arms its focus scope");
@@ -532,7 +532,7 @@ UTEST(render, unemitted_non_modal_popup_and_menu_scopes_auto_release) {
                   "emitting unrelated nested popups B/C without A still releases stale scope A at frame end");
 
     const FlLayoutId menu_id = FL_ID("auto_release_menu");
-    const u32 menu_scope = ui_layout_id_to_clay_id(menu_id);
+    const u32 menu_scope = fl_input_hashed_id(menu_id);
     fl_menu_open(menu_id, (FlVec2) { 20.0f, 20.0f });
     render_context_menu_frame(ctx, menu_id, true);
     ASSERT_EQ_MSG(ctx->popup_focus_scope_id, menu_scope, "context menu arms its focus scope");
@@ -544,7 +544,7 @@ UTEST(render, unemitted_non_modal_popup_and_menu_scopes_auto_release) {
 
     // Modal opening over an omitted popup releases the stale popup scope and arms the modal on the next frame.
     const FlLayoutId modal_scope = FL_ID("auto_release_modal");
-    const u32 modal_scope_hash = ui_layout_id_to_clay_id(modal_scope);
+    const u32 modal_scope_hash = fl_input_hashed_id(modal_scope);
     render_popup_frame(ctx, popup_a, true);
     ASSERT_EQ_MSG(ctx->popup_focus_scope_id, scope_a, "popup A owns focus before modal opens");
     render_modal_only_frame(ctx, modal_scope);
@@ -589,8 +589,8 @@ UTEST(render, modal_empty_layout_id_is_noop) {
 }
 
 static void assert_id_pair_laid_out(int* utest_result, FlLayoutId a, FlLayoutId b, const char* kind) {
-    const u32 ha = ui_layout_id_to_clay_id(a);
-    const u32 hb = ui_layout_id_to_clay_id(b);
+    const u32 ha = fl_input_hashed_id(a);
+    const u32 hb = fl_input_hashed_id(b);
     ASSERT_NE_MSG(ha, hb, kind);
     Clay_ElementData da = Clay_GetElementData((Clay_ElementId) { .id = ha });
     Clay_ElementData db = Clay_GetElementData((Clay_ElementId) { .id = hb });
@@ -622,19 +622,19 @@ UTEST(render, widget_config_id_index_disambiguates_colliding_labels) {
 
     ui_update_begin(ctx);
     ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }, .direction = LayoutDirection_TopToBottom) {
-        ui_button_impl(FL_S("Apply"), (FlWidgetConfig) { .id_index = 1 });
-        ui_button_impl(FL_S("Apply"), (FlWidgetConfig) { .id_index = 2 });
-        ui_checkbox_impl(FL_S("Flag"), &checked_a, (FlCheckboxConfig) { .widget = { .id_index = 1 } });
-        ui_checkbox_impl(FL_S("Flag"), &checked_b, (FlCheckboxConfig) { .widget = { .id_index = 2 } });
-        ui_text_input(FL_S("Name"), &ti_a, (FlTextInputConfig) { .widget = { .id_index = 1 } });
-        ui_text_input(FL_S("Name"), &ti_b, (FlTextInputConfig) { .widget = { .id_index = 2 } });
-        ui_scrollbar_impl(
+        fl_button_impl(FL_S("Apply"), (FlWidgetConfig) { .id_index = 1 });
+        fl_button_impl(FL_S("Apply"), (FlWidgetConfig) { .id_index = 2 });
+        fl_checkbox_impl(FL_S("Flag"), &checked_a, (FlCheckboxConfig) { .widget = { .id_index = 1 } });
+        fl_checkbox_impl(FL_S("Flag"), &checked_b, (FlCheckboxConfig) { .widget = { .id_index = 2 } });
+        fl_text_input_show_impl(FL_S("Name"), &ti_a, (FlTextInputConfig) { .widget = { .id_index = 1 } });
+        fl_text_input_show_impl(FL_S("Name"), &ti_b, (FlTextInputConfig) { .widget = { .id_index = 2 } });
+        fl_scrollbar_impl(
             &sb_a, (FlScrollbarConfig) { .max = 100.0f, .widget = { .id_override = FL_S("sb"), .id_index = 1 } });
-        ui_scrollbar_impl(
+        fl_scrollbar_impl(
             &sb_b, (FlScrollbarConfig) { .max = 100.0f, .widget = { .id_override = FL_S("sb"), .id_index = 2 } });
-        ui_dropdown_impl(FL_S("Mode"), &dd_open_a, opts, 2, &dd_sel_a,
+        fl_dropdown_impl(FL_S("Mode"), &dd_open_a, opts, 2, &dd_sel_a,
                          (FlDropdownConfig) { .widget = { .id_index = 1 } });
-        ui_dropdown_impl(FL_S("Mode"), &dd_open_b, opts, 2, &dd_sel_b,
+        fl_dropdown_impl(FL_S("Mode"), &dd_open_b, opts, 2, &dd_sel_b,
                          (FlDropdownConfig) { .widget = { .id_index = 2 } });
     }
     ui_update_end(ctx, 1.0f / 60.0f);
@@ -808,11 +808,11 @@ UTEST(render, layout_checkpoint_unwinds_submenu_menubar_dock_and_same_depth) {
 
     // Frame 1: expanded menu + submenu unwind inside parent menu, plus same-depth sibling unwind.
     const FlLayoutId menu_id = ID("cp_menu");
-    const u32 menu_scope = ui_layout_id_to_clay_id(menu_id);
+    const u32 menu_scope = fl_input_hashed_id(menu_id);
     ctx->shared->menu.active = true;
     ctx->shared->menu.owner_scope_id = menu_scope;
     ctx->shared->menu.depth = 2;
-    ctx->shared->menu.levels[0].expanded_child_id = ui_layout_id_to_clay_id(ID_INT("Sub", ui_menu_row_id_seed(0, 0)));
+    ctx->shared->menu.levels[0].expanded_child_id = fl_input_hashed_id(ID_INT("Sub", ui_menu_row_id_seed(0, 0)));
 
     ui_update_begin(ctx);
     fl_layout_start(ID("cp_menu_root"));
@@ -846,7 +846,7 @@ UTEST(render, layout_checkpoint_unwinds_submenu_menubar_dock_and_same_depth) {
 
     // Frame 2: menubar with active dropdown + unclosed dock panel.
     const FlLayoutId bar_id = ID("cp_menubar");
-    const u32 bar_scope = ui_layout_id_to_clay_id(bar_id);
+    const u32 bar_scope = fl_input_hashed_id(bar_id);
     ctx->shared->menu.active = true;
     ctx->shared->menu.owner_scope_id = bar_scope;
     ctx->shared->menu.depth = 1;
@@ -884,7 +884,7 @@ UTEST(render, layout_checkpoint_focus_restore_modal_close_and_context_menu) {
 
     // 1. Fresh modal with focused child restores host focused_id on unwind.
     ui_update_begin(ctx);
-    const u32 host_btn_id = ui_layout_id_to_clay_id(ID("cp_host_focus"));
+    const u32 host_btn_id = fl_input_hashed_id(ID("cp_host_focus"));
     ctx->focused_id = host_btn_id;
     const FlLayoutCheckpoint cp_focus = fl_layout_checkpoint();
     fl_modal_begin(ID("cp_focus_modal"));
@@ -914,7 +914,7 @@ UTEST(render, layout_checkpoint_focus_restore_modal_close_and_context_menu) {
 
     // 3. Context menu opened after checkpoint and unwound restores focus scope so host widgets are not blocked.
     const FlLayoutId menu_id = ID("cp_ctx_menu");
-    const u32 menu_scope = ui_layout_id_to_clay_id(menu_id);
+    const u32 menu_scope = fl_input_hashed_id(menu_id);
     ctx->shared->menu.active = true;
     ctx->shared->menu.owner_scope_id = menu_scope;
     ctx->shared->menu.depth = 1;

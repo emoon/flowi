@@ -764,8 +764,8 @@ static void check_text_fractional_spacing(int* utest_result, FlUiCtx* ctx, FlFon
     ui_update_end(ctx, 1.0f / 60.0f);
     FlRect lt0 = { 0 };
     FlRect lt1 = { 0 };
-    ASSERT_TRUE_MSG(ui_get_element_layout_rect(ui_layout_id_to_clay_id(ID("lt_plain")), &lt0)
-                        && ui_get_element_layout_rect(ui_layout_id_to_clay_id(ID("lt_spaced")), &lt1),
+    ASSERT_TRUE_MSG(ui_get_element_layout_rect(fl_input_hashed_id(ID("lt_plain")), &lt0)
+                        && ui_get_element_layout_rect(fl_input_hashed_id(ID("lt_spaced")), &lt1),
                     "laid-out text containers measured");
     ASSERT_NEAR_MSG((double)(lt1.w - lt0.w), 2.0, 0.1,
                     "laid-out text scales letterSpacing by text_scale * pixel_aspect (u16-snapped in Clay)");

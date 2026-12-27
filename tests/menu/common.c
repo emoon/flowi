@@ -32,7 +32,7 @@ void menu_frame(void* user_data) {
 
 // The center of the laid-out item with this id, or false if it has no size yet.
 bool menu_item_state_center(FlUiCtx* ctx, FlLayoutId id, i32* out_cx, i32* out_cy) {
-    ItemState* item = hashmap_get(&ctx->shared->item_state, ui_layout_id_to_clay_id(id));
+    ItemState* item = hashmap_get(&ctx->shared->item_state, fl_input_hashed_id(id));
     if (!item || item->state.size.x <= 0.0f) {
         return false;
     }

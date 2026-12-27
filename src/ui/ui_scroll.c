@@ -14,6 +14,7 @@
 #include "ui_tokens.h"
 #include "ui_variant_helpers.h"
 #include "ui_widget_internal.h"
+#include <flowi/ui/scrollbar.h>
 #include "wheel_scope.h"
 
 // Smooth scroll lerp factor: the shared scroll_core default (higher = faster)
@@ -66,7 +67,7 @@ static FlVec2 calculate_max_scroll(FlVec2 content_size, FlVec2 viewport_size) {
 // in _begin).
 
 static bool get_element_bounds(u32 element_id, FlVec2* out_pos, FlVec2* out_size) {
-    FlElementState state = ui_get_element_state_by_id(element_id);
+    FlElementState state = fl_input_get_element_state_by_id(element_id);
     if (!state.found) {
         return false;
     }
@@ -80,7 +81,7 @@ static f32 scroll_axis_scale(const FlUiCtx* ctx, bool is_vertical) {
 }
 
 static void handle_mouse_wheel(ScrollAreaState* state, FlVec2 max_scroll, f32 scroll_speed, bool smooth_scroll) {
-    FlVec2 wheel = ui_get_mouse_wheel();
+    FlVec2 wheel = fl_input_mouse_wheel();
     if (wheel.x == 0.0f && wheel.y == 0.0f) {
         return;
     }
@@ -220,7 +221,7 @@ static FlSignal scrollbar_on_track(float* value, FlScrollbarConfig cfg, Scrollba
     FlLayoutId scrollbar_id = scrollbar_layout_id(&cfg, value);
     FlSignal signal = ui_item_behavior(scrollbar_id, scrollbar_item_flags(&cfg), cfg.widget);
 
-    ItemState* item = hashmap_get(&ctx->shared->item_state, ui_layout_id_to_clay_id(scrollbar_id));
+    ItemState* item = hashmap_get(&ctx->shared->item_state, fl_input_hashed_id(scrollbar_id));
     if (item == nullptr) {
         return signal;
     }
@@ -264,7 +265,7 @@ static FlSignal scrollbar_on_track(float* value, FlScrollbarConfig cfg, Scrollba
     return signal;
 }
 
-FlSignal ui_scrollbar_impl(float* value, FlScrollbarConfig cfg) {
+FlSignal fl_scrollbar_impl(float* value, FlScrollbarConfig cfg) {
     return scrollbar_on_track(value, cfg, (ScrollbarTrack) { 0 });
 }
 
@@ -277,7 +278,7 @@ static bool overlay_bar_shown(const FlUiCtx* ctx, u32 owner_id, FlScrollbarDispl
     if (mode != FlScrollbarDisplayMode_Auto) {
         return mode == FlScrollbarDisplayMode_Always;
     }
-    const ItemState* bar = hashmap_get(&ctx->shared->item_state, ui_layout_id_to_clay_id(bar_id));
+    const ItemState* bar = hashmap_get(&ctx->shared->item_state, fl_input_hashed_id(bar_id));
     return wheel_scope_hovered(ctx, owner_id) || (bar != nullptr && bar->state.active);
 }
 
@@ -420,7 +421,7 @@ static bool scroll_area_has_bar(const FlScrollAreaConfig* config) {
 void fl_scroll_area_begin(FlLayoutId id, FlScrollAreaConfig config) {
     FlUiCtx* ctx = g_ui_ctx;
 
-    u32 element_id = ui_layout_id_to_clay_id(id);
+    u32 element_id = fl_input_hashed_id(id);
     bool owns_wheel = wheel_scope_owns_wheel(ctx, element_id);
     wheel_scope_begin_untracked(ctx, element_id, true);
 
@@ -549,7 +550,7 @@ static u32 widget_scroll_area_id(FlUiCtx* ctx, u32 widget_clay_id) {
 bool ui_is_widget_visible(FlLayoutId widget_id) {
     FlUiCtx* ctx = g_ui_ctx;
 
-    u32 id = ui_layout_id_to_clay_id(widget_id);
+    u32 id = fl_input_hashed_id(widget_id);
     u32 scroll_area_id = widget_scroll_area_id(ctx, id);
     if (scroll_area_id == 0) {
         return true; // Not in a scroll area = always visible
@@ -711,7 +712,7 @@ static void scroll_to_widget_internal(u32 widget_clay_id, FlScrollToOptions opts
 }
 
 void ui_scroll_to_widget_ex(FlLayoutId widget_id, FlScrollToOptions opts) {
-    u32 id = ui_layout_id_to_clay_id(widget_id);
+    u32 id = fl_input_hashed_id(widget_id);
     scroll_to_widget_internal(id, opts);
 }
 

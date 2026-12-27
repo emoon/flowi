@@ -260,7 +260,7 @@ UTEST(dock_workspace, drop_resolution_is_logical_px_under_zoom) {
 
     DockFixture st = { 0 };
     DOCK_RUN_FRAMES(app, st, st, dock_tab_header_frame, 1);
-    ASSERT_NEAR_MSG(ui_get_scale(), 2.0f, 1e-4f, "the zoom composed into the UI scale");
+    ASSERT_NEAR_MSG(fl_input_get_scale(), 2.0f, 1e-4f, "the zoom composed into the UI scale");
     FlDockTree* tree = st.ws->tree;
 
     ASSERT_TRUE_MSG(dock_press_tab(DOCK_RIG(app, &st, dock_tab_header_frame), &st, tree->root->id, 1u),

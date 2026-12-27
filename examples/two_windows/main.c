@@ -49,7 +49,7 @@ static void window_frame(void* user_data) {
         fl_text_styled(fl_frame_str(st->title, strlen(st->title)), .valign = FlTextVAlign_Center,
                        .color = ui_color(235, 235, 245, 255));
 
-        if (ui_button(FL_S("Click me"), .color = st->accent).clicked) {
+        if (fl_button(FL_S("Click me"), .color = st->accent).clicked) {
             st->clicks++;
         }
 

@@ -397,57 +397,58 @@ static void gallery_menubar(GalleryState* g) {
 static void gallery_basic_sections(GalleryState* g) {
     GALLERY_SECTION {
         gallery_section_header(FL_S("Button"));
-        ui_button(FL_S("Click me"));
+        fl_button(FL_S("Click me"));
         const int clen = snprintf(g->clicked_buf, sizeof(g->clicked_buf), "Clicked %d times", g->clicks);
         fl_text_emit((FlString) { .data = g->clicked_buf, .length = (u32)clen });
     }
     GALLERY_SECTION {
         gallery_section_header(FL_S("Checkbox"));
-        ui_checkbox(FL_S("Enable feature"), &g->checkbox);
+        fl_checkbox(FL_S("Enable feature"), &g->checkbox);
     }
     GALLERY_SECTION {
         gallery_section_header(FL_S("Switch"));
-        ui_switch(FL_S("Enable notifications"), &g->toggle);
+        fl_switch(FL_S("Enable notifications"), &g->toggle);
     }
     GALLERY_SECTION {
         gallery_section_header(FL_S("Radio group"));
         FlString options[] = { FL_S("Low"), FL_S("Medium"), FL_S("High") };
-        ui_radio_group(options, (int)sizeof_array(options), &g->radio_choice);
+        fl_radio_group(options, (int)sizeof_array(options), &g->radio_choice);
     }
 }
 
 static void gallery_input_sections(GalleryState* g) {
     GALLERY_SECTION {
         gallery_section_header(FL_S("Slider"));
-        ui_slider_float(FL_S("Volume"), &g->volume, 0.0f, 1.0f);
-        ui_slider_int(FL_S("Count"), &g->count, 0, 10);
+        fl_slider_float(FL_S("Volume"), &g->volume, 0.0f, 1.0f);
+        fl_slider_int(FL_S("Count"), &g->count, 0, 10);
     }
     GALLERY_SECTION {
         gallery_section_header(FL_S("Progress bar"));
-        ui_progress_bar(g->volume);
+        fl_progress_bar(g->volume);
     }
     GALLERY_SECTION {
         gallery_section_header(FL_S("Dropdown"));
         FlString options[] = { FL_S("Low"), FL_S("Medium"), FL_S("High") };
-        ui_dropdown(FL_S("Quality"), &g->dropdown_open, options, (int)sizeof_array(options), &g->dropdown_choice);
+        fl_dropdown(FL_S("Quality"), &g->dropdown_open, options, (int)sizeof_array(options), &g->dropdown_choice,
+                    .show_cancel = true);
     }
     GALLERY_SECTION {
         gallery_section_header(FL_S("Tab bar"));
         FlString tabs[] = { FL_S("General"), FL_S("Audio"), FL_S("Video") };
-        ui_tab_bar(tabs, (int)sizeof_array(tabs), &g->tab);
+        fl_tab_bar(tabs, (int)sizeof_array(tabs), &g->tab);
     }
 }
 
 static void gallery_overlay_sections(void) {
     GALLERY_SECTION {
         gallery_section_header(FL_S("Tooltip"));
-        ui_button(FL_S("Hover for a tip"));
+        fl_button(FL_S("Hover for a tip"));
         ui_tooltip(ID("Hover for a tip"), FL_S("Tooltips reveal after a short hover-dwell."));
     }
     GALLERY_SECTION {
         gallery_section_header(FL_S("Message box"));
-        ui_button(FL_S("Show alert"));
-        ui_button(FL_S("Show confirm"));
+        fl_button(FL_S("Show alert"));
+        fl_button(FL_S("Show confirm"));
     }
     GALLERY_SECTION {
         gallery_section_header(FL_S("Context menu"));
@@ -486,8 +487,8 @@ static void gallery_list_sections(GalleryState* g) {
         gallery_section_header(FL_S("List (declarative)"));
         ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_fixed(150) },
                        .direction = LayoutDirection_TopToBottom) {
-            ui_list(ID("gallery_decl_list"), s_gallery_decl_items, GALLERY_DECL_ROWS, g->decl_sel,
-                    (FlListOpts) { .row_height = 26.0f, .gap = 4.0f, .multi_select = true, .reorderable = true });
+            fl_input_list(ID("gallery_decl_list"), s_gallery_decl_items, GALLERY_DECL_ROWS, g->decl_sel,
+                          (FlListOpts) { .row_height = 26.0f, .gap = 4.0f, .multi_select = true, .reorderable = true });
         }
     }
 }

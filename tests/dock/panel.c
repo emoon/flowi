@@ -63,7 +63,7 @@ UTEST(dock_workspace, panel_size_reports_the_tile_not_the_overflow) {
     Clay_ElementData mine = dock_element(dock_layout_content_element_id(own->id));
     ASSERT_TRUE_MSG(mine.found, "the panel's own tile laid out");
     ASSERT_TRUE_MSG(mine.boundingBox.y > 0.0f, "the tile starts below its leaf's tab header, not at the origin");
-    ASSERT_TRUE_MSG(mine.boundingBox.y + reported * ui_get_scale() <= below.boundingBox.y + 0.5f,
+    ASSERT_TRUE_MSG(mine.boundingBox.y + reported * fl_input_get_scale() <= below.boundingBox.y + 0.5f,
                     "the room reported to the panel must stop before the panel below it starts");
 }
 

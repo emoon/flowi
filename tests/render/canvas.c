@@ -103,8 +103,8 @@ static PlacedHit placed_interaction_frame(FlUiCtx* ctx, f32 mx, f32 my, bool cli
         }
     }
     ui_update_end(ctx, 1.0f / 60.0f);
-    r.sa = ui_get_element_state(ID("pi_a"));
-    r.sb = ui_get_element_state(ID("pi_b"));
+    r.sa = fl_input_get_element_state(ID("pi_a"));
+    r.sb = fl_input_get_element_state(ID("pi_b"));
     return r;
 }
 
@@ -191,7 +191,7 @@ UTEST(render, placed_child_element_state) {
     ctx->input_state.mouse.y = 0.0f;
     emit_placed_state_frame(ctx, 0.0f, 0.0f);
 
-    FlElementState s0 = ui_get_element_state(ID("pes_a"));
+    FlElementState s0 = fl_input_get_element_state(ID("pes_a"));
     ASSERT_TRUE_MSG(s0.found, "placed child element_state is found");
     ASSERT_NEAR(s0.pos.x, 140.0f, 0.5f);
     ASSERT_NEAR(s0.pos.y, 130.0f, 0.5f);
@@ -199,7 +199,7 @@ UTEST(render, placed_child_element_state) {
     // Frame 2, scroll (-40,-30): the placed rect moves with the container by the scroll delta, to (100,100).
     emit_placed_state_frame(ctx, -40.0f, -30.0f);
 
-    FlElementState s1 = ui_get_element_state(ID("pes_a"));
+    FlElementState s1 = fl_input_get_element_state(ID("pes_a"));
     ASSERT_NEAR(s1.pos.x, 100.0f, 0.5f); // 140 + (-40)
     ASSERT_NEAR(s1.pos.y, 100.0f, 0.5f); // 130 + (-30)
 
@@ -217,14 +217,14 @@ UTEST(render, placed_child_element_state) {
     ctx->input_state.mouse.y = 0.0f;
     emit_placed_state_frame(ctx, 0.0f, 0.0f);
 
-    FlElementState sh = ui_get_element_state(ID("pes_a"));
+    FlElementState sh = fl_input_get_element_state(ID("pes_a"));
     ASSERT_TRUE_MSG(sh.found, "placed child is found at 0.5 scale");
     ASSERT_NEAR(sh.pos.x, 70.0f, 0.5f); // (40+100) logical * 0.5 = 70 physical
     ASSERT_NEAR(sh.pos.y, 65.0f, 0.5f); // (30+100) logical * 0.5 = 65 physical
 
     ctx->input_state.mouse.x = 80.0f; // 10 physical px inside on x (origin 70)
     ctx->input_state.mouse.y = 75.0f; // 10 physical px inside on y (origin 65)
-    FlVec2 local = ui_mouse_position(ID("pes_a"));
+    FlVec2 local = fl_input_mouse_position(ID("pes_a"));
     ASSERT_NEAR(local.x, 20.0f, 0.5f); // 10 physical / 0.5 = 20 logical
     ASSERT_NEAR(local.y, 20.0f, 0.5f);
 }
@@ -254,7 +254,7 @@ static ScaledClipProbe scaled_clip_frame(FlUiCtx* ctx, FlVec2 scroll_pos, FlVec2
         }
     }
     ui_update_end(ctx, 1.0f / 60.0f);
-    out.state = ui_get_element_state(ID("sc_child"));
+    out.state = fl_input_get_element_state(ID("sc_child"));
     return out;
 }
 
@@ -305,7 +305,7 @@ UTEST(render, scaled_scroll_pos_and_signal_mouse_pos) {
         ASSERT_NEAR(r.state.size.y, 40.0f * sy, 0.5);
 
         FlVec2 expected_mouse = cases[c].cursor_offset_logical;
-        FlVec2 query_mouse = ui_mouse_position(ID("sc_child"));
+        FlVec2 query_mouse = fl_input_mouse_position(ID("sc_child"));
         ASSERT_NEAR(r.sig.mouse_pos.x, expected_mouse.x, 0.5);
         ASSERT_NEAR(r.sig.mouse_pos.y, expected_mouse.y, 0.5);
         ASSERT_NEAR(query_mouse.x, expected_mouse.x, 0.5);
@@ -359,8 +359,8 @@ UTEST(render, placed_child_culling) {
 
     // The culled child is registered as interactive (item_behavior ran) but never gets a rect, so it is not
     // found and not laid out for interaction. The on-screen control is found, so the scene itself works.
-    FlElementState on = ui_get_element_state(ID("cull_on"));
-    FlElementState off = ui_get_element_state(ID("cull_off"));
+    FlElementState on = fl_input_get_element_state(ID("cull_on"));
+    FlElementState off = fl_input_get_element_state(ID("cull_off"));
     ASSERT_TRUE_MSG(on.found, "the on-screen placed child is laid out and interactive");
     ASSERT_FALSE_MSG(off.found, "the culled placed child is not laid out (no interaction downstream)");
     ASSERT_FALSE_MSG(off.hot, "the culled placed child never becomes hot");
@@ -450,7 +450,8 @@ UTEST(render, canvas_under_popup) {
 }
 
 // A custom control is an ordinary layout element (interaction by id through ui_widget_behavior and
-// ui_get_element_state) whose fill is painted inside its scope. The case also checks when painting scopes are open.
+// fl_input_get_element_state) whose fill is painted inside its scope. The case also checks when painting scopes are
+// open.
 UTEST(render, canvas_custom_control) {
     FlUiCtx* ctx = render_fixture_get();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
@@ -480,7 +481,7 @@ UTEST(render, canvas_custom_control) {
 
     ASSERT_TRUE_MSG(painter_valid_in_scope, "a painting scope was open inside the control's element");
 
-    FlElementState st = ui_get_element_state(ctrl_id);
+    FlElementState st = fl_input_get_element_state(ctrl_id);
     ASSERT_TRUE_MSG(st.found, "the custom control is hit-tested as an ordinary layout element");
     ASSERT_EQ_MSG(canvas_custom_command_count(), 1, "painting inside the control emits one CUSTOM span");
 
@@ -565,8 +566,8 @@ UTEST(render, canvas_child_hit_test_matches_enclosing_clip) {
     }
 
     ASSERT_EQ_MSG(canvas_custom_command_count(), 1, "painted parent emits one CUSTOM command");
-    FlElementState inside_st = ui_get_element_state(inside_id);
-    FlElementState overflow_st = ui_get_element_state(overflow_id);
+    FlElementState inside_st = fl_input_get_element_state(inside_id);
+    FlElementState overflow_st = fl_input_get_element_state(overflow_id);
     ASSERT_TRUE_MSG(inside_st.found && inside_st.visible, "child inside painted parent is hit-tested");
     ASSERT_TRUE_MSG(overflow_st.found && overflow_st.visible,
                     "child placed past painted parent bounds stays visible without parent clip");
@@ -602,7 +603,7 @@ UTEST(render, canvas_paint_translated_by_origin) {
     ASSERT_FALSE_MSG(px_near(&buf, 5, 5, canvas_col, 2), "the splice adds the origin, not a global (0,0) paste");
 }
 
-// ui_mouse_position returns (mouse - origin) / ui_scale in logical (authoring) coordinates, the space the painter
+// fl_input_mouse_position returns (mouse - origin) / ui_scale in logical (authoring) coordinates, the space the painter
 // draws in. It is checked at scale 1 and at scale 0.5, where an offset in physical pixels would differ.
 UTEST(render, canvas_element_local_pointer_pos) {
     FlUiCtx* ctx = render_fixture_get();
@@ -625,7 +626,7 @@ UTEST(render, canvas_element_local_pointer_pos) {
     }
     ui_update_end(ctx, 1.0f / 60.0f);
 
-    FlElementState st = ui_get_element_state(ID("ptr_canvas"));
+    FlElementState st = fl_input_get_element_state(ID("ptr_canvas"));
     ASSERT_TRUE_MSG(st.found, "the canvas element is in the layout after one frame");
     ASSERT_NEAR(st.pos.x, 40.0f, 0.5f);
     ASSERT_NEAR(st.pos.y, 30.0f, 0.5f);
@@ -633,12 +634,12 @@ UTEST(render, canvas_element_local_pointer_pos) {
     // The pointer at window (50, 40) is element-local (10, 10). At scale 1.0 logical == physical.
     ctx->input_state.mouse.x = 50.0f;
     ctx->input_state.mouse.y = 40.0f;
-    FlVec2 local = ui_mouse_position(ID("ptr_canvas"));
+    FlVec2 local = fl_input_mouse_position(ID("ptr_canvas"));
     ASSERT_NEAR(local.x, 10.0f, 0.5f);
     ASSERT_NEAR(local.y, 10.0f, 0.5f);
 
     // An element that is not in the layout has no rect, and the result is {0, 0}.
-    FlVec2 missing = ui_mouse_position(ID("ptr_canvas_absent"));
+    FlVec2 missing = fl_input_mouse_position(ID("ptr_canvas_absent"));
     ASSERT_EQ_MSG((int)missing.x, 0, "no rect → zero element-local x");
     ASSERT_EQ_MSG((int)missing.y, 0, "no rect → zero element-local y");
 
@@ -663,14 +664,14 @@ UTEST(render, canvas_element_local_pointer_pos) {
     }
     ui_update_end(ctx, 1.0f / 60.0f);
 
-    FlElementState st_half = ui_get_element_state(ID("ptr_canvas"));
+    FlElementState st_half = fl_input_get_element_state(ID("ptr_canvas"));
     ASSERT_TRUE_MSG(st_half.found, "the canvas element is in the layout at 0.5 scale");
     ASSERT_NEAR(st_half.pos.x, 20.0f, 0.5f); // physical origin
     ASSERT_NEAR(st_half.pos.y, 15.0f, 0.5f);
 
     ctx->input_state.mouse.x = 30.0f; // 10 physical px inside the element on x
     ctx->input_state.mouse.y = 25.0f; // 10 physical px inside the element on y
-    FlVec2 local_half = ui_mouse_position(ID("ptr_canvas"));
+    FlVec2 local_half = fl_input_mouse_position(ID("ptr_canvas"));
     ASSERT_NEAR(local_half.x, 20.0f, 0.5f); // 10 physical / 0.5 == 20 logical
     ASSERT_NEAR(local_half.y, 20.0f, 0.5f);
 }
@@ -710,7 +711,7 @@ UTEST(render, canvas_hover_highlight_tracks_pointer) {
                    .padding = { .left = 40, .top = 30 }) {
         ui_layout_area_id(ID("hover_canvas"), .sizing = { sizing_fixed(80), sizing_fixed(80) }) {
             ui_widget_behavior(ID("hover_canvas"), (FlWidgetConfig) { 0 });
-            FlVec2 local = ui_mouse_position(ID("hover_canvas"));
+            FlVec2 local = fl_input_mouse_position(ID("hover_canvas"));
             bool right = local.x >= 40.0f;
             fl_painter_rect(0.0f, 0.0f, 40.0f, 80.0f, right ? base : hl);
             fl_painter_rect(40.0f, 0.0f, 40.0f, 80.0f, right ? hl : base);
@@ -731,7 +732,7 @@ UTEST(render, canvas_hover_highlight_tracks_pointer) {
                    .padding = { .left = 40, .top = 30 }) {
         ui_layout_area_id(ID("hover_canvas"), .sizing = { sizing_fixed(80), sizing_fixed(80) }) {
             ui_widget_behavior(ID("hover_canvas"), (FlWidgetConfig) { 0 });
-            FlVec2 local = ui_mouse_position(ID("hover_canvas"));
+            FlVec2 local = fl_input_mouse_position(ID("hover_canvas"));
             bool right = local.x >= 40.0f;
             fl_painter_rect(0.0f, 0.0f, 40.0f, 80.0f, right ? base : hl);
             fl_painter_rect(40.0f, 0.0f, 40.0f, 80.0f, right ? hl : base);
@@ -770,9 +771,9 @@ static void tooltip_emit_frame(FlUiCtx* ctx, FlLayoutId anchor_id, FlString text
 // fl_popup_tooltip (anchor name, with the anchor hash as sub-id), and Clay reports whether it was laid out this
 // frame.
 static bool tooltip_present(FlLayoutId anchor_id) {
-    u32 anchor_clay_id = ui_layout_id_to_clay_id(anchor_id);
+    u32 anchor_clay_id = fl_input_hashed_id(anchor_id);
     FlLayoutId tip_id = { .name = anchor_id.name, .id = (int)anchor_clay_id };
-    Clay_ElementData data = Clay_GetElementData((Clay_ElementId) { .id = ui_layout_id_to_clay_id(tip_id) });
+    Clay_ElementData data = Clay_GetElementData((Clay_ElementId) { .id = fl_input_hashed_id(tip_id) });
     return data.found;
 }
 
@@ -793,7 +794,7 @@ UTEST(render, tooltip_reveals_after_dwell_hides_on_unhover) {
         ctx->input_state.mouse.stationary_timer = 0.0f;
         tooltip_emit_frame(ctx, anchor, text);
     }
-    ASSERT_TRUE_MSG(ui_get_element_state(anchor).hot, "anchor is hovered while the pointer rests on it");
+    ASSERT_TRUE_MSG(fl_input_get_element_state(anchor).hot, "anchor is hovered while the pointer rests on it");
     ASSERT_FALSE_MSG(tooltip_present(anchor), "no tooltip before the dwell threshold is reached");
 
     // With the same hover and the timer past the 0.5s default, the tooltip is shown.
@@ -810,7 +811,7 @@ UTEST(render, tooltip_reveals_after_dwell_hides_on_unhover) {
     for (int i = 0; i < 3; i++) {
         tooltip_emit_frame(ctx, anchor, text);
     }
-    ASSERT_FALSE_MSG(ui_get_element_state(anchor).hot, "anchor is no longer hot after the pointer leaves");
+    ASSERT_FALSE_MSG(fl_input_get_element_state(anchor).hot, "anchor is no longer hot after the pointer leaves");
     ASSERT_FALSE_MSG(tooltip_present(anchor), "tooltip hides once the anchor is no longer hovered");
 }
 
@@ -820,7 +821,7 @@ static Clay_ElementData tooltip_point_layout(FlUiCtx* ctx, FlLayoutId tip_id, Fl
         fl_popup_tooltip_impl(tip_id, text, cfg);
     }
     ui_update_end(ctx, 1.0f / 60.0f);
-    return Clay_GetElementData((Clay_ElementId) { .id = ui_layout_id_to_clay_id(tip_id) });
+    return Clay_GetElementData((Clay_ElementId) { .id = fl_input_hashed_id(tip_id) });
 }
 
 UTEST(render, tooltip_point_and_cursor_flip_clamp_and_multiline) {

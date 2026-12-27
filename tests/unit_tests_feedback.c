@@ -75,7 +75,7 @@ static void feedback_run_nav(const NavSetup* nav, FeedbackRecorder* rec) {
     ctx->focused_id = 0;
     ctx->last_focused_id = 0;
     feedback_emit_two_focusables(ctx, nav->id_a, nav->id_b);
-    ctx->focused_id = ui_layout_id_to_clay_id(nav->id_a);
+    ctx->focused_id = fl_input_hashed_id(nav->id_a);
 
     fl_ui_set_feedback_hook(feedback_record, rec);
     *nav->nav_flag = true;
@@ -96,9 +96,9 @@ static void assert_nav_moved_a_to_b(int* utest_result, const NavSetup* nav, cons
                                     FlUiFeedbackDir dir) {
     assert_single_feedback_event(utest_result, rec, FlUiFeedbackKind_NavMoved, dir);
     RETURN_IF_TEST_FAILED();
-    ASSERT_EQ_MSG(rec->events[0].from, ui_layout_id_to_clay_id(nav->id_a), "from is the previously focused widget (A)");
-    ASSERT_EQ_MSG(rec->events[0].to, ui_layout_id_to_clay_id(nav->id_b), "to is the newly focused widget (B)");
-    ASSERT_EQ_MSG(nav->ctx->focused_id, ui_layout_id_to_clay_id(nav->id_b), "focus actually moved to B");
+    ASSERT_EQ_MSG(rec->events[0].from, fl_input_hashed_id(nav->id_a), "from is the previously focused widget (A)");
+    ASSERT_EQ_MSG(rec->events[0].to, fl_input_hashed_id(nav->id_b), "to is the newly focused widget (B)");
+    ASSERT_EQ_MSG(nav->ctx->focused_id, fl_input_hashed_id(nav->id_b), "focus actually moved to B");
 }
 
 // Arrow or D-pad spatial nav from A down to B emits exactly one NavMoved with the from and to widget ids and the
@@ -138,9 +138,9 @@ UTEST(feedback, nav_blocked_edge) {
 
     assert_single_feedback_event(utest_result, &rec, FlUiFeedbackKind_NavBlocked, FlUiFeedbackDir_Up);
     RETURN_IF_TEST_FAILED();
-    ASSERT_EQ_MSG(rec.events[0].from, ui_layout_id_to_clay_id(nav.id_a), "from is the widget that stayed focused (A)");
+    ASSERT_EQ_MSG(rec.events[0].from, fl_input_hashed_id(nav.id_a), "from is the widget that stayed focused (A)");
     ASSERT_EQ_MSG(rec.events[0].to, 0u, "to is 0 — no widget was moved to");
-    ASSERT_EQ_MSG(ctx->focused_id, ui_layout_id_to_clay_id(nav.id_a), "focus stayed on A");
+    ASSERT_EQ_MSG(ctx->focused_id, fl_input_hashed_id(nav.id_a), "focus stayed on A");
 }
 
 // Activating the focused widget (Enter, Space or gamepad A) emits an Activated event naming the widget.
@@ -151,7 +151,7 @@ UTEST(feedback, activated) {
     ctx->last_focused_id = 0;
 
     const FlLayoutId id = ID("fb_act");
-    const u32 clay_id = ui_layout_id_to_clay_id(id);
+    const u32 clay_id = fl_input_hashed_id(id);
 
     // Warm-up frames keep the widget focused with no activate press, so its focused state gets past the
     // just-gained-focus check.
@@ -184,14 +184,14 @@ UTEST(feedback, null_hook_no_emit) {
     ctx->focused_id = 0;
     ctx->last_focused_id = 0;
     feedback_emit_two_focusables(ctx, id_a, id_b);
-    ctx->focused_id = ui_layout_id_to_clay_id(id_a);
+    ctx->focused_id = fl_input_hashed_id(id_a);
 
     fl_ui_set_feedback_hook(nullptr, nullptr);
     ctx->nav_frame.nav_down = true;
     feedback_emit_two_focusables(ctx, id_a, id_b);
     ctx->nav_frame.nav_down = false;
 
-    const u32 clay_b = ui_layout_id_to_clay_id(id_b);
+    const u32 clay_b = fl_input_hashed_id(id_b);
     ASSERT_EQ_MSG(ctx->focused_id, clay_b, "the move still happened (nav is independent of the hook)");
 }
 

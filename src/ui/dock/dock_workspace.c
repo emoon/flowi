@@ -434,7 +434,7 @@ static const FlDockNode* leaf_at_point(const FlDockNode* node, f32 x, f32 y) {
 }
 
 static bool press_can_activate(const FlUiCtx* self) {
-    return self->modal_scope_id == 0 && ui_mouse_pressed(FlMouseButton_Left);
+    return self->modal_scope_id == 0 && fl_input_mouse_pressed(FlMouseButton_Left);
 }
 
 // A press inside a tile activates that tile's shown panel. A modal blocks it; a popup does not.
@@ -470,7 +470,7 @@ static void end_drag_gesture(FlDockWorkspace* ws, bool held) {
     if (!dock_drag_active(&ws->drag)) {
         return;
     }
-    if (ui_key_pressed(FlKey_Escape)) {
+    if (fl_input_key_pressed(FlKey_Escape)) {
         cancel_drag(ws);
     } else if (!held) {
         if (ws->drag.settle_frames == 0) {
@@ -484,7 +484,7 @@ void dock_workspace_emit(FlDockWorkspace* ws) {
     // Structural gestures touch the tree only here, before this frame's walk.
     FlDockPanelId grab = ws->pending_grab;
     ws->pending_grab = 0;
-    bool held = ui_mouse_down(FlMouseButton_Left);
+    bool held = fl_input_mouse_down(FlMouseButton_Left);
     if (!held) {
         ws->grab_blocked = false;
     }
@@ -549,7 +549,7 @@ static void report_overflow_once(FlDockWorkspace* ws, FlDockPanelId id) {
     if (rec->overflow_logs > 0) {
         return;
     }
-    FlScrollContainerExtent extent = ui_get_scroll_container_extent(ui_layout_id_to_clay_id(panel_clip_layout_id(id)));
+    FlScrollContainerExtent extent = ui_get_scroll_container_extent(fl_input_hashed_id(panel_clip_layout_id(id)));
     if (!extent.found || !body_overflows_tile(extent)) {
         return;
     }

@@ -38,7 +38,7 @@ UTEST(dock_splitter, divider_drag_resizes_through_op) {
     ASSERT_NEAR(tree->root->split.ratio, 0.5f, 0.01f);
 
     // Find the divider element (name "fl_dock_divider", id = split node id, see dock_splitter.c).
-    u32 divider_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("fl_dock_divider"), .id = (u32)split_id });
+    u32 divider_id = fl_input_hashed_id((FlLayoutId) { .name = FL_S("fl_dock_divider"), .id = (u32)split_id });
     ItemState* divider = hashmap_get(&st.ctx->shared->item_state, divider_id);
     ASSERT_TRUE_MSG(divider != nullptr && divider->state.size.x > 0.0f, "divider was not laid out");
     i32 cx = (i32)(divider->state.pos.x + divider->state.size.x * 0.5f);

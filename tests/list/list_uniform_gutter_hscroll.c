@@ -356,7 +356,7 @@ UTEST(list_uniform_split, shift_wheel_routes_to_horizontal_and_plain_wheel_to_ve
 }
 
 static Clay_BoundingBox elem_bbox(FlLayoutId id) {
-    return Clay_GetElementData((Clay_ElementId) { .id = ui_layout_id_to_clay_id(id) }).boundingBox;
+    return Clay_GetElementData((Clay_ElementId) { .id = fl_input_hashed_id(id) }).boundingBox;
 }
 
 static void expect_dual_bar_geometry(int* utest_result, u32 owner) {
@@ -424,7 +424,7 @@ UTEST(list_uniform_split, dual_scrollbars_and_corner_spacer_coordinate_and_drag)
         run_split_frame(ctx, id, &in);
     }
 
-    const u32 owner = ui_layout_id_to_clay_id(list_container_layout_id(id));
+    const u32 owner = fl_input_hashed_id(list_container_layout_id(id));
     expect_dual_bar_geometry(utest_result, owner);
 
     // Rows clip must stay bounded to (284, 224) and result.viewport_height must match the usable row height.
@@ -556,7 +556,7 @@ UTEST(list_uniform_split, non_unit_scale_gutter_hscroll_and_hit_testing) {
     ASSERT_NEAR_MSG(100.0, f2.result.scroll_offset_x, 0.5, "logical scroll_offset_x at 1.5x");
     ASSERT_NEAR_MSG(276.0, f2.result.max_scroll_x, 0.5, "logical max_scroll_x at 1.5x");
 
-    const u32 owner = ui_layout_id_to_clay_id(list_container_layout_id(id));
+    const u32 owner = fl_input_hashed_id(list_container_layout_id(id));
     const Clay_BoundingBox hbar = elem_bbox((FlLayoutId) { .name = FL_S("_scrollbar_h_float"), .id = (int)owner });
     const Clay_BoundingBox corner = elem_bbox((FlLayoutId) { .name = FL_S("_scrollbar_corner"), .id = (int)owner });
     ASSERT_NEAR_MSG(90.0f, hbar.x, 0.75f, "scaled horizontal bar starts past 60 logical px gutter (90 physical px)");
@@ -735,7 +735,8 @@ static void emit_nested_ui_list_in_uniform_row(FlUiCtx* ctx) {
             if (i == 1u) {
                 ui_layout_area(.sizing = { sizing_fixed(120), sizing_fixed(28) },
                                .direction = FlLayoutDirection_TopToBottom) {
-                    ui_list(ID("inner_dropdown_list"), inner_items, 2u, nullptr, (FlListOpts) { .row_height = 14.0f });
+                    fl_input_list(ID("inner_dropdown_list"), inner_items, 2u, nullptr,
+                                  (FlListOpts) { .row_height = 14.0f });
                 }
             }
             fl_list_uniform_item_body_end();
@@ -784,7 +785,7 @@ UTEST(list_uniform_split, nested_lists_preserve_outer_scope_without_clay_errors)
     for_count(frame, 2) {
         emit_nested_ui_list_in_uniform_row(ctx);
     }
-    ASSERT_EQ_MSG(0u, ctx->clay_error_count, "ui_list inside ListUniform row has zero Clay errors");
+    ASSERT_EQ_MSG(0u, ctx->clay_error_count, "fl_input_list inside ListUniform row has zero Clay errors");
 
     for_count(frame, 2) {
         emit_nested_uniform_in_list_row(ctx);

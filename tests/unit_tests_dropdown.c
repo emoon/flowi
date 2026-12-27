@@ -5,7 +5,7 @@
 #include "ui/ui_popup.h"
 #include <math.h>
 
-// The dropdown popup is a virtualized ui_list of label rows. Clicking a row commits (1-based stable id to
+// The dropdown popup is a virtualized fl_input_list of label rows. Clicking a row commits (1-based stable id to
 // *selected_index, index = id - 1) and closes. max_visible_rows bounds the viewport height to min(count, max) *
 // row_stride and the List virtualizes the rest. The substring filter passes only the matching subset to the
 // List.
@@ -37,7 +37,7 @@ static void dropdown_frame(void* user_data) {
         .search_state = st->searchable ? &st->search : nullptr,
     };
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
-        ui_dropdown_impl(FL_S("Pick"), &st->is_open, st->options, st->option_count, &st->choice, cfg);
+        fl_dropdown_impl(FL_S("Pick"), &st->is_open, st->options, st->option_count, &st->choice, cfg);
     }
 }
 
@@ -50,7 +50,7 @@ static void dropdown_ticks(FlApp* app, DropdownState* st, int count) {
 // The list container is emitted under {name "Pick_dropdown_list", id 0}. Its laid-out height is the bounded
 // viewport, min(count, max_visible_rows) * (row_height + gap). Returns -1 if it is not laid out yet.
 static float dropdown_list_height(DropdownState* st) {
-    u32 cid = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("Pick_dropdown_list"), .id = 0 });
+    u32 cid = fl_input_hashed_id((FlLayoutId) { .name = FL_S("Pick_dropdown_list"), .id = 0 });
     ItemState* it = hashmap_get(&st->ctx->shared->item_state, cid);
     return (it != nullptr && it->state.size.y > 0.0f) ? it->state.size.y : -1.0f;
 }
@@ -58,7 +58,7 @@ static float dropdown_list_height(DropdownState* st) {
 // Center of the option row at filtered position pos, whose clay id is {name, pos + 1}. False if it is not laid
 // out, for example because it is virtualized away, which the clamp case relies on.
 static bool dropdown_row_center(DropdownState* st, int pos, i32* out_cx, i32* out_cy) {
-    u32 rid = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("Pick_dropdown_list"), .id = (i32)(pos + 1) });
+    u32 rid = fl_input_hashed_id((FlLayoutId) { .name = FL_S("Pick_dropdown_list"), .id = (i32)(pos + 1) });
     ItemState* it = hashmap_get(&st->ctx->shared->item_state, rid);
     if (it == nullptr || it->state.size.x <= 0.0f) {
         return false;
@@ -125,7 +125,7 @@ UTEST(dropdown, trigger_geometry_follows_config) {
         for (int geom_pass = 0; geom_pass < 2; geom_pass++) {                                  \
             ui_update_begin(ctx);                                                              \
             ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {                       \
-                ui_dropdown(FL_S(label_str), &is_open, opts, 2, &selected, __VA_ARGS__);       \
+                fl_dropdown(FL_S(label_str), &is_open, opts, 2, &selected, __VA_ARGS__);       \
             }                                                                                  \
             ui_update_end(ctx, dt);                                                            \
         }                                                                                      \
@@ -325,7 +325,7 @@ UTEST(dropdown, searchable_filter_click_commits_original_index) {
 // Center of the trigger button from its laid-out ItemState. Its id is the label "Pick" verbatim, with no
 // override, so resolve_widget_id gives {name, 0}. False if it is not laid out yet.
 static bool dropdown_trigger_center(DropdownState* st, i32* out_cx, i32* out_cy) {
-    u32 bid = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("Pick"), .id = 0 });
+    u32 bid = fl_input_hashed_id((FlLayoutId) { .name = FL_S("Pick"), .id = 0 });
     ItemState* it = hashmap_get(&st->ctx->shared->item_state, bid);
     if (it == nullptr || it->state.size.x <= 0.0f) {
         return false;
@@ -451,11 +451,11 @@ UTEST(dropdown, reopen_reseeds_cursor_to_current_value) {
 // Clay id of the searchable dropdown's visible search input ({name "Pick_dropdown_search", id 0}) and of its
 // containing list. Whichever holds the global focus ring gets the keyboard.
 static u32 dropdown_search_clay_id(void) {
-    return ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("Pick_dropdown_search"), .id = 0 });
+    return fl_input_hashed_id((FlLayoutId) { .name = FL_S("Pick_dropdown_search"), .id = 0 });
 }
 
 static u32 dropdown_list_clay_id(void) {
-    return ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("Pick_dropdown_list"), .id = 0 });
+    return fl_input_hashed_id((FlLayoutId) { .name = FL_S("Pick_dropdown_list"), .id = 0 });
 }
 
 // A searchable dropdown renders a visible text input at the top of the popup, and keyboard focus starts there on
@@ -509,7 +509,7 @@ UTEST(dropdown, searchable_typing_visible_input_filters_list) {
     fl_app_inject_text(app, FL_S("o"));
     dropdown_ticks(app, &st, 4);
 
-    FlString query = ui_text_input_get_text(&st.search);
+    FlString query = fl_text_input_get_text(&st.search);
     ASSERT_TRUE_MSG(query.length == 1 && query.data[0] == 'o', "the typed character reached the visible search input");
 
     i32 cx = 0, cy = 0;
@@ -712,7 +712,7 @@ UTEST(dropdown, keyboard_trigger_activation_keeps_popup_open) {
 }
 
 static u32 dropdown_cancel_clay_id(void) {
-    return ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("Pick_cancel"), .id = 0 });
+    return fl_input_hashed_id((FlLayoutId) { .name = FL_S("Pick_cancel"), .id = 0 });
 }
 
 // Down past the last option hands focus from the list to the Cancel button, Up returns to the last option, and
@@ -780,7 +780,7 @@ static const FlLayoutId k_foreign_modal_scope
 
 static void foreign_dropdown_emit(ForeignDropdownState* st) {
     FlDropdownConfig cfg = { .min_width = 140.0f };
-    ui_dropdown_impl(FL_S("ForeignPick"), &st->dropdown_open, st->options, st->option_count, &st->choice, cfg);
+    fl_dropdown_impl(FL_S("ForeignPick"), &st->dropdown_open, st->options, st->option_count, &st->choice, cfg);
     st->scope_after_dropdown = g_ui_ctx->current_popup_scope_id;
 }
 
@@ -796,7 +796,7 @@ static void foreign_dropdown_frame(void* user_data) {
                      .capture_input = true) {
                 ui_layout_area(.sizing = { sizing_fit(), sizing_fit() }, .direction = LayoutDirection_TopToBottom) {
                     foreign_dropdown_emit(st);
-                    ui_button(FL_S("PopupSibling"));
+                    fl_button(FL_S("PopupSibling"));
                 }
             }
         } else if (st->mode == ForeignScope_Modal) {
@@ -814,7 +814,7 @@ static void foreign_dropdown_frame(void* user_data) {
 }
 
 static bool foreign_dropdown_click_trigger(FlApp* app, ForeignDropdownState* st) {
-    u32 bid = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("ForeignPick"), .id = 0 });
+    u32 bid = fl_input_hashed_id((FlLayoutId) { .name = FL_S("ForeignPick"), .id = 0 });
     ItemState* it = hashmap_get(&st->ctx->shared->item_state, bid);
     if (it == nullptr || it->state.size.x <= 0.0f) {
         return false;
@@ -847,7 +847,7 @@ UTEST(dropdown, ignores_clicks_under_foreign_popup_menu_or_modal) {
     for_count(i, 3) {
         fl_app_tick(app, &st, foreign_dropdown_frame);
     }
-    const u32 popup_scope = ui_layout_id_to_clay_id(k_foreign_popup_id);
+    const u32 popup_scope = fl_input_hashed_id(k_foreign_popup_id);
     ASSERT_EQ_MSG(st.ctx->popup_focus_scope_id, popup_scope, "enclosing popup owns focus");
     ASSERT_TRUE_MSG(foreign_dropdown_click_trigger(app, &st), "trigger inside popup was laid out");
     ASSERT_TRUE_CHECKS(
@@ -864,7 +864,7 @@ UTEST(dropdown, ignores_clicks_under_foreign_popup_menu_or_modal) {
     ASSERT_EQ_MSG(st.ctx->popup_focus_scope_id, 0u, "popup scope closed before modal case");
 
     // 2. Inside a modal: trigger clicks and programmatic opens are ignored while modal focus stays intact.
-    const u32 modal_scope = ui_layout_id_to_clay_id(k_foreign_modal_scope);
+    const u32 modal_scope = fl_input_hashed_id(k_foreign_modal_scope);
     st.mode = ForeignScope_Modal;
     for_count(i, 3) {
         fl_app_tick(app, &st, foreign_dropdown_frame);
@@ -887,7 +887,7 @@ UTEST(dropdown, ignores_clicks_under_foreign_popup_menu_or_modal) {
     for_count(i, 3) {
         fl_app_tick(app, &st, foreign_dropdown_frame);
     }
-    const u32 menu_scope = ui_layout_id_to_clay_id(k_foreign_menu_id);
+    const u32 menu_scope = fl_input_hashed_id(k_foreign_menu_id);
     ASSERT_TRUE_MSG(st.menu_emitted && st.ctx->popup_focus_scope_id == menu_scope, "context menu owns focus");
     st.dropdown_open = true;
     fl_app_tick(app, &st, foreign_dropdown_frame);
@@ -920,10 +920,10 @@ static void dropdown_modal_handoff_frame(void* user_data) {
             fl_modal_begin_frame(k_foreign_modal_scope);
         }
         FlDropdownConfig cfg = { .min_width = 140.0f };
-        ui_dropdown_impl(FL_S("HandoffPick"), &st->dropdown_open, st->options, st->option_count, &st->choice, cfg);
+        fl_dropdown_impl(FL_S("HandoffPick"), &st->dropdown_open, st->options, st->option_count, &st->choice, cfg);
         if (st->modal_open) {
             fl_modal_begin(k_foreign_modal_scope);
-            if (ui_button(FL_S("ModalConfirm")).clicked) {
+            if (fl_button(FL_S("ModalConfirm")).clicked) {
                 st->modal_clicked = true;
             }
             fl_modal_end();
@@ -945,7 +945,7 @@ UTEST(dropdown, modal_opening_over_open_dropdown_receives_input) {
     for_count(i, 3) {
         fl_app_tick(app, &st, dropdown_modal_handoff_frame);
     }
-    const u32 dd_scope = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("HandoffPick"), .id = 0 });
+    const u32 dd_scope = fl_input_hashed_id((FlLayoutId) { .name = FL_S("HandoffPick"), .id = 0 });
     ASSERT_TRUE_MSG(st.dropdown_open && st.ctx->popup_focus_scope_id == dd_scope, "dropdown owns focus initially");
 
     st.modal_open = true;
@@ -955,10 +955,10 @@ UTEST(dropdown, modal_opening_over_open_dropdown_receives_input) {
         TRUE_CHECK(st.ctx->popup_focus_scope_id == 0u, "stale dropdown focus scope releases at frame end"));
 
     fl_app_tick(app, &st, dropdown_modal_handoff_frame);
-    ASSERT_EQ_MSG(st.ctx->popup_focus_scope_id, ui_layout_id_to_clay_id(k_foreign_modal_scope),
+    ASSERT_EQ_MSG(st.ctx->popup_focus_scope_id, fl_input_hashed_id(k_foreign_modal_scope),
                   "modal arms focus scope on the next frame");
 
-    const u32 btn_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("ModalConfirm"), .id = 0 });
+    const u32 btn_id = fl_input_hashed_id((FlLayoutId) { .name = FL_S("ModalConfirm"), .id = 0 });
     ItemState* btn = hashmap_get(&st.ctx->shared->item_state, btn_id);
     ASSERT_TRUE_MSG(btn != nullptr && btn->state.size.x > 0.0f, "modal button was laid out");
     i32 bx = (i32)(btn->state.pos.x + btn->state.size.x * 0.5f);
@@ -992,11 +992,11 @@ static void same_frame_handoff_frame(void* user_data) {
     FlDropdownConfig cfg = { .min_width = 140.0f };
     ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }, .direction = LayoutDirection_TopToBottom) {
         bool was_open_a = st->open_a;
-        ui_dropdown_impl(FL_S("PickA"), &st->open_a, st->options, st->option_count, &st->choice_a, cfg);
+        fl_dropdown_impl(FL_S("PickA"), &st->open_a, st->options, st->option_count, &st->choice_a, cfg);
         if (was_open_a && !st->open_a) {
             st->open_b = true;
         }
-        ui_dropdown_impl(FL_S("PickB"), &st->open_b, st->options, st->option_count, &st->choice_b, cfg);
+        fl_dropdown_impl(FL_S("PickB"), &st->open_b, st->options, st->option_count, &st->choice_b, cfg);
     }
 }
 
@@ -1014,7 +1014,7 @@ UTEST(dropdown, commit_handoff_allows_later_dropdown_to_open_same_frame) {
     }
     ASSERT_TRUE_MSG(st.open_a && !st.open_b, "dropdown A starts open and B closed");
 
-    u32 row0_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("PickA_dropdown_list"), .id = 1 });
+    u32 row0_id = fl_input_hashed_id((FlLayoutId) { .name = FL_S("PickA_dropdown_list"), .id = 1 });
     ItemState* row0 = hashmap_get(&st.ctx->shared->item_state, row0_id);
     ASSERT_TRUE_MSG(row0 != nullptr && row0->state.size.x > 0.0f, "dropdown A row 0 was laid out");
     i32 rx = (i32)(row0->state.pos.x + row0->state.size.x * 0.5f);
@@ -1027,7 +1027,7 @@ UTEST(dropdown, commit_handoff_allows_later_dropdown_to_open_same_frame) {
     fl_app_inject_mouse_button(app, FlMouseButton_Left, false);
     fl_app_tick(app, &st, same_frame_handoff_frame);
 
-    const u32 scope_b = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("PickB"), .id = 0 });
+    const u32 scope_b = fl_input_hashed_id((FlLayoutId) { .name = FL_S("PickB"), .id = 0 });
     ASSERT_TRUE_CHECKS(TRUE_CHECK(st.choice_a == 0, "clicking row 0 commits dropdown A"),
                        TRUE_CHECK(!st.open_a, "dropdown A closed on commit"),
                        TRUE_CHECK(st.open_b, "dropdown B opened in the same frame after A committed"),
@@ -1067,8 +1067,8 @@ static void indexed_dropdown_frame(void* user_data) {
     cfg_b.search_state = nullptr;
 
     ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }, .direction = LayoutDirection_TopToBottom) {
-        ui_dropdown_impl(FL_S("IdxPick"), &st->open_a, st->options, st->option_count, &st->choice_a, cfg_a);
-        ui_dropdown_impl(FL_S("IdxPick"), &st->open_b, st->options, st->option_count, &st->choice_b, cfg_b);
+        fl_dropdown_impl(FL_S("IdxPick"), &st->open_a, st->options, st->option_count, &st->choice_a, cfg_a);
+        fl_dropdown_impl(FL_S("IdxPick"), &st->open_b, st->options, st->option_count, &st->choice_b, cfg_b);
     }
 }
 
@@ -1088,9 +1088,9 @@ static void mixed_dropdown_frame(void* user_data) {
     FlDropdownConfig cfg_idx = { .min_width = 160.0f, .max_visible_rows = 3, .widget = { .id_index = 1 } };
     FlDropdownConfig cfg_zero = { .min_width = 160.0f, .max_visible_rows = 3 };
     ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }, .direction = LayoutDirection_TopToBottom) {
-        ui_dropdown_impl(FL_S("channel"), &st->open_indexed, st->options, st->option_count, &st->choice_indexed,
+        fl_dropdown_impl(FL_S("channel"), &st->open_indexed, st->options, st->option_count, &st->choice_indexed,
                          cfg_idx);
-        ui_dropdown_impl(FL_S("channel_1"), &st->open_suffixed, st->options, st->option_count, &st->choice_suffixed,
+        fl_dropdown_impl(FL_S("channel_1"), &st->open_suffixed, st->options, st->option_count, &st->choice_suffixed,
                          cfg_zero);
     }
 }
@@ -1109,7 +1109,7 @@ static void indexed_dropdown_ticks(FlApp* app, IndexedDropdownState* st, int cou
 }
 
 static bool indexed_dropdown_open_a(FlApp* app, IndexedDropdownState* st) {
-    const u32 bid = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("IdxPick"), .id = 1 });
+    const u32 bid = fl_input_hashed_id((FlLayoutId) { .name = FL_S("IdxPick"), .id = 1 });
     ItemState* it = hashmap_get(&st->ctx->shared->item_state, bid);
     if (it == nullptr || it->state.size.x <= 0.0f) {
         return false;
@@ -1137,9 +1137,9 @@ UTEST(dropdown, indexed_dropdown_keyboard_commit_search_handoff_and_scroll_isola
     FlString opts[12] = { FL_S("O0"), FL_S("O1"), FL_S("O2"), FL_S("O3"), FL_S("O4"),  FL_S("O5"),
                           FL_S("O6"), FL_S("O7"), FL_S("O8"), FL_S("O9"), FL_S("O10"), FL_S("O11") };
     IndexedDropdownState st = { .choice_a = 1, .options = opts, .option_count = 3, .show_cancel = true };
-    const u32 list_a_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("IdxPick_dropdown_list#1"), .id = 0 });
-    const u32 search_a_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("IdxPick_dropdown_search"), .id = 1 });
-    const u32 cancel_a_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("IdxPick_cancel"), .id = 1 });
+    const u32 list_a_id = fl_input_hashed_id((FlLayoutId) { .name = FL_S("IdxPick_dropdown_list#1"), .id = 0 });
+    const u32 search_a_id = fl_input_hashed_id((FlLayoutId) { .name = FL_S("IdxPick_dropdown_search"), .id = 1 });
+    const u32 cancel_a_id = fl_input_hashed_id((FlLayoutId) { .name = FL_S("IdxPick_cancel"), .id = 1 });
 
     // 1. Non-searchable indexed dropdown opens with list focus and commits Down+Enter.
     indexed_dropdown_ticks(app, &st, 3);
@@ -1209,7 +1209,7 @@ UTEST(dropdown, mixed_zero_and_indexed_dropdowns_isolate_scroll) {
     for_count(i, 3) {
         fl_app_tick(app, &mix, mixed_dropdown_frame);
     }
-    const u32 mix_a_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("channel_dropdown_list#1"), .id = 0 });
+    const u32 mix_a_id = fl_input_hashed_id((FlLayoutId) { .name = FL_S("channel_dropdown_list#1"), .id = 0 });
     ItemState* mix_a = hashmap_get(&mix.ctx->shared->item_state, mix_a_id);
     ASSERT_TRUE_MSG(mix_a != nullptr && mix_a->state.size.y > 0.0f, "mixed indexed dropdown list laid out");
     fl_app_inject_mouse_move(app, (i32)(mix_a->state.pos.x + 10.0f), (i32)(mix_a->state.pos.y + 10.0f));
@@ -1261,7 +1261,7 @@ static void autoclose_popup_frame(void* user_data) {
                 ui_layout_area(.sizing = { sizing_fixed(200.0f), sizing_fit() },
                                .direction = LayoutDirection_TopToBottom, .padding = padding_all(20), .child_gap = 10) {
                     fl_text_emit(FL_S("Static info"));
-                    ui_button(FL_S("AcPopBtn"));
+                    fl_button(FL_S("AcPopBtn"));
                 }
             }
         }
@@ -1306,8 +1306,8 @@ UTEST(dropdown, auto_close_popup_keeps_open_on_padding_and_static_content) {
     for_count(i, 3) {
         fl_app_tick(app, &st, autoclose_popup_frame);
     }
-    const u32 scope = ui_layout_id_to_clay_id(k_autoclose_popup_id);
-    const u32 panel_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = k_autoclose_popup_id.name, .id = scope });
+    const u32 scope = fl_input_hashed_id(k_autoclose_popup_id);
+    const u32 panel_id = fl_input_hashed_id((FlLayoutId) { .name = k_autoclose_popup_id.name, .id = scope });
     const Clay_ElementData panel = Clay_GetElementData((Clay_ElementId) { .id = panel_id });
     ASSERT_TRUE_CHECKS(TRUE_CHECK(st.open && st.ctx->popup_focus_scope_id == scope, "auto_close popup is open"),
                        TRUE_CHECK(panel.found && panel.boundingBox.width > 0.0f, "popup panel rect was laid out"));
@@ -1321,7 +1321,7 @@ UTEST(dropdown, auto_close_popup_keeps_open_on_padding_and_static_content) {
                                   "clicking non-interactive text inside popup keeps popup open"));
 
     // Hover the interactive button, then jump outside and press in the same frame: popup closes despite stale hot_id.
-    const u32 btn_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("AcPopBtn"), .id = 0 });
+    const u32 btn_id = fl_input_hashed_id((FlLayoutId) { .name = FL_S("AcPopBtn"), .id = 0 });
     ItemState* btn = hashmap_get(&st.ctx->shared->item_state, btn_id);
     ASSERT_TRUE_MSG(btn != nullptr && btn->state.size.x > 0.0f, "popup button laid out");
     fl_app_inject_mouse_move(app, (i32)(btn->state.pos.x + btn->state.size.x * 0.5f),
@@ -1356,7 +1356,7 @@ UTEST(dropdown, custom_modal_after_dropdown_does_not_inherit_auto_close) {
                        TRUE_CHECK(!st.ctx->popup_auto_close, "closing dropdown resets popup_auto_close"));
 
     // Open a custom modal and verify popup_auto_close stays false across outside click and ESC.
-    const u32 modal_scope = ui_layout_id_to_clay_id(k_foreign_modal_scope);
+    const u32 modal_scope = fl_input_hashed_id(k_foreign_modal_scope);
     st.modal_open = true;
     for_count(i, 3) {
         fl_app_tick(app, &st, dropdown_modal_handoff_frame);
@@ -1389,7 +1389,7 @@ UTEST(dropdown, auto_close_immediate_next_frame_and_unwound_takeover) {
     // 1. Single opening tick followed immediately by an outside press on the very next tick.
     AutoClosePopupState st = { .open = true };
     fl_app_tick(app, &st, autoclose_popup_frame);
-    const u32 scope = ui_layout_id_to_clay_id(k_autoclose_popup_id);
+    const u32 scope = fl_input_hashed_id(k_autoclose_popup_id);
     ASSERT_TRUE_MSG(st.open && st.ctx->popup_focus_scope_id == scope, "popup opened on tick 1");
 
     dd_press_at(app, &st, autoclose_popup_frame, 5, 5);
@@ -1401,7 +1401,7 @@ UTEST(dropdown, auto_close_immediate_next_frame_and_unwound_takeover) {
     fl_app_tick(app, &st, autoclose_popup_frame);
     st.unwind_menu_takeover = true;
     fl_app_tick(app, &st, autoclose_popup_frame);
-    const u32 panel_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = k_autoclose_popup_id.name, .id = scope });
+    const u32 panel_id = fl_input_hashed_id((FlLayoutId) { .name = k_autoclose_popup_id.name, .id = scope });
     const Clay_ElementData panel = Clay_GetElementData((Clay_ElementId) { .id = panel_id });
     ASSERT_TRUE_CHECKS(TRUE_CHECK(st.open && st.ctx->popup_focus_scope_id == scope,
                                   "unwound menu takeover restores outer popup focus scope"),

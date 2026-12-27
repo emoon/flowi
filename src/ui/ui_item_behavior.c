@@ -2,6 +2,8 @@
 #include <core/hashmap.h>
 #include <core/math.h>
 #include "external/clay/clay.h"
+#include <flowi/ui/item_behavior.h>
+#include <flowi/ui/ui_input.h>
 #include "ui_navigation.h"
 #include "ui_private.h"
 #include "ui_widget_internal.h"
@@ -14,14 +16,14 @@ FlLayoutId resolve_widget_id(FlString fallback, FlString id_override, i32 id_ind
     return (FlLayoutId) { .name = id_string, .id = id_index };
 }
 
-u32 ui_layout_id_to_clay_id(FlLayoutId layout_id) {
+FlElementId fl_input_hashed_id(FlLayoutId layout_id) {
     Clay_ElementId clay_id = Clay__HashString(
         (Clay_String) { .chars = layout_id.name.data, .length = (u32)layout_id.name.length }, layout_id.id);
     return clay_id.id;
 }
 
 ItemState* get_item_state(FlLayoutId layout_id) {
-    u32 clay_id = ui_layout_id_to_clay_id(layout_id);
+    u32 clay_id = fl_input_hashed_id(layout_id);
     return hashmap_get(&g_ui_ctx->shared->item_state, clay_id);
 }
 
@@ -217,7 +219,7 @@ FlSignal ui_item_behavior(FlLayoutId lay_id, FlItemFlags flags, FlWidgetConfig c
         flags &= (FlItemFlags)~FlItemFlags_focusable;
     }
 
-    u32 widget_id = ui_layout_id_to_clay_id(lay_id);
+    u32 widget_id = fl_input_hashed_id(lay_id);
 
     ItemState* item = get_or_create_key(self, widget_id);
     ANALYZER_ASSUME_NONNULL(item);
@@ -259,6 +261,11 @@ FlSignal ui_item_behavior(FlLayoutId lay_id, FlItemFlags flags, FlWidgetConfig c
     item->last_signal = signal;
 
     return signal;
+}
+
+FlSignal fl_item_behavior(FlLayoutId id, FlItemFlags flags) {
+    FlWidgetConfig cfg = { .auto_focus = (flags & FlItemFlags_auto_focus) != 0 };
+    return ui_item_behavior(id, flags, cfg);
 }
 
 FlSignal ui_widget_behavior(FlLayoutId id, FlWidgetConfig cfg) {

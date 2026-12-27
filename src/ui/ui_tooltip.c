@@ -141,7 +141,7 @@ static void tooltip_emit_card(const FlThemeColors* theme, FlString text, Tooltip
 }
 
 static void tooltip_emit_element(FlUiCtx* ctx, FlLayoutId anchor_id, FlString text, FlTooltipConfig cfg) {
-    FlElementState anchor = ui_get_element_state(anchor_id);
+    FlElementState anchor = fl_input_get_element_state(anchor_id);
     if (!anchor.found || !anchor.hot) {
         return;
     }
@@ -151,7 +151,7 @@ static void tooltip_emit_element(FlUiCtx* ctx, FlLayoutId anchor_id, FlString te
         return;
     }
 
-    u32 anchor_clay_id = ui_layout_id_to_clay_id(anchor_id);
+    u32 anchor_clay_id = fl_input_hashed_id(anchor_id);
     FlLayoutId tip_id = { .name = anchor_id.name, .id = (int)anchor_clay_id };
     FlVec2 offset = sanitize_vec2(cfg.offset);
     if (offset.x == 0.0f && offset.y == 0.0f) {
@@ -183,9 +183,9 @@ static FlVec2 tooltip_point_offset(FlVec2 raw) {
 }
 
 static TooltipPlacement tooltip_resolve_placement(const FlUiCtx* ctx, FlString resolved, FlTooltipConfig cfg) {
-    FlVec2 anchor_pos = cfg.anchor == FlTooltipAnchor_Cursor ? ui_mouse_window_position() : cfg.point;
+    FlVec2 anchor_pos = cfg.anchor == FlTooltipAnchor_Cursor ? fl_input_mouse_window_position() : cfg.point;
     anchor_pos = sanitize_vec2(anchor_pos);
-    FlVec2 viewport = sanitize_vec2(ui_viewport_size());
+    FlVec2 viewport = sanitize_vec2(fl_input_viewport_size());
     FlVec2 offset = tooltip_point_offset(cfg.offset);
     FlVec2 size = tooltip_measure_card(ctx, resolved);
 

@@ -176,7 +176,7 @@ UTEST(ui_collapsible_header, click_and_keyboard_toggle_with_hover_and_focus_feed
 
     const FlString label = FL_S("Inspector");
     const FlLayoutId header_id = { .name = label, .id = 0 };
-    const u32 clay_id = ui_layout_id_to_clay_id(header_id);
+    const u32 clay_id = fl_input_hashed_id(header_id);
     bool expanded = false;
 
     // Frame 1: rest state, pointer outside.
@@ -307,7 +307,7 @@ UTEST(ui_collapsible_header, chevron_flips_on_click_and_follows_caller_state) {
     EXPECT_TRUE_MSG(header_chevron_matches(ctx, true), "next frame must follow caller state if click is ignored");
 
     // Keyboard activation flips the chevron immediately on the activation frame too.
-    ctx->focused_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = label, .id = 0 });
+    ctx->focused_id = fl_input_hashed_id((FlLayoutId) { .name = label, .id = 0 });
     header_run_frame(ctx, label, true, cfg);
     header_run_frame(ctx, label, true, cfg);
     ctx->nav_activate_pressed = true;

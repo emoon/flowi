@@ -204,7 +204,7 @@ void fl_menubar_begin_impl(FlLayoutId bar_id, FlMenuBarConfig config) {
     FlUiCtx* ctx = g_ui_ctx;
     UiMenuState* m = &ctx->shared->menu;
     UiMenuFrame* mf = &ctx->menu_frame;
-    u32 scope = ui_layout_id_to_clay_id(bar_id);
+    u32 scope = fl_input_hashed_id(bar_id);
     mf->menubar_scope = scope;
     bool owned = menu_owned_by(ctx, scope);
 
@@ -257,7 +257,7 @@ static u32 record_top(FlUiCtx* ctx, FlLayoutId top_id, bool navigable) {
     UiMenuState* m = &ctx->shared->menu;
     UiMenuLevelFrame* tops = &ctx->menu_frame.bar_tops;
     int index = top_id.id;
-    u32 rid = ui_layout_id_to_clay_id(top_id);
+    u32 rid = fl_input_hashed_id(top_id);
 
     if (index < UI_MENU_MAX_ITEMS) {
         tops->item_navigable[index] = navigable;
@@ -365,5 +365,5 @@ void fl_menubar_end(void) {
 
 bool fl_menubar_is_open(FlLayoutId bar_id) {
     FlUiCtx* ctx = g_ui_ctx;
-    return menu_owned_by(ctx, ui_layout_id_to_clay_id(bar_id));
+    return menu_owned_by(ctx, fl_input_hashed_id(bar_id));
 }

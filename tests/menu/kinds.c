@@ -162,7 +162,7 @@ static void menu_stateful_frame(void* user_data) {
         ui_menu_radio(FL_S("R"), &st->radio_sel, 1);                                              // 3
         ui_menu_radio(FL_S("R"), &st->radio_sel, 2);                                              // 4
         // Custom content between items: a plain button that uses no menu API.
-        if (ui_button(FL_S("Custom")).clicked) {
+        if (fl_button(FL_S("Custom")).clicked) {
             st->custom_hit = true;
         }
     }
@@ -190,7 +190,7 @@ static void menu_sf_click_at(FlApp* app, MenuStatefulState* st, i32 x, i32 y) {
     fl_app_tick(app, st, menu_stateful_frame);
 }
 
-// ui_menu_item and ui_button derive their ids the same way, from name + index, with index 0 for a button.
+// ui_menu_item and fl_button derive their ids the same way, from name + index, with index 0 for a button.
 static bool menu_sf_click_item(FlApp* app, MenuStatefulState* st, FlString label, int index) {
     i32 cx = 0, cy = 0;
     if (!menu_item_state_center(st->ctx, (FlLayoutId) { .name = label, .id = index }, &cx, &cy)) {
@@ -282,14 +282,12 @@ UTEST(ui_menu, disabled_highlight_is_dimmer) {
     UiColor4 live = { 0 }, dead = { 0 };
     ASSERT_TRUE_MSG(menu_hover_item(app, &st, MENU_ROW(FL_S("Copy"), 0, 1)), "Copy was not laid out");
     ASSERT_TRUE_MSG(
-        menu_row_bg(ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("Copy"), .id = ui_menu_row_id_seed(0, 1) }),
-                    &live),
+        menu_row_bg(fl_input_hashed_id((FlLayoutId) { .name = FL_S("Copy"), .id = ui_menu_row_id_seed(0, 1) }), &live),
         "the hovered available row painted no background");
 
     ASSERT_TRUE_MSG(menu_hover_item(app, &st, MENU_ROW(FL_S("Paste"), 0, 2)), "Paste was not laid out");
     ASSERT_TRUE_MSG(
-        menu_row_bg(ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("Paste"), .id = ui_menu_row_id_seed(0, 2) }),
-                    &dead),
+        menu_row_bg(fl_input_hashed_id((FlLayoutId) { .name = FL_S("Paste"), .id = ui_menu_row_id_seed(0, 2) }), &dead),
         "the hovered disabled row painted no background");
 
     // Written as a fraction of the available row's travel, so it holds whichever direction the theme's selected

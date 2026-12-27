@@ -29,7 +29,7 @@ static void dock_seam_frame(void* user_data) {
         // Anchored to the body's own element, starting at its horizontal centre so the fixed width runs past the
         // tile's right edge whatever the host size is.
         fl_floating_area_id(DOCK_SEAM_ID("seam_elem_overlay"), .attach_to = FlFloatingAttachTo_Element,
-                            .parent_id = ui_layout_id_to_clay_id(DOCK_SEAM_ID("seam_anchor")),
+                            .parent_id = fl_input_hashed_id(DOCK_SEAM_ID("seam_anchor")),
                             .pointer_capture = FlFloatingPointerCapture_Passthrough,
                             .element_attach = FlFloatingAttachPoint_LeftTop,
                             .parent_attach = FlFloatingAttachPoint_CenterTop,
@@ -76,7 +76,7 @@ static f32 dock_scissor_clip_right(const DockScissorStack* stack) {
 // point (FLT_MAX when none). A command's bounding box is the same whether or not a scissor cuts it, so the clip
 // edge is what shows whether the overlay escaped the panel.
 static bool dock_seam_drawn_rect(FlLayoutId id, UiRenderCommand* out, f32* clip_right) {
-    const u32 want = ui_layout_id_to_clay_id(id);
+    const u32 want = fl_input_hashed_id(id);
     DockScissorStack stack = { .depth = 0 };
     const int n = ui_get_render_command_count();
     for (int i = 0; i < n; ++i) {
@@ -208,7 +208,7 @@ static void dock_hit_expect_clipped_to_tile(int* utest_result, FlApp* app, DockF
     const f32 tile_bottom = dock_hit_tile_bottom(st->ws);
     ASSERT_GT_MSG(tile_bottom, 0.0f, "panel 100's tile must lay out");
 
-    const u32 clay_id = ui_layout_id_to_clay_id(id);
+    const u32 clay_id = fl_input_hashed_id(id);
     Clay_ElementData element = dock_element(clay_id);
     ASSERT_TRUE_MSG(element.found, "the overflowing element must lay out");
     const f32 probe_y = tile_bottom + 20.0f;
@@ -276,7 +276,7 @@ static void dock_overlay_hit_frame(void* user_data) {
 
         // Hangs off the anchor's bottom edge, so it is entirely below the tile.
         fl_floating_area_id(DOCK_OVL_ID("ovl_elem"), .attach_to = FlFloatingAttachTo_Element,
-                            .parent_id = ui_layout_id_to_clay_id(DOCK_OVL_ID("ovl_anchor")),
+                            .parent_id = fl_input_hashed_id(DOCK_OVL_ID("ovl_anchor")),
                             .element_attach = FlFloatingAttachPoint_LeftTop,
                             .parent_attach = FlFloatingAttachPoint_LeftBottom,
                             .sizing = { sizing_fixed(DOCK_OVL_W), sizing_fixed(DOCK_OVL_H) }) {
@@ -298,7 +298,7 @@ UTEST(dock_workspace, an_overlay_stays_hot_past_the_tile_it_was_opened_from) {
     const f32 tile_bottom = dock_hit_tile_bottom(st.ws);
     ASSERT_GT_MSG(tile_bottom, 0.0f, "panel 100's tile must lay out");
 
-    const u32 root_id = ui_layout_id_to_clay_id(DOCK_OVL_ID("ovl_root_fill"));
+    const u32 root_id = fl_input_hashed_id(DOCK_OVL_ID("ovl_root_fill"));
     Clay_ElementData root_fill = dock_element(root_id);
     ASSERT_TRUE_MSG(root_fill.found, "the root-attached overlay must lay out");
     ASSERT_GT_MSG(root_fill.boundingBox.y, tile_bottom,
@@ -306,7 +306,7 @@ UTEST(dock_workspace, an_overlay_stays_hot_past_the_tile_it_was_opened_from) {
     ASSERT_EQ_MSG(root_id, dock_hit_hot_at_centre(app, &st, dock_overlay_hit_frame, root_fill),
                   "a root-attached overlay is hot outside the tile of the panel that opened it");
 
-    const u32 elem_id = ui_layout_id_to_clay_id(DOCK_OVL_ID("ovl_elem_fill"));
+    const u32 elem_id = fl_input_hashed_id(DOCK_OVL_ID("ovl_elem_fill"));
     Clay_ElementData elem_fill = dock_element(elem_id);
     ASSERT_TRUE_MSG(elem_fill.found, "the element-attached overlay must lay out");
     ASSERT_GE_MSG(elem_fill.boundingBox.y, tile_bottom - 0.5f,

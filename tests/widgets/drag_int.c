@@ -38,7 +38,7 @@ static void di_frame(void* user) {
             p->last = fl_drag_int_impl(FL_S("Gain"), &p->value, p->min_val, p->max_val, cfg);
         }
     }
-    p->rect = ui_get_element_state_by_id(ui_layout_id_to_clay_id((FlLayoutId) { .name = k_di_id, .id = 0 }));
+    p->rect = fl_input_get_element_state_by_id(fl_input_hashed_id((FlLayoutId) { .name = k_di_id, .id = 0 }));
 }
 
 typedef struct DiApp {

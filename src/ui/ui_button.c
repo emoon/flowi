@@ -11,6 +11,8 @@
 #include "layout.h"
 #include "image/image.h"
 #include <flowi/ui/button.h>
+#include <flowi/ui/link.h>
+#include <flowi/ui/progress_bar.h>
 #include <core/core.h>
 #include <core/math.h>
 #include <external/clay/clay.h>
@@ -169,7 +171,7 @@ FlSignal fl_button_styled_impl(FlString label, FlButtonConfig cfg) {
     FlItemFlags flags = cfg.disabled ? (FlItemFlags)0 : STANDARD_WIDGET_FLAGS;
     UiWidgetState w = ui_widget_begin(label, cfg.widget, flags);
     if (cfg.disabled) {
-        ui_item_release_focus(g_ui_ctx, ui_layout_id_to_clay_id(w.id));
+        ui_item_release_focus(g_ui_ctx, fl_input_hashed_id(w.id));
     }
     FlWidgetColors colors = cfg.disabled ? button_disabled_colors(&cfg, &w.theme) : button_enabled_colors(&cfg, &w);
     ButtonBox box = button_resolve_box(&cfg, colors.border.a > 0);
@@ -189,7 +191,7 @@ FlSignal fl_button_styled_impl(FlString label, FlButtonConfig cfg) {
     return w.signal;
 }
 
-FlSignal ui_button_impl(FlString string, FlWidgetConfig cfg) {
+FlSignal fl_button_impl(FlString string, FlWidgetConfig cfg) {
     UiWidgetState w = ui_widget_prepare(string, cfg, STANDARD_WIDGET_FLAGS, cfg.variant, /*animate_text=*/false);
     FlSignal signal = w.signal;
     FlColor bg_color = w.colors.bg;
@@ -211,7 +213,7 @@ FlSignal ui_button_impl(FlString string, FlWidgetConfig cfg) {
 }
 
 // clang-format off
-FlSignal ui_button_with_image_impl(FlString text, ImageHandle image, FlWidgetConfig cfg) {
+FlSignal fl_button_image_impl(FlString text, FlImageHandle image, FlWidgetConfig cfg) {
     FlWidgetVariant variant = cfg.variant != 0 ? cfg.variant : FlWidgetVariant_Ghost;
 
     UiWidgetState w = ui_widget_prepare(text, cfg, STANDARD_WIDGET_FLAGS, variant, /*animate_text=*/true);
@@ -242,7 +244,7 @@ FlSignal ui_button_with_image_impl(FlString text, ImageHandle image, FlWidgetCon
 // Determinate progress bar: a track that grows to fill its width, with a fill rect sized to a caller-owned
 // fraction of the track. It only paints: there is no id, behavior pass or animation.
 
-void ui_progress_bar_impl(float fraction, FlProgressConfig cfg) {
+void fl_progress_bar_impl(float fraction, FlProgressConfig cfg) {
     FlUiCtx* self = g_ui_ctx;
 
     if (fraction < 0.0f) {
@@ -323,7 +325,7 @@ static FlColor link_underline_color(const ItemState* item, FlColor link_color) {
     return underline_color;
 }
 
-FlSignal ui_link_impl(FlString text, FlLinkConfig cfg) {
+FlSignal fl_link_impl(FlString text, FlLinkConfig cfg) {
     FlUiCtx* self = g_ui_ctx;
 
     // Link is custom-coloured (it derives its own colours below).

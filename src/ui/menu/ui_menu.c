@@ -62,7 +62,7 @@ FlColor ui_menu_blend(FlColor a, FlColor b, float t) {
 void fl_menu_open(FlLayoutId menu_id, FlVec2 point) {
     FlUiCtx* ctx = g_ui_ctx;
     UiMenuState* m = &ctx->shared->menu;
-    u32 scope = ui_layout_id_to_clay_id(menu_id);
+    u32 scope = fl_input_hashed_id(menu_id);
 
     if (menu_owned_by(ctx, scope)) {
         return;
@@ -77,14 +77,14 @@ void fl_menu_open(FlLayoutId menu_id, FlVec2 point) {
 
 void fl_menu_close(FlLayoutId menu_id) {
     FlUiCtx* ctx = g_ui_ctx;
-    if (menu_owned_by(ctx, ui_layout_id_to_clay_id(menu_id))) {
+    if (menu_owned_by(ctx, fl_input_hashed_id(menu_id))) {
         menu_close_internal(ctx);
     }
 }
 
 bool fl_menu_is_open(FlLayoutId menu_id) {
     FlUiCtx* ctx = g_ui_ctx;
-    return menu_owned_by(ctx, ui_layout_id_to_clay_id(menu_id));
+    return menu_owned_by(ctx, fl_input_hashed_id(menu_id));
 }
 
 // Row emission (shared by leaf items and submenu parents)
@@ -165,7 +165,7 @@ static MenuRow register_row(FlUiCtx* ctx, const MenuRowSpec* spec, f32 height, F
     menu_record_row_geometry(mf, level, index, height);
 
     FlLayoutId layout = { .name = spec->label, .id = ui_menu_row_id_seed(level, index) };
-    MenuRow row = { .id = ui_layout_id_to_clay_id(layout), .layout = layout, .level = level, .index = index };
+    MenuRow row = { .id = fl_input_hashed_id(layout), .layout = layout, .level = level, .index = index };
     row.signal = ui_item_behavior(layout, flags, (FlWidgetConfig) { 0 });
     record_row(ctx, &row, spec);
     return row;
@@ -391,7 +391,7 @@ bool fl_menu_begin_impl(FlLayoutId menu_id, FlMenuConfig config) {
     FlUiCtx* ctx = g_ui_ctx;
     UiMenuState* m = &ctx->shared->menu;
     UiMenuFrame* mf = &ctx->menu_frame;
-    u32 scope = ui_layout_id_to_clay_id(menu_id);
+    u32 scope = fl_input_hashed_id(menu_id);
 
     if (!menu_owned_by(ctx, scope) || menu_dismissed(ctx, scope, false)) {
         return false;
@@ -589,7 +589,7 @@ void fl_menu_end(void) {
 
 // Whether the point is inside the region's layout box from the previous frame.
 static bool region_contains(FlLayoutId region_id, FlVec2 point) {
-    Clay_ElementData ed = Clay_GetElementData((Clay_ElementId) { .id = ui_layout_id_to_clay_id(region_id) });
+    Clay_ElementData ed = Clay_GetElementData((Clay_ElementId) { .id = fl_input_hashed_id(region_id) });
     Clay_BoundingBox b = ed.boundingBox;
     return ed.found && point.x >= b.x && point.x < b.x + b.width && point.y >= b.y && point.y < b.y + b.height;
 }

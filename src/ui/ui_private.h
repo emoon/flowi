@@ -65,7 +65,7 @@ typedef struct MouseState {
     float raw_delta_x; // Accumulated raw relative-motion delta this frame (hidden drag); cleared in
                        // ui_input_update
     float raw_delta_y;
-    float raw_delta_x_cached; // Cached per-frame raw delta read by ui_mouse_drag_delta (set before clearing)
+    float raw_delta_x_cached; // Cached per-frame raw delta read by fl_input_mouse_drag_delta (set before clearing)
     float raw_delta_y_cached;
     float wheel_x; // Accumulated wheel this frame (cleared at end)
     float wheel_y;
@@ -206,7 +206,7 @@ static inline bool ui_item_flags_exhaustive_guard(FlItemFlags flag) {
 #undef UI_ITEM_FLAG_CASE
 
 typedef struct ItemState {
-    // Public widget state (returned by ui_get_element_state)
+    // Public widget state (returned by fl_input_get_element_state)
     FlElementState state;
 
     FlItemFlags flags;
@@ -395,7 +395,7 @@ typedef struct UiShared {
     ImageHandle icons[FlIcon_Count];
 
     // Persistent id-keyed widget-state store, keyed by the location-independent clay hashed id
-    // (ui_layout_id_to_clay_id has no parent/position component). This never moves between windows, so a Detachable
+    // (fl_input_hashed_id has no parent/position component). This never moves between windows, so a Detachable
     // Panel keeps its element state, scroll offsets, and scroll containment across a promote/demote for free.
     hashmap(u32, ItemState) item_state;                      // per-widget element + interaction state
     hashmap(u32, struct ScrollAreaState) scroll_states;      // scroll offsets / content extents per scroll area
@@ -583,12 +583,12 @@ typedef struct FlUiCtx {
     // Mouse state captured at ui_update_begin (before input clears the flags)
     bool mouse_pressed_this_frame;
     bool mouse_released_this_frame;
-    // Per-button edge snapshot taken at the same point; ui_mouse_pressed / ui_mouse_released read these,
-    // ui_mouse_down reads the buttons[] level directly.
+    // Per-button edge snapshot taken at the same point; fl_input_mouse_pressed / fl_input_mouse_released read these,
+    // fl_input_mouse_down reads the buttons[] level directly.
     bool mouse_buttons_pressed_this_frame[FlMouseButton_Count];
     bool mouse_buttons_released_this_frame[FlMouseButton_Count];
-    // Per-key edge snapshot taken at the same point; ui_key_pressed / ui_key_released read these, ui_key_down
-    // reads the keys[] level directly.
+    // Per-key edge snapshot taken at the same point; fl_input_key_pressed / fl_input_key_released read these,
+    // fl_input_key_down reads the keys[] level directly.
     bool keys_pressed_this_frame[FlKey_Count];
     bool keys_released_this_frame[FlKey_Count];
     // Per-pad button edge snapshot taken at the same point.
@@ -596,7 +596,7 @@ typedef struct FlUiCtx {
     bool gamepad_buttons_released_this_frame[UI_INPUT_MAX_GAMEPADS][FlGamepadButton_Count];
 
     // This-frame typed text, snapshotted before ui_input_update clears the raw kb fields. Consumers
-    // (ui_text_input, dropdown search, list type-ahead) read it.
+    // (fl_text_input_show_impl, dropdown search, list type-ahead) read it.
     FlString text_input_this_frame;
     char text_input_buffer[UI_TEXT_INPUT_THIS_FRAME_CAP];
     // Set by a text input that holds keyboard focus while the frame body runs; ui_update_end publishes it as
@@ -618,7 +618,7 @@ typedef struct FlUiCtx {
     bool clipboard_enabled;
 
     // Hidden drag: the unbounded relative scrub a knob, fader or numeric drag field uses.
-    // hidden_drag_active gates ui_mouse_drag_delta; hidden_drag_scale is the per-call sensitivity
+    // hidden_drag_active gates fl_input_mouse_drag_delta; hidden_drag_scale is the per-call sensitivity
     // the raw delta is multiplied by; hidden_drag_press_{x,y} is the press point begin grabbed, the warp-back
     // target on end. The platform mechanics are recorded here and flushed by the app after the frame, mirroring
     // the cursor request: relative_mouse_mode is a sticky toggle on for the whole drag; warp_pending is a one-shot

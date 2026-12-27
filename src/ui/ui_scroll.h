@@ -92,10 +92,5 @@ void ui_scroll_overlay_corner(u32 owner_id, f32 strip);
 
 float ui_scroll_overlay_bar_reserve(void);
 
-// Scrollbar widget. signal.changed reports value changes.
-
-FlSignal ui_scrollbar_impl(float* value, FlScrollbarConfig cfg);
-#define ui_scrollbar(value, ...) ui_scrollbar_impl(value, (FlScrollbarConfig) { __VA_ARGS__ })
-
 // Auto-scroll to focused widget if it's off-screen (called at end of frame)
 void ui_scroll_auto_to_focused(void);

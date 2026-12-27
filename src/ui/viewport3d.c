@@ -152,7 +152,7 @@ FlVec2 fl_viewport3d_begin(FlLayoutId id) {
         return (FlVec2) { 0 };
     }
 
-    u32 element_id = ui_layout_id_to_clay_id(id);
+    u32 element_id = fl_input_hashed_id(id);
     Viewport3d* self = find_or_create(element_id);
     if (self == nullptr) {
         return (FlVec2) { 0 };
@@ -160,7 +160,7 @@ FlVec2 fl_viewport3d_begin(FlLayoutId id) {
 
     // The rect this element was laid out at on the previous frame, in device pixels. This is the size the backend
     // sizes the color+depth target to, and the size the caller builds its projection matrix from.
-    FlElementState state = ui_get_element_state_by_id(element_id);
+    FlElementState state = fl_input_get_element_state_by_id(element_id);
     self->width = (u32)state.size.x;
     self->height = (u32)state.size.y;
 

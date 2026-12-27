@@ -307,7 +307,7 @@ static void tab_press_frame(void* user_data) {
     FlString tabs[3] = { FL_S("Gen"), FL_S("Aud"), FL_S("Vid") };
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() },
                    .direction = FlLayoutDirection_TopToBottom) {
-        ui_tab_bar(tabs, (int)sizeof_array(tabs), &st->tab);
+        fl_tab_bar(tabs, (int)sizeof_array(tabs), &st->tab);
     }
 }
 
@@ -320,13 +320,13 @@ UTEST(app, tab_bar_activates_on_press) {
 
     TabPressState st = { .tab = 0, .ctx = nullptr };
 
-    // The tab id is built as in ui_tab_bar_impl: instance id = (u32)(uintptr_t)selected_index, folded with the tab
+    // The tab id is built as in fl_tab_bar_impl: instance id = (u32)(uintptr_t)selected_index, folded with the tab
     // index by ui_item_id_seed.
     fl_app_tick(app, &st, tab_press_frame);
     ASSERT_TRUE_MSG(st.ctx != nullptr, "frame did not run / no UI context");
 
-    u32 tab1_id = ui_layout_id_to_clay_id(
-        (FlLayoutId) { .name = FL_S("tab"), .id = ui_item_id_seed((u32)(uintptr_t)&st.tab, 1u) });
+    u32 tab1_id
+        = fl_input_hashed_id((FlLayoutId) { .name = FL_S("tab"), .id = ui_item_id_seed((u32)(uintptr_t)&st.tab, 1u) });
     ItemState* tab1 = hashmap_get(&st.ctx->shared->item_state, tab1_id);
     ASSERT_TRUE_MSG(tab1 != nullptr && tab1->state.size.x > 0.0f, "second tab was not laid out");
     i32 cx = (i32)(tab1->state.pos.x + tab1->state.size.x * 0.5f);
@@ -386,21 +386,21 @@ UTEST(app, ui_zoom_recomposes_scale) {
     ASSERT_TRUE_MSG(app != nullptr, "fl_app_create(headless) failed");
 
     fl_app_tick(app, nullptr, scale_root_frame);
-    ASSERT_TRUE_MSG(ui_get_scale() == 1.0f, "default composed UI scale is DPI-correct (1.0)");
-    ASSERT_TRUE_MSG(ui_get_text_scale() == 1.0f, "default composed text scale is DPI-correct (1.0)");
+    ASSERT_TRUE_MSG(fl_input_get_scale() == 1.0f, "default composed UI scale is DPI-correct (1.0)");
+    ASSERT_TRUE_MSG(fl_input_get_text_scale() == 1.0f, "default composed text scale is DPI-correct (1.0)");
 
     fl_app_set_ui_zoom(app, 1.5f);
-    ASSERT_TRUE_MSG(ui_get_scale() == 1.5f, "fl_app_set_ui_zoom recomposes the UI scale at once");
-    ASSERT_TRUE_MSG(ui_get_text_scale() == 1.5f, "zoom enlarges the UI uniformly (text scale tracks ui scale)");
+    ASSERT_TRUE_MSG(fl_input_get_scale() == 1.5f, "fl_app_set_ui_zoom recomposes the UI scale at once");
+    ASSERT_TRUE_MSG(fl_input_get_text_scale() == 1.5f, "zoom enlarges the UI uniformly (text scale tracks ui scale)");
 
     // The per-tick recompose does nothing when the product is unchanged.
     fl_app_tick(app, nullptr, scale_root_frame);
-    ASSERT_TRUE_MSG(ui_get_scale() == 1.5f, "a steady tick keeps the composed scale");
+    ASSERT_TRUE_MSG(fl_input_get_scale() == 1.5f, "a steady tick keeps the composed scale");
 
     fl_app_set_ui_zoom(app, 2.0f);
-    ASSERT_TRUE_MSG(ui_get_scale() == 2.0f, "raising the zoom raises the scale");
+    ASSERT_TRUE_MSG(fl_input_get_scale() == 2.0f, "raising the zoom raises the scale");
     fl_app_set_ui_zoom(app, 1.0f);
-    ASSERT_TRUE_MSG(ui_get_scale() == 1.0f, "returning the zoom to 1.0 is DPI-correct again");
+    ASSERT_TRUE_MSG(fl_input_get_scale() == 1.0f, "returning the zoom to 1.0 is DPI-correct again");
 
     fl_app_destroy(app);
 }
@@ -416,7 +416,7 @@ UTEST(app, window_size_drives_logical_area) {
     fl_app_tick(app_small, nullptr, scale_root_frame);
     float physical_small = scale_root_rect_width();
     ASSERT_TRUE_MSG(physical_small > 0.0f, "small: the GROW root was laid out");
-    float logical_small = physical_small / ui_get_scale();
+    float logical_small = physical_small / fl_input_get_scale();
     ASSERT_NEAR_MSG((double)logical_small, 400.0, 1.0, "small: logical area equals the window width at scale 1.0");
     fl_app_destroy(app_small);
 
@@ -426,7 +426,7 @@ UTEST(app, window_size_drives_logical_area) {
     fl_app_tick(app_big, nullptr, scale_root_frame);
     float physical_big = scale_root_rect_width();
     ASSERT_TRUE_MSG(physical_big > 0.0f, "big: the GROW root was laid out");
-    float logical_big = physical_big / ui_get_scale();
+    float logical_big = physical_big / fl_input_get_scale();
     ASSERT_NEAR_MSG((double)logical_big, 2.0 * (double)logical_small, 2.0,
                     "a bigger window at fixed DPI yields proportionally more logical layout area");
 
@@ -438,7 +438,7 @@ UTEST(app, window_size_drives_logical_area) {
     ASSERT_TRUE_MSG(physical_zoom > 0.0f, "zoom: the GROW root was laid out");
     ASSERT_NEAR_MSG((double)physical_zoom, (double)physical_big, 2.0,
                     "zoom does not change the window: the rendered rect stays the same size");
-    float logical_zoom = physical_zoom / ui_get_scale();
+    float logical_zoom = physical_zoom / fl_input_get_scale();
     ASSERT_NEAR_MSG((double)logical_zoom, (double)logical_small, 2.0,
                     "a 2x zoom halves the logical area: same content count as the small window, bigger UI");
     fl_app_destroy(app_big);
@@ -562,7 +562,7 @@ static void item_retire_frame_sec(void* user_data) {
 }
 
 static const ItemState* item_retire_lookup(FlUiCtx* ctx, FlLayoutId id) {
-    return hashmap_get(&ctx->shared->item_state, ui_layout_id_to_clay_id(id));
+    return hashmap_get(&ctx->shared->item_state, fl_input_hashed_id(id));
 }
 
 UTEST(app, multi_window_item_state_survives_cross_window_cleanup) {
@@ -686,8 +686,8 @@ UTEST(app, multi_window_dup_id_tracker_is_app_global) {
     UiShared* shared = main_p.ctx->shared;
     ASSERT_TRUE_MSG(shared == sec_p.ctx->shared, "both windows share the one app-global resource tier");
 
-    const u32 id_a = ui_layout_id_to_clay_id(ID("dup_id_win_a"));
-    const u32 id_b = ui_layout_id_to_clay_id(ID("dup_id_win_b"));
+    const u32 id_a = fl_input_hashed_id(ID("dup_id_win_a"));
+    const u32 id_b = fl_input_hashed_id(ID("dup_id_win_b"));
     ASSERT_TRUE_MSG(hashmap_get(&shared->debug_id_tracker, id_a) != nullptr,
                     "tracker retains window A's id after the tick");
     ASSERT_TRUE_MSG(hashmap_get(&shared->debug_id_tracker, id_b) != nullptr,
@@ -790,14 +790,15 @@ UTEST(app, multi_window_mid_frame_open_cancelled) {
 // keeps its OS mouse grab when the cursor leaves its window.
 
 // Two windows on monitors with different DPI each compose their own absolute UI scale: own content scale x the
-// app-wide ui_zoom. Each frame callback runs with its window current, so ui_get_scale() reads that window's scale.
+// app-wide ui_zoom. Each frame callback runs with its window current, so fl_input_get_scale() reads that window's
+// scale.
 typedef struct WinScaleProbe {
     float scale;
 } WinScaleProbe;
 
 static void win_scale_probe_frame(void* user_data) {
     WinScaleProbe* p = (WinScaleProbe*)user_data;
-    p->scale = ui_get_scale(); // this window is the current context during its frame callback
+    p->scale = fl_input_get_scale(); // this window is the current context during its frame callback
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {}
 }
 
@@ -888,8 +889,8 @@ UTEST(app, multi_window_focus_restore) {
     ASSERT_TRUE_MSG(second != nullptr, "fl_app_window_open failed");
     FlAppWindow* main_win = fl_app_main_window(app);
 
-    const u32 main_id = ui_layout_id_to_clay_id(ID("focus_item_main"));
-    const u32 sec_id = ui_layout_id_to_clay_id(ID("focus_item_sec"));
+    const u32 main_id = fl_input_hashed_id(ID("focus_item_main"));
+    const u32 sec_id = fl_input_hashed_id(ID("focus_item_sec"));
 
     // Tick 1 sets focus in each window. Tick 2 sees that each window kept its own.
     fl_app_tick(app, &main_p, focus_frame_main);
@@ -928,13 +929,13 @@ typedef struct DragProbe {
 static void drag_frame_main(void* user_data) {
     DragProbe* p = (DragProbe*)user_data;
     if (p->begin_once) {
-        ui_mouse_hidden_drag_begin(p->scale);
+        fl_input_mouse_hidden_drag_begin(p->scale);
         p->begin_once = false;
     }
-    FlVec2 d = ui_mouse_drag_delta();
+    FlVec2 d = fl_input_mouse_drag_delta();
     p->accum_x += d.x;
     if (p->end_once) {
-        ui_mouse_hidden_drag_end();
+        fl_input_mouse_hidden_drag_end();
         p->end_once = false;
     }
     p->relative_now = ui_get_relative_mouse_mode();
@@ -943,7 +944,7 @@ static void drag_frame_main(void* user_data) {
 
 static void drag_frame_sec(void* user_data) {
     DragProbe* p = (DragProbe*)user_data;
-    (void)ui_mouse_drag_delta();
+    (void)fl_input_mouse_drag_delta();
     p->relative_now = ui_get_relative_mouse_mode();
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {}
 }

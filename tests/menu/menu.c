@@ -333,7 +333,7 @@ static void focus_enter_menu_frame(void* user_data) {
     st->ctx = g_ui_ctx;
 
     ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }, .direction = LayoutDirection_TopToBottom) {
-        ui_button(FL_S("menu_host_focus_btn"));
+        fl_button(FL_S("menu_host_focus_btn"));
         if (st->open_requested) {
             st->open_requested = false;
             fl_menu_open(k_focus_menu_id, (FlVec2) { 120.0f, 120.0f });
@@ -393,7 +393,7 @@ UTEST(ui_menu, enter_with_prior_focus_activates_only_highlighted_row) {
     fl_app_tick(app, &st, focus_enter_menu_frame);
     ASSERT_TRUE_MSG(st.ctx != nullptr, "frame did not run / no UI context");
 
-    const u32 host_btn_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("menu_host_focus_btn"), .id = 0 });
+    const u32 host_btn_id = fl_input_hashed_id((FlLayoutId) { .name = FL_S("menu_host_focus_btn"), .id = 0 });
     fe_key_tap(app, &st, FlKey_Tab);
     ASSERT_EQ_MSG((unsigned)st.ctx->focused_id, (unsigned)host_btn_id, "host button holds focus before menu opens");
 
@@ -460,8 +460,8 @@ UTEST(ui_menu, clicking_menu_and_submenu_padding_keeps_menu_open) {
     fe_key_tap(app, &st, FlKey_Right);
     ASSERT_EQ_MSG((int)st.ctx->shared->menu.depth, 2, "More submenu opened");
 
-    const u32 scope = ui_layout_id_to_clay_id(k_focus_menu_id);
-    const u32 root_panel_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = k_focus_menu_id.name, .id = scope });
+    const u32 scope = fl_input_hashed_id(k_focus_menu_id);
+    const u32 root_panel_id = fl_input_hashed_id((FlLayoutId) { .name = k_focus_menu_id.name, .id = scope });
     const Clay_ElementData root_panel = Clay_GetElementData((Clay_ElementId) { .id = root_panel_id });
     ASSERT_TRUE_MSG(root_panel.found && root_panel.boundingBox.width > 0.0f, "root menu panel laid out");
 
@@ -469,8 +469,7 @@ UTEST(ui_menu, clicking_menu_and_submenu_padding_keeps_menu_open) {
     fe_click_at(app, &st, (i32)(root_panel.boundingBox.x + 1.0f), (i32)(root_panel.boundingBox.y + 1.0f));
     ASSERT_TRUE_MSG(st.menu_open, "clicking root menu padding keeps menu open");
 
-    const u32 more_row_id
-        = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("More"), .id = ui_menu_row_id_seed(0, 4) });
+    const u32 more_row_id = fl_input_hashed_id((FlLayoutId) { .name = FL_S("More"), .id = ui_menu_row_id_seed(0, 4) });
     const u32 sub_panel_id = more_row_id * 2654435761u + 0x9E3779B9u;
     const Clay_ElementData sub_panel = Clay_GetElementData((Clay_ElementId) { .id = sub_panel_id });
     ASSERT_TRUE_MSG(sub_panel.found && sub_panel.boundingBox.width > 0.0f, "submenu panel laid out");

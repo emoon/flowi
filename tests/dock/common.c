@@ -178,13 +178,13 @@ Clay_ElementData dock_element(u32 clay_id) {
 }
 
 Clay_ElementData dock_layout_element(FlLayoutId id) {
-    return dock_element(ui_layout_id_to_clay_id(id));
+    return dock_element(fl_input_hashed_id(id));
 }
 
 // Name "fl_dock_tab", instance id = leaf_id << 8 folded with the index by ui_item_id_seed (see dock_layout.c and
 // ui_tab_strip).
 u32 dock_tab_clay_id(FlDockNodeId leaf_id, u32 index) {
-    return ui_layout_id_to_clay_id(
+    return fl_input_hashed_id(
         (FlLayoutId) { .name = FL_S("fl_dock_tab"), .id = ui_item_id_seed((u32)leaf_id << 8, index) });
 }
 
@@ -264,7 +264,7 @@ bool frame_has_text(FlString want) {
 }
 
 bool frame_has_rect(FlLayoutId id) {
-    u32 want = ui_layout_id_to_clay_id(id);
+    u32 want = fl_input_hashed_id(id);
     const int n = ui_get_render_command_count();
     for (int i = 0; i < n; ++i) {
         UiRenderCommand cmd;

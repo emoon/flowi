@@ -1,4 +1,4 @@
-// ui_list selection tests
+// fl_input_list selection tests
 
 #include "list/common.h"
 
@@ -12,7 +12,7 @@
 // Each case uses its own list id. The List's per-list state (gesture anchor and focus) lives in the shared
 // FlListContext across UTEST cases, so a reused id would carry focus and anchor from one test into the next. Row
 // ids are the container name seeded with {pos + 1}, as in list_item_begin, so a row's ItemState is keyed by
-// ui_layout_id_to_clay_id({name, pos + 1}).
+// fl_input_hashed_id({name, pos + 1}).
 
 // Each plain click emits ClearAll + SetOne(id, true) and leaves exactly the clicked id in the set.
 UTEST(list_selection, plain_click_replaces) {

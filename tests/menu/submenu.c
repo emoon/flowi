@@ -141,7 +141,7 @@ static void submenu_check_hover_timers(int* utest_result, SubmenuRig* rig) {
     s3_ticks(app, st, 6); // stay on Sub past the dwell of about 0.3s
     ASSERT_EQ_MSG((int)m->depth, 2, "resting past the dwell threshold opens the submenu");
     ASSERT_EQ_MSG((int)m->levels[0].expanded_child_id,
-                  (int)ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("Sub"), .id = 1 }),
+                  (int)fl_input_hashed_id((FlLayoutId) { .name = FL_S("Sub"), .id = 1 }),
                   "the open path is identity-keyed to the Sub widget id");
 
     ASSERT_EQ_MSG((int)m->levels[0].highlight_index, 1, "the parent level keeps a trail highlight on the Sub row");
@@ -369,9 +369,8 @@ UTEST(ui_menu, submenu_id_collision) {
     ASSERT_EQ_MSG((int)m->depth, 2, "Right descended into the Branch submenu (depth 2)");
 
     const u32 parent_open_id
-        = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("Open"), .id = ui_menu_row_id_seed(0, 1) });
-    const u32 sub_open_id
-        = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("Open"), .id = ui_menu_row_id_seed(1, 1) });
+        = fl_input_hashed_id((FlLayoutId) { .name = FL_S("Open"), .id = ui_menu_row_id_seed(0, 1) });
+    const u32 sub_open_id = fl_input_hashed_id((FlLayoutId) { .name = FL_S("Open"), .id = ui_menu_row_id_seed(1, 1) });
     ASSERT_NE_MSG((unsigned)parent_open_id, (unsigned)sub_open_id,
                   "the parent-level and submenu-level Open rows must resolve to distinct ids");
 

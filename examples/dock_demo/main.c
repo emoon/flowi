@@ -85,7 +85,7 @@ typedef struct DockDemoState {
 static void declare_panel(const FlDockWorkspace* ws, const DemoPanel* p, u32* fires) {
     dock_panel(p->id, p->title) {
         const bool active = ws->active_panel == p->id;
-        if (active && ui_key_pressed(p->shortcut)) {
+        if (active && fl_input_key_pressed(p->shortcut)) {
             (*fires)++;
         }
 
@@ -106,10 +106,10 @@ static void declare_panel(const FlDockWorkspace* ws, const DemoPanel* p, u32* fi
 // 1-7 hide or show a panel and Shift+1-7 close it. A hidden panel stays declared and keeps its slot; a closed
 // one leaves the tree.
 static void apply_visibility_keys(FlDockWorkspace* ws) {
-    const bool shift = (ui_keyboard_modifiers() & FlKeyModifier_Shift) != 0;
+    const bool shift = (fl_input_keyboard_modifiers() & FlKeyModifier_Shift) != 0;
 
     for (u32 i = 0; i < DEMO_PANEL_COUNT; i++) {
-        if (!ui_key_pressed((FlKey)(FlKey_Num1 + i))) {
+        if (!fl_input_key_pressed((FlKey)(FlKey_Num1 + i))) {
             continue;
         }
 

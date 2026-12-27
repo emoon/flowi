@@ -8,7 +8,7 @@
 // The switch shares the checkbox's click and activate behavior (it toggles a bool*) and has a 0..1 knob animation
 // that eases toward the on or off target. The case uses the FlUiCtx directly with a fixed dt and checks the
 // toggle, the returned signal, and that the knob animation moves toward its target.
-UTEST(ui_switch, toggles_and_animates) {
+UTEST(fl_switch, toggles_and_animates) {
     FlUiCtx* ctx = render_fixture_get();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
 
@@ -20,7 +20,7 @@ UTEST(ui_switch, toggles_and_animates) {
     ctx->delta_time = dt;
 
     const FlLayoutId sw_id = { .name = FL_S("test_switch"), .id = 0 };
-    const u32 sw_clay = ui_layout_id_to_clay_id(sw_id);
+    const u32 sw_clay = fl_input_hashed_id(sw_id);
 
     bool value = false;
 
@@ -28,7 +28,7 @@ UTEST(ui_switch, toggles_and_animates) {
     do {                                                             \
         ui_update_begin(ctx);                                        \
         ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) { \
-            (sig_out) = ui_switch(FL_S("test_switch"), &value);      \
+            (sig_out) = fl_switch(FL_S("test_switch"), &value);      \
         }                                                            \
         ui_update_end(ctx, dt);                                      \
     } while (0)
@@ -95,7 +95,7 @@ UTEST(ui_switch, toggles_and_animates) {
 
 // Mounting an already-checked toggle (or remounting one after its ItemState retired while a screen was closed)
 // starts settled at 1.0 instead of replaying an off-to-on animation; subsequent flips still animate smoothly.
-UTEST(ui_switch, mounts_settled_when_initially_on_and_after_reopen) {
+UTEST(fl_switch, mounts_settled_when_initially_on_and_after_reopen) {
     FlUiCtx* ctx = render_fixture_get();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
 
@@ -107,8 +107,8 @@ UTEST(ui_switch, mounts_settled_when_initially_on_and_after_reopen) {
 
     const FlLayoutId sw_id = { .name = FL_S("test_switch_settled"), .id = 0 };
     const FlLayoutId cb_id = { .name = FL_S("test_checkbox_settled"), .id = 0 };
-    const u32 sw_clay = ui_layout_id_to_clay_id(sw_id);
-    const u32 cb_clay = ui_layout_id_to_clay_id(cb_id);
+    const u32 sw_clay = fl_input_hashed_id(sw_id);
+    const u32 cb_clay = fl_input_hashed_id(cb_id);
 
     bool sw_on = true;
     bool cb_on = true;
@@ -118,8 +118,8 @@ UTEST(ui_switch, mounts_settled_when_initially_on_and_after_reopen) {
         ui_update_begin(ctx);                                        \
         ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) { \
             if (show_toggles) {                                      \
-                ui_switch(FL_S("test_switch_settled"), &sw_on);      \
-                ui_checkbox(FL_S("test_checkbox_settled"), &cb_on);  \
+                fl_switch(FL_S("test_switch_settled"), &sw_on);      \
+                fl_checkbox(FL_S("test_checkbox_settled"), &cb_on);  \
             }                                                        \
         }                                                            \
         ui_update_end(ctx, dt);                                      \
@@ -194,7 +194,7 @@ static void fill_rects_install(FlUiCtx* ctx) {
 // The track is FlSwitchConfig's track_width x track_height and the knob is the circle that fits inside
 // knob_inset. Zero in any of the three keeps the built-in 48x24 pill with its 20px knob. The case checks the
 // emitted fill rects, so the numbers in the assertions are the geometry.
-UTEST(ui_switch, geometry_follows_config) {
+UTEST(fl_switch, geometry_follows_config) {
     FlUiCtx* ctx = render_fixture_get();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
 
@@ -214,13 +214,13 @@ UTEST(ui_switch, geometry_follows_config) {
     do {                                                                                                    \
         const FlLayoutId geom_id = { .name = FL_S(label_str), .id = 0 };                                    \
         for (int geom_pass = 0; geom_pass < 2; geom_pass++) {                                               \
-            ItemState* it = hashmap_get(&ctx->shared->item_state, ui_layout_id_to_clay_id(geom_id));        \
+            ItemState* it = hashmap_get(&ctx->shared->item_state, fl_input_hashed_id(geom_id));             \
             if (it != nullptr) {                                                                            \
                 it->check_anim_t = value ? 1.0f : 0.0f;                                                     \
             }                                                                                               \
             ui_update_begin(ctx);                                                                           \
             ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {                                    \
-                ui_switch(FL_S(label_str), &value, __VA_ARGS__);                                            \
+                fl_switch(FL_S(label_str), &value, __VA_ARGS__);                                            \
             }                                                                                               \
             ui_update_end(ctx, dt);                                                                         \
         }                                                                                                   \
@@ -309,7 +309,7 @@ UTEST(ui_slider, geometry_follows_config) {
         for (int geom_pass = 0; geom_pass < 2; geom_pass++) {                      \
             ui_update_begin(ctx);                                                  \
             ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {           \
-                ui_slider_float(FL_S(label_str), &value, 0.0f, 1.0f, __VA_ARGS__); \
+                fl_slider_float(FL_S(label_str), &value, 0.0f, 1.0f, __VA_ARGS__); \
             }                                                                      \
             ui_update_end(ctx, dt);                                                \
         }                                                                          \
@@ -369,7 +369,7 @@ static void slider_click_frame(FlUiCtx* ctx, SliderProbe* slider, PointerFrame p
 
     ui_update_begin(ctx);
     ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {
-        ui_slider_float(slider->label, &slider->value, 0.0f, 1.0f, .thumb_size = slider->thumb_size);
+        fl_slider_float(slider->label, &slider->value, 0.0f, 1.0f, .thumb_size = slider->thumb_size);
     }
     ui_update_end(ctx, 1.0f / 60.0f);
 }
@@ -390,7 +390,7 @@ static SliderClick slider_click_value(FlUiCtx* ctx, FlString label, float thumb_
     slider_click_frame(ctx, &slider, parked);
 
     const ItemState* row
-        = hashmap_get(&ctx->shared->item_state, ui_layout_id_to_clay_id((FlLayoutId) { .name = label, .id = 0 }));
+        = hashmap_get(&ctx->shared->item_state, fl_input_hashed_id((FlLayoutId) { .name = label, .id = 0 }));
     if (row == nullptr) {
         return (SliderClick) { .value = slider.value, .row_w = 0.0f };
     }
@@ -459,7 +459,7 @@ UTEST(ui_slider, equal_min_and_max_keeps_finite_geometry) {
     for_count(pass, 2) {
         ui_update_begin(ctx);
         ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {
-            ui_slider_float(FL_S("slider_flat_range"), &value, 3.0f, 3.0f);
+            fl_slider_float(FL_S("slider_flat_range"), &value, 3.0f, 3.0f);
         }
         ui_update_end(ctx, 1.0f / 60.0f);
     }
@@ -474,7 +474,7 @@ UTEST(ui_slider, equal_min_and_max_keeps_finite_geometry) {
 
 static void slider_int_wheel_frame(FlUiCtx* ctx, FlString label, int* value, float wheel_y) {
     const ItemState* row
-        = hashmap_get(&ctx->shared->item_state, ui_layout_id_to_clay_id((FlLayoutId) { .name = label, .id = 0 }));
+        = hashmap_get(&ctx->shared->item_state, fl_input_hashed_id((FlLayoutId) { .name = label, .id = 0 }));
     if (row != nullptr) {
         ui_input_set_mouse_position(ctx, row->state.pos.x + 50.0f, row->state.pos.y + row->state.size.y / 2.0f);
     }
@@ -484,7 +484,7 @@ static void slider_int_wheel_frame(FlUiCtx* ctx, FlString label, int* value, flo
 
     ui_update_begin(ctx);
     ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {
-        ui_slider_int(label, value, 0, 10, .step = 0.0f);
+        fl_slider_int(label, value, 0, 10, .step = 0.0f);
     }
     ui_update_end(ctx, 1.0f / 60.0f);
 }
@@ -551,7 +551,7 @@ typedef struct IntSliderTest {
 static void slider_run_float_frame(FlUiCtx* ctx, FloatSliderTest* t) {
     ui_update_begin(ctx);
     ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {
-        ui_slider_float_impl(t->label, &t->value, t->min, t->max, t->cfg);
+        fl_slider_float_impl(t->label, &t->value, t->min, t->max, t->cfg);
     }
     ui_update_end(ctx, 1.0f / 60.0f);
 }
@@ -559,13 +559,13 @@ static void slider_run_float_frame(FlUiCtx* ctx, FloatSliderTest* t) {
 static void slider_run_int_frame(FlUiCtx* ctx, IntSliderTest* t) {
     ui_update_begin(ctx);
     ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {
-        ui_slider_int_impl(t->label, &t->value, t->min, t->max, t->cfg);
+        fl_slider_int_impl(t->label, &t->value, t->min, t->max, t->cfg);
     }
     ui_update_end(ctx, 1.0f / 60.0f);
 }
 
 static void slider_focus_label(FlUiCtx* ctx, FlString label) {
-    const u32 id = ui_layout_id_to_clay_id((FlLayoutId) { .name = label, .id = 0 });
+    const u32 id = fl_input_hashed_id((FlLayoutId) { .name = label, .id = 0 });
     ctx->focused_id = id;
     ItemState* item = hashmap_get(&ctx->shared->item_state, id);
     if (item != nullptr) {
@@ -575,7 +575,7 @@ static void slider_focus_label(FlUiCtx* ctx, FlString label) {
 
 static void slider_drag_float_to_x(FlUiCtx* ctx, FloatSliderTest* t, float x_offset) {
     const ItemState* row
-        = hashmap_get(&ctx->shared->item_state, ui_layout_id_to_clay_id((FlLayoutId) { .name = t->label, .id = 0 }));
+        = hashmap_get(&ctx->shared->item_state, fl_input_hashed_id((FlLayoutId) { .name = t->label, .id = 0 }));
     if (row == nullptr) {
         return;
     }
@@ -704,7 +704,7 @@ UTEST(ui_slider, home_end_and_drag_snap_exact_endpoints) {
         .cfg = { .format = "%d", .step = 1.0f, .thumb_size = 24.3f },
     };
     slider_run_int_frame(ctx, &frac);
-    const u32 frac_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = frac.label, .id = 0 });
+    const u32 frac_id = fl_input_hashed_id((FlLayoutId) { .name = frac.label, .id = 0 });
     ItemState* frac_item = hashmap_get(&ctx->shared->item_state, frac_id);
     ASSERT_TRUE_MSG(frac_item != nullptr, "fractional int slider item registered");
     frac_item->state.pos.x = 0.1499996185f;
@@ -772,7 +772,7 @@ static void slider_check_invalid_step_wheel(int* utest_result, FlUiCtx* ctx, FlS
     };
     for_count(i, 3) {
         const ItemState* row = hashmap_get(&ctx->shared->item_state,
-                                           ui_layout_id_to_clay_id((FlLayoutId) { .name = step_test.label, .id = 0 }));
+                                           fl_input_hashed_id((FlLayoutId) { .name = step_test.label, .id = 0 }));
         if (row != nullptr) {
             ui_input_set_mouse_position(ctx, row->state.pos.x + 50.0f, row->state.pos.y + row->state.size.y * 0.5f);
         }
@@ -838,7 +838,7 @@ UTEST(ui_slider, non_finite_and_wide_span_inputs_stay_finite) {
         .cfg = { .format = "%.2f", .step = 5.0f },
     };
     slider_run_float_frame(ctx, &combo);
-    const u32 combo_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = combo.label, .id = 0 });
+    const u32 combo_id = fl_input_hashed_id((FlLayoutId) { .name = combo.label, .id = 0 });
     ItemState* combo_item = hashmap_get(&ctx->shared->item_state, combo_id);
     ASSERT_TRUE_MSG(combo_item != nullptr, "combo slider item registered");
     combo_item->state.pos.x = 0.0f;
@@ -922,12 +922,12 @@ static void scrollbar_click_frame(FlUiCtx* ctx, float* value, PointerFrame point
 
     ui_update_begin(ctx);
     ui_layout_area(.sizing = { sizing_fixed(100.0f), sizing_fixed(100.0f) }) {
-        ui_scrollbar(value, .min = 0.0f, .max = 100.0f, .min_thumb_size = 200.0f);
+        fl_scrollbar(value, .min = 0.0f, .max = 100.0f, .min_thumb_size = 200.0f);
     }
     ui_update_end(ctx, 1.0f / 60.0f);
 }
 
-UTEST(ui_scrollbar, grabbing_a_thumb_that_fills_the_track_keeps_the_value) {
+UTEST(fl_scrollbar, grabbing_a_thumb_that_fills_the_track_keeps_the_value) {
     FlAppSettings settings = { .window_title = FL_S("scrollbar_short"), .width = 400, .height = 400, .headless = true };
     FlApp* app = fl_app_create(&settings);
     ASSERT_TRUE_MSG(app != nullptr, "fl_app_create(headless) failed");
@@ -953,12 +953,12 @@ static void scrollbar_drag_frame(float* value, float my, bool held, bool pressed
 
     ui_update_begin(ctx);
     ui_layout_area(.sizing = { sizing_fixed(100.0f), sizing_fixed(100.0f) }) {
-        ui_scrollbar(value, .min = 0.0f, .max = 100.0f, .viewport_ratio = 0.2f);
+        fl_scrollbar(value, .min = 0.0f, .max = 100.0f, .viewport_ratio = 0.2f);
     }
     ui_update_end(ctx, 1.0f / 60.0f);
 }
 
-UTEST(ui_scrollbar, a_press_on_the_thumb_keeps_the_grabbed_point_under_the_mouse) {
+UTEST(fl_scrollbar, a_press_on_the_thumb_keeps_the_grabbed_point_under_the_mouse) {
     FlAppSettings settings = { .window_title = FL_S("scrollbar_grab"), .width = 400, .height = 400, .headless = true };
     FlApp* app = fl_app_create(&settings);
     ASSERT_TRUE_MSG(app != nullptr, "fl_app_create(headless) failed");
@@ -986,7 +986,7 @@ static void slider_gamepad_frame(FlUiCtx* ctx, FlString label, float* value, flo
 
     ui_update_begin(ctx);
     ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {
-        ui_slider_float(label, value, 0.0f, 100.0f, .step = 1.0f);
+        fl_slider_float(label, value, 0.0f, 100.0f, .step = 1.0f);
     }
     ui_update_end(ctx, dt);
 }
@@ -1025,7 +1025,7 @@ static void slider_int_gamepad_frame(FlUiCtx* ctx, IntSliderTest* t, float axis_
 
     ui_update_begin(ctx);
     ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {
-        ui_slider_int_impl(t->label, &t->value, t->min, t->max, t->cfg);
+        fl_slider_int_impl(t->label, &t->value, t->min, t->max, t->cfg);
     }
     ui_update_end(ctx, dt);
 }
@@ -1105,7 +1105,7 @@ UTEST(ui_slider, int_slider_analog_stick_accumulates_fractional_steps_across_fra
     ASSERT_EQ_MSG(combo.value, 100, "End key while holding stick commits normalized max instead of discarding it");
 }
 
-UTEST(ui_scrollbar, a_press_on_the_track_centres_the_thumb_on_the_mouse) {
+UTEST(fl_scrollbar, a_press_on_the_track_centres_the_thumb_on_the_mouse) {
     FlAppSettings settings = { .window_title = FL_S("scrollbar_track"), .width = 400, .height = 400, .headless = true };
     FlApp* app = fl_app_create(&settings);
     ASSERT_TRUE_MSG(app != nullptr, "fl_app_create(headless) failed");

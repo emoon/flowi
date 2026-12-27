@@ -10,17 +10,17 @@ static FlSignal text_input_field_frame(FlString name, FlTextInputState* input, b
     FlUiCtx* ctx = g_ui_ctx;
     ctx->physical_keyboard_available = true;
     if (aimed) {
-        ctx->focused_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = name, .id = 0 });
+        ctx->focused_id = fl_input_hashed_id((FlLayoutId) { .name = name, .id = 0 });
     }
     FlSignal signal = { 0 };
     ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {
-        signal = ui_text_input(name, input, (FlTextInputConfig) { 0 });
+        signal = fl_text_input_show_impl(name, input, (FlTextInputConfig) { 0 });
     }
     return signal;
 }
 
 // Typed text survives the real fl_app tick order (pump -> ui_input_update -> frame body). ui_input_update copies
-// kb->text_input into ctx->text_input_this_frame before clearing the raw field, and ui_text_input reads that
+// kb->text_input into ctx->text_input_this_frame before clearing the raw field, and fl_text_input_show_impl reads that
 // copy, so a character injected before the tick reaches the widget's buffer.
 
 typedef struct TypedTextState {
@@ -142,14 +142,14 @@ UTEST(input, typed_text_reaches_widget_under_app_tick_order) {
     fl_app_inject_text(app, FL_S("a"));
     fl_app_tick(app, &st, typed_text_frame);
 
-    FlString got = ui_text_input_get_text(&st.input);
+    FlString got = fl_text_input_get_text(&st.input);
     ASSERT_EQ_MSG((int)got.length, 1, "the typed character reached the text input buffer");
     ASSERT_TRUE_MSG(fl_string_equals(got, FL_S("a")), "buffered character is what was typed");
 
     fl_app_destroy(app);
 }
 
-// ui_text_input reports text-changed, submit and cancel as one-frame edges on the returned signal.
+// fl_text_input_show_impl reports text-changed, submit and cancel as one-frame edges on the returned signal.
 
 typedef struct TextInputEdgesState {
     FlTextInputState input;
@@ -252,7 +252,7 @@ UTEST(input, text_input_typing_a_space_edits_the_text_and_does_not_submit) {
     EXPECT_TRUE(st.signal.text_changed);
     EXPECT_FALSE(st.signal.submitted);
     EXPECT_FALSE(st.signal.cancelled);
-    const int typed_length = (int)ui_text_input_get_text(&st.input).length;
+    const int typed_length = (int)fl_text_input_get_text(&st.input).length;
     EXPECT_EQ(typed_length, 1);
 
     fl_app_destroy(app);
@@ -370,7 +370,7 @@ UTEST(input, text_input_typing_replaces_a_shift_selection) {
     fl_app_inject_text(app, FL_S("X"));
     fl_app_tick(app, &st, text_input_edges_frame);
 
-    FlString got = ui_text_input_get_text(&st.input);
+    FlString got = fl_text_input_get_text(&st.input);
     EXPECT_TRUE_MSG(fl_string_equals(got, FL_S("ab X")), "the two selected characters are replaced");
 
     fl_app_destroy(app);
@@ -407,7 +407,7 @@ UTEST(input, an_unaimed_text_input_consumes_nothing) {
     fl_app_inject_text(app, FL_S("a"));
     fl_app_tick(app, &st, unaimed_text_frame);
 
-    FlString got = ui_text_input_get_text(&st.input);
+    FlString got = fl_text_input_get_text(&st.input);
     ASSERT_EQ_MSG((int)got.length, 0, "an unfocused text input must not swallow the typed character");
 
     fl_app_destroy(app);
@@ -675,19 +675,19 @@ UTEST(input, public_configured_opaque_text_input) {
         fl_app_tick(app, &st, public_text_input_frame);
     }
     ASSERT_TRUE_MSG(st.signal.focused, "configured auto-focus reaches the text-input widget");
-    FlElementState element = ui_get_element_state((FlLayoutId) { .name = FL_S("configured_input"), .id = 0 });
+    FlElementState element = fl_input_get_element_state((FlLayoutId) { .name = FL_S("configured_input"), .id = 0 });
     ASSERT_TRUE_MSG(element.found, "configured text input is present in layout state");
     ASSERT_TRUE_MSG(element.size.x > 140.0f && element.size.x <= 150.0f,
                     "configured minimum width reaches text-input layout");
     ASSERT_TRUE_MSG(text_run_rendered("type here"), "configured placeholder reaches text rendering");
 
-    st.ctx->focused_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("other_focus_target"), .id = 0 });
+    st.ctx->focused_id = fl_input_hashed_id((FlLayoutId) { .name = FL_S("other_focus_target"), .id = 0 });
     for (int f = 0; f < 3; f++) {
         fl_app_tick(app, &st, public_text_input_frame);
     }
     ASSERT_FALSE_MSG(st.signal.focused, "configured auto-focus does not steal focus after its one-shot claim");
 
-    st.ctx->focused_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("configured_input"), .id = 0 });
+    st.ctx->focused_id = fl_input_hashed_id((FlLayoutId) { .name = FL_S("configured_input"), .id = 0 });
     for (int f = 0; f < 2; f++) {
         fl_app_tick(app, &st, public_text_input_frame);
     }
@@ -713,8 +713,8 @@ static void paste_text_state(FlTextInputState* state, const char* text, int sel_
     stb->cursor = sel_end;
 }
 
-static bool paste_equals(const FlTextInputState* state, const char* expected) {
-    FlString got = ui_text_input_get_text(state);
+static bool paste_equals(FlTextInputState* state, const char* expected) {
+    FlString got = fl_text_input_get_text(state);
     return got.length == strlen(expected) && memcmp(got.data, expected, got.length) == 0;
 }
 

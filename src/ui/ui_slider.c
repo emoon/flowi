@@ -8,6 +8,7 @@
 #include "ui_tokens.h"
 #include "layout.h"
 #include "pixel_snap.h"
+#include <flowi/ui/slider.h>
 #include <core/core.h>
 #include <core/math.h>
 #include <core/log.h>
@@ -546,7 +547,7 @@ FlString ui_slider_format_value(FlArena* arena, const char* format, double value
     return fl_sprintf_arena(arena, safe_fmt, value);
 }
 
-FlSignal ui_slider_float_impl(FlString label, float* value, float min, float max, FlSliderConfig cfg) {
+FlSignal fl_slider_float_impl(FlString label, float* value, float min, float max, FlSliderConfig cfg) {
     SliderModel m = slider_model_new((double)(*value), (double)min, (double)max, cfg);
     FlSignal signal = slider_impl(label, &m, cfg, false);
     if (m.range_kind != SliderRange_Invalid || !isfinite(*value)) {
@@ -555,7 +556,7 @@ FlSignal ui_slider_float_impl(FlString label, float* value, float min, float max
     return signal;
 }
 
-FlSignal ui_slider_int_impl(FlString label, int* value, int min, int max, FlSliderConfig cfg) {
+FlSignal fl_slider_int_impl(FlString label, int32_t* value, int32_t min, int32_t max, FlSliderConfig cfg) {
     SliderModel m = slider_model_new((double)(*value), (double)min, (double)max, cfg);
     slider_model_set_min_step(&m, 1.0);
     FlSignal signal = slider_impl(label, &m, cfg, true);

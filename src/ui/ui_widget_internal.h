@@ -2,7 +2,7 @@
 
 // Widget-authoring internal seam: the surface the per-family widget TUs need from the ui.c core that isn't
 // already in a shared header (ItemState in ui_private.h, the colour helpers in ui_variant_helpers.h,
-// ui_item_behavior in ui.h). The dependency graph stays acyclic: ui_api.c -> widget TUs -> this seam ->
+// ui_item_behavior in ui.h). The dependency graph stays acyclic: widget TUs -> this seam ->
 // ui.c core; no widget calls another widget.
 
 #include "ui.h"
@@ -126,7 +126,7 @@ typedef struct UiTabStrip {
     int* out_dragged;
 } UiTabStrip;
 
-// Horizontal/vertical tab strip: the core of ui_tab_bar, also driven by the dock leaf header
+// Horizontal/vertical tab strip: the core of fl_tab_bar, also driven by the dock leaf header
 // (ui/dock/dock_layout.c).
 // Renders count tabs labelled by labels, highlighting selected, with each tab's id seeded from
 // ui_item_id_seed(instance_id, i) (the public bar uses the selection pointer, a dock leaf its node id). Resolves

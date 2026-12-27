@@ -26,7 +26,7 @@ static void progress_frame(void* user_data) {
     ui_set_theme(g_ui_ctx, &theme);
     // A padded full-window column holding only the bar, so the track grows to one known width.
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }, .padding = padding_all(20)) {
-        ui_progress_bar(st->fraction);
+        fl_progress_bar(st->fraction);
     }
 }
 
@@ -46,7 +46,7 @@ static f32 progress_rect_width(FlColor want) {
     return widest;
 }
 
-UTEST(ui_progress_bar, determinate_fill_and_clamping) {
+UTEST(fl_progress_bar, determinate_fill_and_clamping) {
     ASSERT_TRUE_MSG(render_fixture_get() != nullptr, "render fixture creation failed");
 
     FlAppSettings settings = { .window_title = FL_S("progress"), .width = 400, .height = 300, .headless = true };
@@ -87,9 +87,9 @@ UTEST(ui_progress_bar, determinate_fill_and_clamping) {
     fl_app_destroy(app);
 }
 
-// Two nested Scroll Targets register through ui_scroll_target(). The wheel goes only to the inner, hot one and the
-// outer reads {0,0}. A Scroll Target with no Clickable or Draggable flag still reports the wheel, because the
-// read checks item->state.hot and not signal.hovered, and a press over it still claims active_id.
+// Two nested Scroll Targets register through fl_input_scroll_target(). The wheel goes only to the inner, hot one and
+// the outer reads {0,0}. A Scroll Target with no Clickable or Draggable flag still reports the wheel, because the read
+// checks item->state.hot and not signal.hovered, and a press over it still claims active_id.
 
 // outer is the full 400x400 area and inner is a 200x200 child at its top-left. (100,100) is inside both, so both are
 // under the cursor and the deeper one (inner, rendered last) wins arbitration.
@@ -100,10 +100,10 @@ static void wheel_nested_frame(FlUiCtx* ctx) {
     ui_update_begin(ctx);
     ui_layout_area_id(ID("wheel_outer"), .sizing = { .width = sizing_fixed(400), .height = sizing_fixed(400) },
                       .color = outer_color) {
-        ui_scroll_target(ID("wheel_outer"));
+        fl_input_scroll_target(ID("wheel_outer"));
         ui_layout_area_id(ID("wheel_inner"), .sizing = { .width = sizing_fixed(200), .height = sizing_fixed(200) },
                           .color = inner_color) {
-            ui_scroll_target(ID("wheel_inner"));
+            fl_input_scroll_target(ID("wheel_inner"));
         }
     }
     ui_update_end(ctx, 1.0f / 60.0f);
@@ -130,7 +130,7 @@ UTEST(wheel_input, inner_shadows_outer) {
     Clay_SetLayoutDimensions((Clay_Dimensions) { .width = (float)layout_w, .height = (float)layout_h });
 
     // A Scroll Target with no Clickable or Draggable flag gets only the wheel, through state.hot.
-    const u32 inner_clay_id = ui_layout_id_to_clay_id(ID("wheel_inner"));
+    const u32 inner_clay_id = fl_input_hashed_id(ID("wheel_inner"));
 
     // Frame 1: cursor over inner, no wheel yet. This registers both targets and lays them out. hot_id resolves to
     // inner at the end of the frame, but state.hot is not set until the next frame's update.
@@ -152,8 +152,8 @@ UTEST(wheel_input, inner_shadows_outer) {
 
     wheel_nested_frame(ctx);
 
-    FlVec2 inner_wheel = ui_mouse_wheel_delta(ID("wheel_inner"));
-    FlVec2 outer_wheel = ui_mouse_wheel_delta(ID("wheel_outer"));
+    FlVec2 inner_wheel = fl_input_mouse_wheel_delta(ID("wheel_inner"));
+    FlVec2 outer_wheel = fl_input_mouse_wheel_delta(ID("wheel_outer"));
     ASSERT_NEAR_CHECKS(
         NEAR_CHECK_TOL(inner_wheel.y, 120.0, 0.001, "inner (hot) Scroll Target must read the wheel delta"),
         NEAR_CHECK_TOL(inner_wheel.x, 0.0, 0.001, "no horizontal wheel was injected"),
@@ -209,9 +209,9 @@ UTEST(wheel_input, unflagged_region_keeps_unconsumed_wheel) {
                    .color = ui_color(30, 30, 40, 255)) {}
     ui_update_end(ctx, 1.0f / 60.0f);
 
-    // Read through the unscoped ui_get_mouse_wheel() and the cached fields. mouse_wheel_delta(id) answers only
+    // Read through the unscoped fl_input_mouse_wheel() and the cached fields. mouse_wheel_delta(id) answers only
     // for a hot Scroll Target and would read zero for this region.
-    FlVec2 wheel = ui_get_mouse_wheel();
+    FlVec2 wheel = fl_input_mouse_wheel();
     ASSERT_NEAR_CHECKS(
         NEAR_CHECK_TOL(wheel.y, 120.0, 0.001, "an unconsumed wheel over a plain region survives the frame"),
         NEAR_CHECK_TOL(wheel.x, 0.0, 0.001, "no horizontal wheel was injected"),
@@ -258,8 +258,8 @@ UTEST(wheel_input, container_and_scroll_target_no_double_consume) {
     ctx->layout_height = 400.0f;
     Clay_SetLayoutDimensions((Clay_Dimensions) { .width = 400.0f, .height = 400.0f });
 
-    const u32 container_clay_id = ui_layout_id_to_clay_id(ID("wheel_scroll_box"));
-    const u32 slider_clay_id = ui_layout_id_to_clay_id(ID("wheel_slider"));
+    const u32 container_clay_id = fl_input_hashed_id(ID("wheel_scroll_box"));
+    const u32 slider_clay_id = fl_input_hashed_id(ID("wheel_slider"));
 
     // The cursor at (100,20) is on the slider. No wheel yet.
     ctx->input_state.mouse.x = 100.0f;
@@ -283,7 +283,7 @@ UTEST(wheel_input, container_and_scroll_target_no_double_consume) {
 
     ASSERT_NEAR_MSG(120.0, (double)slider_sig.wheel_delta.y, 0.001,
                     "the hot Scroll Target slider consumes the wheel via its signal");
-    FlVec2 scoped = ui_mouse_wheel_delta(ID("wheel_slider"));
+    FlVec2 scoped = fl_input_mouse_wheel_delta(ID("wheel_slider"));
     ASSERT_NEAR_MSG(120.0, (double)scoped.y, 0.001, "the scoped read agrees the slider owns the wheel");
 
     Clay_ScrollContainerData scd = Clay_GetScrollContainerData((Clay_ElementId) { .id = container_clay_id });

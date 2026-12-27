@@ -56,10 +56,10 @@ static i32 resolve_target(FlListContext* self, ListState* st, i32 cur, bool* dir
         self->nav_up_edge |= hit_edge;
         return target;
     }
-    if (ui_key_pressed(FlKey_Home)) {
+    if (fl_input_key_pressed(FlKey_Home)) {
         return 0;
     }
-    if (ui_key_pressed(FlKey_End)) {
+    if (fl_input_key_pressed(FlKey_End)) {
         return count - 1;
     }
 
@@ -76,7 +76,8 @@ static bool activation_pressed(const FlListContext* self) {
     if (self->ui_ctx->nav_activate_pressed) {
         return true;
     }
-    return ui_key_pressed(FlKey_Enter) || ui_key_pressed(FlKey_Kp_Enter) || ui_key_pressed(FlKey_Space);
+    return fl_input_key_pressed(FlKey_Enter) || fl_input_key_pressed(FlKey_Kp_Enter)
+           || fl_input_key_pressed(FlKey_Space);
 }
 
 // Extend the selection from the anchor to the new cursor (an endpoint-only range, which survives virtualization
@@ -100,7 +101,7 @@ static void extend_selection(FlListContext* self, ListState* st, i32 cur, u64 ne
 // the cursor; emitted regardless of set, only auto-apply is gated on set != nullptr (see list_end_impl). A
 // single-selection list has no "select all", so it is suppressed there.
 static bool handle_select_all(FlListContext* self, bool ctrl) {
-    bool pressed = ctrl && ui_key_pressed(FlKey_A);
+    bool pressed = ctrl && fl_input_key_pressed(FlKey_A);
     if (self->single_select || !pressed) {
         return false;
     }
@@ -145,7 +146,7 @@ u32 list_handle_keyboard(FlListContext* self, ListState* st, bool has_focus) {
         return 0;
     }
 
-    u32 mods = ui_keyboard_modifiers();
+    u32 mods = fl_input_keyboard_modifiers();
     i32 cur = list_index_of_id(self, st->focus_cursor_id);
     if (handle_select_all(self, (mods & FlKeyModifier_Control) != 0)) {
         return 0;

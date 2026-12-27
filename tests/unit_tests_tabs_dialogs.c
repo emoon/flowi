@@ -23,7 +23,7 @@ typedef struct TabGeom {
         for (int geom_pass = 0; geom_pass < 2; geom_pass++) {                  \
             ui_update_begin((g)->ctx);                                         \
             ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {       \
-                ui_tab_bar((g)->tabs, 3, &(g)->selected, __VA_ARGS__);         \
+                fl_tab_bar((g)->tabs, 3, &(g)->selected, __VA_ARGS__);         \
             }                                                                  \
             ui_update_end((g)->ctx, 1.0f / 60.0f);                             \
         }                                                                      \
@@ -103,7 +103,7 @@ static void tab_geom_check_font(int* utest_result, TabGeom* g) {
         NEAR_CHECK(g->rects[0].width - unspaced_w, 8.0, "letter_spacing widens the label by one gap per glyph pair"));
 }
 
-UTEST(ui_tab_bar, geometry_follows_config) {
+UTEST(fl_tab_bar, geometry_follows_config) {
     FlUiCtx* ctx = render_fixture_get();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
 
@@ -158,7 +158,7 @@ static void assert_tab_colors(int* utest_result, const TabColorCheck* checks, si
         RETURN_IF_TEST_FAILED();                                                             \
     } while (0)
 
-UTEST(ui_tab_bar, colors_follow_theme) {
+UTEST(fl_tab_bar, colors_follow_theme) {
     FlUiCtx* ctx = render_fixture_get();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
 
@@ -196,7 +196,7 @@ UTEST(ui_tab_bar, colors_follow_theme) {
         for (int color_pass = 0; color_pass < 2; color_pass++) {                               \
             ui_update_begin(ctx);                                                              \
             ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {                       \
-                ui_tab_bar(tabs, 2, &selected, __VA_ARGS__);                                   \
+                fl_tab_bar(tabs, 2, &selected, __VA_ARGS__);                                   \
             }                                                                                  \
             ui_update_end(ctx, dt);                                                            \
         }                                                                                      \
@@ -213,7 +213,7 @@ UTEST(ui_tab_bar, colors_follow_theme) {
         { texts[0].text_color, base.text.primary, "the selected label follows the theme, not a hardcoded black" },
         { texts[1].text_color, base.text.secondary, "an unselected label is secondary text" });
 
-    // The per-widget override is a named local because a compound literal inside the ui_tab_bar() macro would
+    // The per-widget override is a named local because a compound literal inside the fl_tab_bar() macro would
     // split on its internal commas. The preprocessor protects parentheses but not braces.
     const FlColor I1 = { 20, 60, 200, 255 };
     const FlColor T1 = { 10, 250, 90, 255 };
@@ -240,7 +240,7 @@ UTEST(ui_tab_bar, colors_follow_theme) {
 
 // A checkbox and a switch moving toward the same target with the same dt share anim_toggle_toward, so their
 // check_anim_t match every frame.
-UTEST(ui_checkbox, fill_eases_like_switch) {
+UTEST(fl_checkbox, fill_eases_like_switch) {
     FlUiCtx* ctx = render_fixture_get();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
 
@@ -252,8 +252,8 @@ UTEST(ui_checkbox, fill_eases_like_switch) {
 
     const FlLayoutId cb_id = { .name = FL_S("test_checkbox"), .id = 0 };
     const FlLayoutId sw_id = { .name = FL_S("test_switch_cmp"), .id = 0 };
-    const u32 cb_clay = ui_layout_id_to_clay_id(cb_id);
-    const u32 sw_clay = ui_layout_id_to_clay_id(sw_id);
+    const u32 cb_clay = fl_input_hashed_id(cb_id);
+    const u32 sw_clay = fl_input_hashed_id(sw_id);
 
     // Start both off for one frame so their animation state is initialized at 0.0, then flip both on.
     bool checked = false;
@@ -263,8 +263,8 @@ UTEST(ui_checkbox, fill_eases_like_switch) {
     do {                                                             \
         ui_update_begin(ctx);                                        \
         ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) { \
-            ui_checkbox(FL_S("test_checkbox"), &checked);            \
-            ui_switch(FL_S("test_switch_cmp"), &switched);           \
+            fl_checkbox(FL_S("test_checkbox"), &checked);            \
+            fl_switch(FL_S("test_switch_cmp"), &switched);           \
         }                                                            \
         ui_update_end(ctx, dt);                                      \
     } while (0)
@@ -322,7 +322,7 @@ static void msgbox_clear_mouse_edges(MsgBoxFixture* f) {
 
 // Marks the named button hot, so a fast tap on the next frame registers as a click, then taps it.
 static bool msgbox_tap_button(MsgBoxFixture* f, FlString name, bool* open) {
-    const u32 clay = ui_layout_id_to_clay_id((FlLayoutId) { .name = name, .id = 0 });
+    const u32 clay = fl_input_hashed_id((FlLayoutId) { .name = name, .id = 0 });
     ItemState* button = hashmap_get(&f->ctx->shared->item_state, clay);
     if (button == nullptr) {
         return false;
@@ -355,7 +355,7 @@ static void msgbox_check_escape_cancels(int* utest_result, MsgBoxFixture* f) {
     MB_FRAME(f, &open);
     ASSERT_EQ_MSG((int)f->result, (int)FlDialogResult_None, "opening frame returns None");
 
-    // ui_key_pressed reads the per-frame edge snapshot. ui_input_update normally captures it, and this
+    // fl_input_key_pressed reads the per-frame edge snapshot. ui_input_update normally captures it, and this
     // fixture never runs ui_input_update.
     f->ctx->keys_pressed_this_frame[FlKey_Escape] = true;
     MB_FRAME(f, &open);
@@ -415,7 +415,7 @@ UTEST(ui_message_box, blocks_input_behind) {
     const float dt = 1.0f / 60.0f;
     ctx->delta_time = dt;
 
-    const u32 bg_clay = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("mb_bg_button"), .id = 0 });
+    const u32 bg_clay = fl_input_hashed_id((FlLayoutId) { .name = FL_S("mb_bg_button"), .id = 0 });
     bool open = true;
     FlSignal bg = { 0 };
 
@@ -426,7 +426,7 @@ UTEST(ui_message_box, blocks_input_behind) {
         ui_update_begin(ctx);                                                                  \
         ui_message_box(FL_S("Title"), FL_S("Message"), &open, .cancel_label = FL_S("Cancel")); \
         ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {                           \
-            bg = ui_button(FL_S("mb_bg_button"));                                              \
+            bg = fl_button(FL_S("mb_bg_button"));                                              \
         }                                                                                      \
         ui_update_end(ctx, dt);                                                                \
     } while (0)
@@ -473,14 +473,14 @@ static void radio_press_frame(void* user_data) {
     st->ctx = g_ui_ctx;
     FlString options[3] = { FL_S("A"), FL_S("B"), FL_S("C") };
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
-        st->last_changed = ui_radio_group(options, (int)sizeof_array(options), &st->choice).clicked;
+        st->last_changed = fl_radio_group(options, (int)sizeof_array(options), &st->choice).clicked;
     }
 }
 
-// The id is built as in ui_radio_group_impl: instance id = the selected_index pointer, folded with the option
+// The id is built as in fl_radio_group_impl: instance id = the selected_index pointer, folded with the option
 // index by ui_item_id_seed.
 static bool radio_option_center(RadioPressState* st, int index, i32* out_cx, i32* out_cy) {
-    u32 opt_id = ui_layout_id_to_clay_id(
+    u32 opt_id = fl_input_hashed_id(
         (FlLayoutId) { .name = FL_S("radio"), .id = ui_item_id_seed((u32)(uintptr_t)&st->choice, (u32)index) });
     ItemState* item = hashmap_get(&st->ctx->shared->item_state, opt_id);
     if (!item || item->state.size.x <= 0.0f) {
@@ -491,7 +491,7 @@ static bool radio_option_center(RadioPressState* st, int index, i32* out_cx, i32
     return true;
 }
 
-UTEST(ui_radio_group, exclusive_selection_and_clamping) {
+UTEST(fl_radio_group, exclusive_selection_and_clamping) {
     ASSERT_TRUE_MSG(render_fixture_get() != nullptr, "render fixture creation failed");
 
     FlAppSettings settings = { .window_title = FL_S("radio"), .width = 400, .height = 300, .headless = true };

@@ -89,15 +89,15 @@ UTEST(text_input, paste_rejects_cr_and_lf_in_single_line_mode) {
     FlTextInputConfig cfg = { 0 };
 
     ASSERT_TRUE(ui_text_input_paste(&state, &cfg, FL_S("a\nb")));
-    ASSERT_TRUE_MSG(fl_string_equals(ui_text_input_get_text(&state), FL_S("ab")),
+    ASSERT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(&state), FL_S("ab")),
                     "LF is stripped from single-line paste");
 
     ASSERT_TRUE(ui_text_input_paste(&state, &cfg, FL_S("c\r\nd")));
-    ASSERT_TRUE_MSG(fl_string_equals(ui_text_input_get_text(&state), FL_S("abcd")),
+    ASSERT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(&state), FL_S("abcd")),
                     "CRLF is stripped from single-line paste");
 
     ASSERT_FALSE_MSG(ui_text_input_paste(&state, &cfg, FL_S("\r\n")), "CR/LF-only paste inserts nothing");
-    ASSERT_TRUE(fl_string_equals(ui_text_input_get_text(&state), FL_S("abcd")));
+    ASSERT_TRUE(fl_string_equals(fl_text_input_get_text(&state), FL_S("abcd")));
 }
 
 UTEST(input, text_input_single_line_paste_and_keep_snapshot_preserve_revert) {
@@ -133,7 +133,7 @@ UTEST(input, text_input_single_line_paste_and_keep_snapshot_preserve_revert) {
     live_sync_escape(app, &st);
     EXPECT_TRUE_MSG(fl_string_equals(fl_text_input_get_text(st.input), FL_S("orig")),
                     "Escape restores pre-edit snapshot after set_text_keep_snapshot");
-    const u32 input_clay_id = ui_layout_id_to_clay_id(ID("live_sync_input"));
+    const u32 input_clay_id = fl_input_hashed_id(ID("live_sync_input"));
     const ItemState* item = hashmap_get(&g_ui_ctx->shared->item_state, input_clay_id);
     EXPECT_TRUE_MSG(item != nullptr && !item->state.focused && fabsf(item->state.focused_t) < 1e-6f,
                     "Escape revert clears both focused and focused_t");
@@ -587,7 +587,7 @@ UTEST(text_input, insert_delete_keep_nul_termination_and_clamp_selection_bounds)
     ASSERT_TRUE_CHECKS(
         TRUE_CHECK(sel.length == 2u, "selection clamps to buffer length"),
         TRUE_CHECK(ui_text_input_paste(&state, &cfg, FL_S("xyz")), "paste with clamped selection succeeds"),
-        TRUE_CHECK(fl_string_equals(ui_text_input_get_text(&state), FL_S("xyz")), "clamped selection replaced"),
+        TRUE_CHECK(fl_string_equals(fl_text_input_get_text(&state), FL_S("xyz")), "clamped selection replaced"),
         TRUE_CHECK(state.buffer[state.buffer_length] == '\0', "post-paste NUL terminator intact"), );
 
     // At the INT_MAX - 64 cap, paste and direct key insertion both reject without mutating buffer_length.

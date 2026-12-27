@@ -314,7 +314,7 @@ void menu_apply_wheel(FlUiCtx* ctx) {
     UiMenuState* m = &ctx->shared->menu;
     UiMenuFrame* mf = &ctx->menu_frame;
 
-    FlVec2 wheel = ui_get_mouse_wheel();
+    FlVec2 wheel = fl_input_mouse_wheel();
     MenuHit hit = menu_find_hot_item(ctx);
     if (wheel.y == 0.0f || hit.level < 0) {
         return;

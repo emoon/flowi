@@ -6,13 +6,14 @@
 #include "ui_variant_helpers.h"
 #include "ui_tokens.h"
 #include "layout.h"
+#include <flowi/ui/tab_bar.h>
 #include <core/core.h>
 #include <core/math.h>
 #include <core/log.h>
 #include <external/clay/clay.h>
 
 // Horizontal or vertical tab navigation. ui_tab_strip is the embeddable core (also driven by the dock leaf
-// header); ui_tab_bar_impl wraps it with the int*-storage + keyboard-nav surface.
+// header); fl_tab_bar_impl wraps it with the int*-storage + keyboard-nav surface.
 
 static bool index_in_range(int index, int count) {
     return index >= 0 && index < count;
@@ -193,11 +194,12 @@ static bool has_tabs(const FlString* tabs, int tab_count, const int* selected_in
     return tabs != nullptr && tab_count > 0 && selected_index != nullptr;
 }
 
-bool ui_tab_bar_impl(FlString* tabs, int tab_count, int* selected_index, FlTabBarConfig cfg) {
+bool fl_tab_bar_impl(const FlString* tabs, uint32_t tabs_size, int32_t* selected_index, FlTabBarConfig cfg) {
     FlUiCtx* self = g_ui_ctx;
+    const int tab_count = (int)tabs_size;
 
     if (!has_tabs(tabs, tab_count, selected_index)) {
-        log_error("ui_tab_bar_impl: invalid parameters");
+        log_error("fl_tab_bar_impl: invalid parameters");
         return false;
     }
 

@@ -236,7 +236,7 @@ static void button_section(GalleryState* s) {
     char buf[64];
     section {
         section_header(FL_S("Button"));
-        if (ui_button(FL_S("Click me")).clicked) {
+        if (fl_button(FL_S("Click me")).clicked) {
             s->clicks++;
         }
         snprintf(buf, sizeof(buf), "Clicked %d time%s", s->clicks, s->clicks == 1 ? "" : "s");
@@ -247,29 +247,29 @@ static void button_section(GalleryState* s) {
 static void toggle_sections(GalleryState* s) {
     section {
         section_header(FL_S("Checkbox"));
-        ui_checkbox(FL_S("Enable feature"), &s->checkbox);
+        fl_checkbox(FL_S("Enable feature"), &s->checkbox);
     }
     section {
         section_header(FL_S("Switch"));
-        ui_switch(FL_S("Enable notifications"), &s->toggle);
+        fl_switch(FL_S("Enable notifications"), &s->toggle);
     }
     section {
         section_header(FL_S("Radio group"));
         FlString options[] = { FL_S("Low"), FL_S("Medium"), FL_S("High") };
-        ui_radio_group(options, (int)sizeof_array(options), &s->radio_choice);
+        fl_radio_group(options, (int)sizeof_array(options), &s->radio_choice);
     }
 }
 
 static void value_sections(GalleryState* s) {
     section {
         section_header(FL_S("Slider"));
-        ui_slider_float(FL_S("Volume"), &s->volume, 0.0f, 1.0f);
-        ui_slider_int(FL_S("Count"), &s->count, 0, 10);
+        fl_slider_float(FL_S("Volume"), &s->volume, 0.0f, 1.0f);
+        fl_slider_int(FL_S("Count"), &s->count, 0, 10);
     }
     section {
         section_header(FL_S("Progress bar"));
         // Driven by the Volume slider.
-        ui_progress_bar(s->volume);
+        fl_progress_bar(s->volume);
     }
 }
 
@@ -277,12 +277,13 @@ static void choice_sections(GalleryState* s) {
     section {
         section_header(FL_S("Dropdown"));
         FlString options[] = { FL_S("Low"), FL_S("Medium"), FL_S("High") };
-        ui_dropdown(FL_S("Quality"), &s->dropdown_open, options, (int)sizeof_array(options), &s->dropdown_choice);
+        fl_dropdown(FL_S("Quality"), &s->dropdown_open, options, (int)sizeof_array(options), &s->dropdown_choice,
+                    .show_cancel = true);
     }
     section {
         section_header(FL_S("Tab bar"));
         FlString tabs[] = { FL_S("General"), FL_S("Audio"), FL_S("Video") };
-        ui_tab_bar(tabs, (int)sizeof_array(tabs), &s->tab);
+        fl_tab_bar(tabs, (int)sizeof_array(tabs), &s->tab);
     }
 }
 
@@ -291,7 +292,7 @@ static void tooltip_section(void) {
         section_header(FL_S("Tooltip"));
         // The tooltip is called right after its anchor and keyed by the anchor's layout id (the
         // button's label here).
-        ui_button(FL_S("Hover for a tip"));
+        fl_button(FL_S("Hover for a tip"));
         ui_tooltip(ID("Hover for a tip"), FL_S("Tooltips reveal after a short hover-dwell."));
     }
 }
@@ -300,10 +301,10 @@ static void message_box_section(GalleryState* s) {
     section {
         section_header(FL_S("Message box"));
         // The dialogs are emitted at the top of frame(); these buttons only set the open bools.
-        if (ui_button(FL_S("Show alert")).clicked) {
+        if (fl_button(FL_S("Show alert")).clicked) {
             s->alert_open = true;
         }
-        if (ui_button(FL_S("Show confirm")).clicked) {
+        if (fl_button(FL_S("Show confirm")).clicked) {
             s->confirm_open = true;
         }
         if (s->last_result.length > 0) {
@@ -409,22 +410,22 @@ static void decl_apply_result(GalleryState* s, const FlListResult* dr) {
     if (dr->context_menu_id != 0) {
         s->decl_menu = dr->context_menu_id; // a real app opens its own context menu at the cursor
     }
-    // ui_list describes the drop and the app applies it. Here it swaps the two endpoints'
+    // fl_input_list describes the drop and the app applies it. Here it swaps the two endpoints'
     // descriptors, which is enough to see the move.
     if (dr->reorder_emitted && dr->drag_from_count > 0) {
         decl_swap_items(s, dr->drag_from_ids[0], dr->drag_target_id);
     }
 }
 
-// One ui_list call over an array of {id, label, icon} descriptors and the caller-owned set runs the
+// One fl_input_list call over an array of {id, label, icon} descriptors and the caller-owned set runs the
 // interaction and renders each row. The app reads the outcomes from the result.
 static void decl_list_section(GalleryState* s) {
     char buf[64];
     section {
-        section_header(FL_S("List (declarative ui_list — one call, label/icon rows)"));
+        section_header(FL_S("List (declarative fl_input_list — one call, label/icon rows)"));
         ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_fixed(150) },
                        .direction = LayoutDirection_TopToBottom) {
-            FlListResult dr = ui_list(
+            FlListResult dr = fl_input_list(
                 ID("gallery_decl_list"), s->decl_items, GALLERY_DECL_ROWS, s->decl_selection,
                 (FlListOpts) {
                     .row_height = GALLERY_LIST_ROW_HEIGHT, .gap = 4.0f, .multi_select = true, .reorderable = true });

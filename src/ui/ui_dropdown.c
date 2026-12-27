@@ -1,6 +1,6 @@
 // Dropdown widget.
 //
-// The open popup is built on the virtualized List engine (ui_list, declarative face). The dropdown reinterprets
+// The open popup is built on the virtualized List engine (fl_input_list, declarative face). The dropdown reinterprets
 // the List's single-select output as a one-click commit: a per-frame selection-change (a mouse click) or
 // activated_id (double-click/Enter) writes *selected_index (index = id - 1) and closes the popup.
 
@@ -10,6 +10,7 @@
 #include "ui_popup.h"
 #include "ui_text_input.h"
 #include "list/ui_list.h"
+#include <flowi/ui/dropdown.h>
 #include <flowi/ui/format.h>
 #include "ui_variant_helpers.h"
 #include "ui_tokens.h"
@@ -209,15 +210,15 @@ static DropdownSearch dropdown_draw_search(const Dropdown* d, float min_width) {
         return search;
     }
     FlLayoutId search_id = dropdown_child_id(d->button_id, "_dropdown_search");
-    search.clay_id = ui_layout_id_to_clay_id(search_id);
-    FlSignal signal = ui_text_input(search_id.name, d->cfg->search_state,
-                                    (FlTextInputConfig) {
-                                        .placeholder = FL_S("Search..."),
-                                        .min_width = min_width,
-                                        .widget = { .id_index = search_id.id, .focusable = FlFocusable_Yes },
-                                    });
+    search.clay_id = fl_input_hashed_id(search_id);
+    FlSignal signal = fl_text_input_show_impl(search_id.name, d->cfg->search_state,
+                                              (FlTextInputConfig) {
+                                                  .placeholder = FL_S("Search..."),
+                                                  .min_width = min_width,
+                                                  .widget = { .id_index = search_id.id, .focusable = FlFocusable_Yes },
+                                              });
     search.focused = signal.focused;
-    search.query = ui_text_input_get_text(d->cfg->search_state);
+    search.query = fl_text_input_get_text(d->cfg->search_state);
     return search;
 }
 
@@ -288,11 +289,11 @@ static u64 dropdown_draw_list(const Dropdown* d, const DropdownSearch* search, c
         // An empty (all-filtered-out) list feeds nullptr ids to the core, which forbids a non-null set, so the set is
         // dropped on that path.
         FlSelectionSet* list_set = rows->count > 0 ? highlight : nullptr;
-        FlListResult lr = ui_list(d->list_id, rows->items, (u32)rows->count, list_set,
-                                  (FlListOpts) { .row_height = UI_DROPDOWN_ROW_HEIGHT,
-                                                 .gap = UI_DROPDOWN_ROW_GAP,
-                                                 .multi_select = false,
-                                                 .reorderable = false });
+        FlListResult lr = fl_input_list(d->list_id, rows->items, (u32)rows->count, list_set,
+                                        (FlListOpts) { .row_height = UI_DROPDOWN_ROW_HEIGHT,
+                                                       .gap = UI_DROPDOWN_ROW_GAP,
+                                                       .multi_select = false,
+                                                       .reorderable = false });
 
         // Edge hand-offs out of the list: Nav-Up at the top returns to search; Nav-Down at the bottom enters Cancel.
         if (d->cfg->searchable && lr.nav_up_edge) {
@@ -313,7 +314,7 @@ static u64 dropdown_draw_list(const Dropdown* d, const DropdownSearch* search, c
 static bool dropdown_draw_cancel(const Dropdown* d) {
     FlString cancel_label = d->cfg->cancel_label.length > 0 ? d->cfg->cancel_label : FL_S("Cancel");
 
-    FlSignal cancel_signal = ui_button_impl(cancel_label, (FlWidgetConfig) {
+    FlSignal cancel_signal = fl_button_impl(cancel_label, (FlWidgetConfig) {
                                                               .id_override = d->cancel_id.name,
                                                               .id_index = d->cancel_id.id,
                                                               .focusable = FlFocusable_Yes,
@@ -401,10 +402,11 @@ static void dropdown_clamp_selection(int* selected_index, int option_count) {
     }
 }
 
-void ui_dropdown_impl(FlString label, bool* is_open, const FlString* options, int option_count, int* selected_index,
-                      FlDropdownConfig cfg) {
+void fl_dropdown_impl(FlString label, bool* is_open, const FlString* options, uint32_t options_size,
+                      int32_t* selected_index, FlDropdownConfig cfg) {
+    const int option_count = (int)options_size;
     if (!dropdown_args_valid(is_open, selected_index, options, option_count)) {
-        log_error("ui_dropdown_impl: invalid parameters");
+        log_error("fl_dropdown_impl: invalid parameters");
         return;
     }
     dropdown_clamp_selection(selected_index, option_count);
@@ -416,13 +418,13 @@ void ui_dropdown_impl(FlString label, bool* is_open, const FlString* options, in
         .button_id = button_id,
         .list_id = dropdown_list_id(button_id),
         .cancel_id = cancel_id,
-        .cancel_clay_id = ui_layout_id_to_clay_id(cancel_id),
+        .cancel_clay_id = fl_input_hashed_id(cancel_id),
         .options = options,
         .option_count = option_count,
         .cfg = &cfg,
         .selected_index = *selected_index,
     };
-    const u32 button_scope_id = ui_layout_id_to_clay_id(d.button_id);
+    const u32 button_scope_id = fl_input_hashed_id(d.button_id);
     const bool blocked = dropdown_blocked_by_foreign_scope(g_ui_ctx, button_scope_id);
     DropdownTrigger trigger = dropdown_draw_trigger(label, &d, blocked);
     DropdownOpenState open = dropdown_toggle(&d, button_scope_id, *is_open, trigger.signal, blocked);

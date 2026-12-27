@@ -14,7 +14,7 @@ static FlLayoutId node_layout_id(FlDockNodeId node) {
 }
 
 u32 dock_layout_node_element_id(FlDockNodeId node) {
-    return ui_layout_id_to_clay_id(node_layout_id(node));
+    return fl_input_hashed_id(node_layout_id(node));
 }
 
 // The region under a leaf's tab header. It is a second id on the same node; the node id covers the whole tile.
@@ -23,7 +23,7 @@ static FlLayoutId content_layout_id(FlDockNodeId node) {
 }
 
 u32 dock_layout_content_element_id(FlDockNodeId node) {
-    return ui_layout_id_to_clay_id(content_layout_id(node));
+    return fl_input_hashed_id(content_layout_id(node));
 }
 
 #define DOCK_TAB_STRIP_NAME FL_S("fl_dock_tab")
@@ -33,8 +33,7 @@ static u32 dock_tab_instance_id(FlDockNodeId leaf_id) {
 }
 
 u32 dock_layout_tab_element_id(FlDockNodeId leaf_id, u32 tab_index) {
-    return ui_layout_id_to_clay_id(
-        ui_tab_strip_tab_id(DOCK_TAB_STRIP_NAME, dock_tab_instance_id(leaf_id), (int)tab_index));
+    return fl_input_hashed_id(ui_tab_strip_tab_id(DOCK_TAB_STRIP_NAME, dock_tab_instance_id(leaf_id), (int)tab_index));
 }
 
 static f32 axis_scale(FlDockAxis axis) {
@@ -145,7 +144,7 @@ static int emit_tab_header(const LeafTabs* tabs, FlDockNodeId leaf_id, const FlT
         .widget.text_color = lone ? theme->text.primary : (FlColor) { 0 },
     };
     // Namespace the per-tab ids by leaf node id (shifted to give each leaf its own block), so dock tabs never
-    // collide with a ui_tab_bar elsewhere or with another leaf.
+    // collide with a fl_tab_bar elsewhere or with another leaf.
     u32 instance_id = dock_tab_instance_id(leaf_id);
     int new_selected = tabs->selected;
     ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_fixed(DOCK_TAB_HEIGHT) },

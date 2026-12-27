@@ -70,7 +70,7 @@ static void menu_submenu_golden_render(FlUiCtx* ctx, FlLayoutId menu_id, FlVec2 
         .text.secondary = { 160, 160, 160, 255 },
         .border.default_color = { 20, 20, 60, 255 },
     };
-    u32 sub_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("Sub"), .id = 0 });
+    u32 sub_id = fl_input_hashed_id((FlLayoutId) { .name = FL_S("Sub"), .id = 0 });
     for (int i = 0; i < frames; i++) {
         ui_update_begin(ctx);
         ui_set_theme(ctx, &sm_theme);
@@ -199,8 +199,8 @@ static void menubar_golden_render(FlUiCtx* ctx, FlLayoutId bar_id, int frames) {
         .text.secondary = { 160, 160, 160, 255 },
         .border.default_color = { 20, 20, 60, 255 },
     };
-    u32 bar_scope = ui_layout_id_to_clay_id(bar_id);
-    u32 file_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("File"), .id = 0 });
+    u32 bar_scope = fl_input_hashed_id(bar_id);
+    u32 file_id = fl_input_hashed_id((FlLayoutId) { .name = FL_S("File"), .id = 0 });
     for (int i = 0; i < frames; i++) {
         ui_update_begin(ctx);
         ui_set_theme(ctx, &mb_theme);

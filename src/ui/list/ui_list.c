@@ -16,6 +16,7 @@
 // stride), so it reaches rows virtualized away exactly like the marquee coverage does.
 
 #include "list_private.h"
+#include <flowi/ui/ui_input.h>
 #include <core/arena.h>
 #include <core/log.h>
 #include "list_uniform.h"
@@ -33,7 +34,7 @@
 // highlight fill, so the cursor is visible even on an unselected row.
 #define LIST_FOCUS_BORDER_WIDTH 2
 
-// Declarative-face row content: the icon + label the List itself draws for ui_list rows.
+// Declarative-face row content: the icon + label the List itself draws for fl_input_list rows.
 #define LIST_DECL_ROW_PAD_X 6     // horizontal padding inside a declarative row (logical px)
 #define LIST_DECL_ICON_GAP 8      // gap between the leading icon and the label (logical px)
 #define LIST_DECL_ICON_INSET 4.0f // shrink the icon square this much from the row height, top and bottom
@@ -119,7 +120,7 @@ static void list_reset_frame(FlListContext* self, const ListBeginArgs* args) {
     self->resized_column = 0;
     self->resized_width = 0.0f;
     self->current_id = args->id;
-    self->current_clay_id = ui_layout_id_to_clay_id(args->id);
+    self->current_clay_id = fl_input_hashed_id(args->id);
     self->rows = args->rows;
     self->set = args->set;
     self->activated_id = 0;
@@ -155,7 +156,7 @@ static void list_expose_cursor(FlListContext* self, const ListState* st, bool ha
 }
 
 // Begin core, with the declarative face's policy toggles threaded in. The scoped face leaves them off for its
-// always-multi-select, always-reorderable behavior; ui_list forwards the FlListOpts choices.
+// always-multi-select, always-reorderable behavior; fl_input_list forwards the FlListOpts choices.
 FlListRange list_begin_impl(FlListContext* self, ListBeginArgs args) {
     // The slice is the model the List forwards to fl_selection_set_apply; it must be present whenever the List is
     // the one applying (non-null set). A no-selection caller (nullptr set) need not owe the slice.
@@ -299,7 +300,7 @@ static void list_click_replace(FlListContext* self, ListState* st, u64 stable_id
 // auto-apply into set by default). Plain click replaces, ctrl/⌘ toggles, shift ranges from the anchor.
 static void list_apply_click(FlListContext* self, u64 stable_id, bool selected) {
     ListState* st = list_state_get(self, self->current_clay_id);
-    u32 mods = ui_keyboard_modifiers();
+    u32 mods = fl_input_keyboard_modifiers();
     // A single-selection list ignores the extend/toggle modifiers so every click is a plain replace.
     bool ctrl = !self->single_select && (mods & FlKeyModifier_Control) != 0;
     bool shift = !self->single_select && (mods & FlKeyModifier_Shift) != 0;
@@ -464,7 +465,8 @@ static void list_decl_row_content(const FlListItem* it, f32 row_height) {
     fl_layout_end();
 }
 
-FlListResult ui_list(FlLayoutId id, const FlListItem* items, u32 count, FlSelectionSet* set, FlListOpts opts) {
+FlListResult fl_input_list(FlLayoutId id, const FlListItem* items, uint32_t count, FlSelectionSet* set,
+                           FlListOpts opts) {
     FlListContext* self = g_ui_ctx->ui_list_ctx;
     // A nullptr item array is treated as empty regardless of count, because the loop below dereferences items[i] and
     // a non-zero count with nullptr items would fault.
@@ -520,7 +522,7 @@ FlListResult fl_list_end(void) {
 
 void fl_list_request_focus(FlLayoutId id, u64 cursor_id) {
     FlListContext* self = g_ui_ctx->ui_list_ctx;
-    u32 clay_id = ui_layout_id_to_clay_id(id);
+    u32 clay_id = fl_input_hashed_id(id);
     ListState* st = list_state_get(self, clay_id);
 
     // Re-arm guard: only a call where the list does not already hold focus seeds the cursor, so a stray

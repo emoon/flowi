@@ -2,6 +2,7 @@
 #include "animation.h"
 #include "app/app.h"
 #include <core/arena.h>
+#include <platform/clipboard.h>
 #include <platform/input_types.h>
 #include <core/core.h>
 #include <core/math.h>
@@ -15,6 +16,7 @@
 // signature drifts from its prototype fails to compile) and the lowercase formatting API.
 #include <flowi/ui/background.h>
 #include <flowi/ui/button.h>
+#include <flowi/ui/clipboard.h>
 #include <flowi/ui/cursor.h>
 #include <flowi/ui/focused.h>
 #include <flowi/ui/font.h>
@@ -27,6 +29,7 @@
 #include <flowi/ui/modal.h>
 #include <flowi/ui/painter.h>
 #include <flowi/ui/slider.h>
+#include <flowi/ui/spacer.h>
 #include <flowi/ui/theme.h>
 #include <flowi/ui/text.h>
 #include <flowi/ui/text_input.h>
@@ -622,7 +625,7 @@ void ui_app_frame_begin(FlUiCtx* self) {
 #endif
 }
 
-FlVec2 ui_get_mouse_wheel(void) {
+FlVec2 fl_input_mouse_wheel(void) {
     return (FlVec2) { g_ui_ctx->input_state.mouse.wheel_x_cached, g_ui_ctx->input_state.mouse.wheel_y_cached };
 }
 
@@ -660,38 +663,42 @@ void fl_consume_nav_right(void) {
 // Edge read against a per-frame context snapshot (keys_*_this_frame).
 #define key_edge_get(member, key) (((int)(key) < 0 || (int)(key) >= FlKey_Count) ? false : g_ui_ctx->member[(key)])
 
-bool ui_key_pressed(FlKey key) {
+bool fl_input_key_pressed(FlKey key) {
     return key_edge_get(keys_pressed_this_frame, key);
 }
 
-bool ui_key_down(FlKey key) {
+bool fl_input_key_down(FlKey key) {
     return key_state_get(keys, key);
 }
 
-bool ui_key_released(FlKey key) {
+bool fl_input_key_released(FlKey key) {
     return key_edge_get(keys_released_this_frame, key);
 }
 
-bool ui_text_input_active(void) {
+bool fl_input_nav_down_pressed(void) {
+    return fl_nav_down_pressed();
+}
+
+bool fl_input_text_input_active(void) {
     return g_ui_ctx->input_state.text_input_active;
 }
 
-u32 ui_keyboard_modifiers(void) {
-    return g_ui_ctx->input_state.keyboard.modifiers;
+FlKeyModifier fl_input_keyboard_modifiers(void) {
+    return (FlKeyModifier)g_ui_ctx->input_state.keyboard.modifiers;
 }
 
-u32 ui_dropped_file_count(void) {
+uint32_t fl_input_dropped_file_count(void) {
     return g_ui_ctx->dropped_file_count_this_frame;
 }
 
-FlString ui_dropped_file(u32 index) {
+FlString fl_input_dropped_file(uint32_t index) {
     if (index >= g_ui_ctx->dropped_file_count_this_frame) {
         return (FlString) { .data = nullptr, .length = 0, .is_static = 0 };
     }
     return g_ui_ctx->dropped_files_this_frame[index];
 }
 
-FlVec2 ui_dropped_file_position(u32 index) {
+FlVec2 fl_input_dropped_file_position(uint32_t index) {
     if (index >= g_ui_ctx->dropped_file_count_this_frame) {
         return (FlVec2) { .x = 0.0f, .y = 0.0f };
     }
@@ -703,30 +710,30 @@ FlVec2 ui_dropped_file_position(u32 index) {
 #define mouse_button_state_get(array, button) \
     (((int)(button) < 0 || (int)(button) >= FlMouseButton_Count) ? false : (array)[(button)])
 
-bool ui_mouse_pressed(FlMouseButton button) {
+bool fl_input_mouse_pressed(FlMouseButton button) {
     return mouse_button_state_get(g_ui_ctx->mouse_buttons_pressed_this_frame, button);
 }
 
-bool ui_mouse_down(FlMouseButton button) {
+bool fl_input_mouse_down(FlMouseButton button) {
     return mouse_button_state_get(g_ui_ctx->input_state.mouse.buttons, button);
 }
 
-bool ui_mouse_released(FlMouseButton button) {
+bool fl_input_mouse_released(FlMouseButton button) {
     return mouse_button_state_get(g_ui_ctx->mouse_buttons_released_this_frame, button);
 }
 
-FlVec2 ui_mouse_delta(void) {
+FlVec2 fl_input_mouse_delta(void) {
     const MouseState* mouse = &g_ui_ctx->input_state.mouse;
     return ui_to_logical(g_ui_ctx, mouse->delta_x, mouse->delta_y);
 }
 
-bool ui_gamepad_connected(u32 slot) {
+bool fl_input_gamepad_connected(uint32_t slot) {
     return slot < UI_INPUT_MAX_GAMEPADS && g_ui_ctx->input_state.gamepads[slot].connected;
 }
 
 // An empty slot reads as "no buttons held".
 
-bool ui_gamepad_button_down(u32 slot, FlGamepadButton button) {
+bool fl_input_gamepad_button_down(uint32_t slot, FlGamepadButton button) {
     if (slot >= UI_INPUT_MAX_GAMEPADS || (u32)button >= FlGamepadButton_Count) {
         return false;
     }
@@ -739,31 +746,51 @@ bool ui_gamepad_button_down(u32 slot, FlGamepadButton button) {
 // per-frame snapshot (gamepad_buttons_*_this_frame), not the raw arrays ui_input_update has cleared.
 static bool gamepad_edge_get(bool edges[UI_INPUT_MAX_GAMEPADS][FlGamepadButton_Count], u32 slot,
                              FlGamepadButton button) {
-    return ui_gamepad_connected(slot) && (u32)button < FlGamepadButton_Count && edges[slot][button];
+    return fl_input_gamepad_connected(slot) && (u32)button < FlGamepadButton_Count && edges[slot][button];
 }
 
-bool ui_gamepad_button_pressed(u32 slot, FlGamepadButton button) {
+bool fl_input_gamepad_button_pressed(uint32_t slot, FlGamepadButton button) {
     return gamepad_edge_get(g_ui_ctx->gamepad_buttons_pressed_this_frame, slot, button);
 }
 
-bool ui_gamepad_button_released(u32 slot, FlGamepadButton button) {
+bool fl_input_gamepad_button_released(uint32_t slot, FlGamepadButton button) {
     return gamepad_edge_get(g_ui_ctx->gamepad_buttons_released_this_frame, slot, button);
 }
 
-f32 ui_gamepad_button_hold_duration(u32 slot, FlGamepadButton button) {
-    if (!ui_gamepad_connected(slot) || (u32)button >= FlGamepadButton_Count) {
+float fl_input_gamepad_button_hold_duration(uint32_t slot, FlGamepadButton button) {
+    if (!fl_input_gamepad_connected(slot) || (u32)button >= FlGamepadButton_Count) {
         return 0.0f;
     }
 
     return g_ui_ctx->input_state.gamepads[slot].button_hold_duration[button];
 }
 
-f32 ui_gamepad_axis(u32 slot, FlGamepadAxis axis) {
-    if (!ui_gamepad_connected(slot) || (u32)axis >= FlGamepadAxis_Count) {
+float fl_input_gamepad_axis(uint32_t slot, FlGamepadAxis axis) {
+    if (!fl_input_gamepad_connected(slot) || (u32)axis >= FlGamepadAxis_Count) {
         return 0.0f;
     }
 
     return g_ui_ctx->input_state.gamepads[slot].axes[axis];
+}
+
+void fl_input_push_key_event(FlKeyEvent event) {
+    platform_input_push_key_event(g_ui_ctx, event);
+}
+
+void fl_input_push_text_input_event(FlTextInputEvent event) {
+    platform_input_push_text_input_event(g_ui_ctx, event);
+}
+
+void fl_input_push_mouse_event(FlMouseEvent event) {
+    platform_input_push_mouse_event(g_ui_ctx, event);
+}
+
+void fl_input_push_gamepad_event(FlGamepadEvent event) {
+    platform_input_push_gamepad_event(g_ui_ctx, event);
+}
+
+void fl_input_push_window_event(FlWindowEvent event) {
+    platform_input_push_window_event(g_ui_ctx, event);
 }
 
 void ui_hidden_drag_begin(FlUiCtx* ctx, float scale, FlVec2 press_pos) {
@@ -787,16 +814,16 @@ void ui_hidden_drag_end(FlUiCtx* ctx, bool schedule_warp) {
     }
 }
 
-void ui_mouse_hidden_drag_begin(float scale) {
+void fl_input_mouse_hidden_drag_begin(float scale) {
     FlVec2 press_pos = { g_ui_ctx->input_state.mouse.x, g_ui_ctx->input_state.mouse.y };
     ui_hidden_drag_begin(g_ui_ctx, scale, press_pos);
 }
 
-void ui_mouse_hidden_drag_end(void) {
+void fl_input_mouse_hidden_drag_end(void) {
     ui_hidden_drag_end(g_ui_ctx, true);
 }
 
-FlVec2 ui_mouse_drag_delta(void) {
+FlVec2 fl_input_mouse_drag_delta(void) {
     if (!g_ui_ctx->hidden_drag_active) {
         return (FlVec2) { 0.0f, 0.0f };
     }
@@ -835,7 +862,7 @@ static u32 modal_arm_scope(FlLayoutId scope_id) {
         return 0;
     }
 
-    u32 id = ui_layout_id_to_clay_id(scope_id);
+    u32 id = fl_input_hashed_id(scope_id);
     if (id == 0) {
         return 0;
     }
@@ -896,31 +923,31 @@ void fl_set_focus_id(FlElementId id) {
 }
 
 void fl_set_focus(FlLayoutId layout_id) {
-    fl_set_focus_id(ui_layout_id_to_clay_id(layout_id));
+    fl_set_focus_id(fl_input_hashed_id(layout_id));
 }
 
 // Returns FlElementState with found=0 if the widget has no state entry.
 
-FlElementState ui_get_element_state_by_id(u32 element_id) {
+FlElementState fl_input_get_element_state_by_id(FlElementId element_id) {
     ItemState* item = hashmap_get(&g_ui_ctx->shared->item_state, element_id);
     return item != nullptr ? item->state : (FlElementState) { 0 };
 }
 
-FlElementState ui_get_element_state(FlLayoutId layout_id) {
-    return ui_get_element_state_by_id(ui_layout_id_to_clay_id(layout_id));
+FlElementState fl_input_get_element_state(FlLayoutId layout_id) {
+    return fl_input_get_element_state_by_id(fl_input_hashed_id(layout_id));
 }
 
 // The single topmost-hovered element id this frame: the core's already-arbitrated hot_id (0 = nothing hovered).
 
-u32 ui_hot_id(void) {
+FlElementId fl_input_hot_id(void) {
     return g_ui_ctx->hot_id;
 }
 
 // Pointer position in an element's local logical (authoring) space: (mouse - origin) divided by
 // (ui_scale * pixel_aspect, ui_scale), matching FlSignal.mouse_pos and the Painter.
 
-FlVec2 ui_mouse_position(FlLayoutId layout_id) {
-    FlElementState state = ui_get_element_state(layout_id);
+FlVec2 fl_input_mouse_position(FlLayoutId layout_id) {
+    FlElementState state = fl_input_get_element_state(layout_id);
     if (!state.found) {
         return (FlVec2) { 0 };
     }
@@ -929,11 +956,11 @@ FlVec2 ui_mouse_position(FlLayoutId layout_id) {
                          g_ui_ctx->input_state.mouse.y - state.pos.y);
 }
 
-FlVec2 ui_mouse_window_position(void) {
+FlVec2 fl_input_mouse_window_position(void) {
     return ui_to_logical(g_ui_ctx, g_ui_ctx->input_state.mouse.x, g_ui_ctx->input_state.mouse.y);
 }
 
-FlVec2 ui_viewport_size(void) {
+FlVec2 fl_input_viewport_size(void) {
     FlVec2 size = fl_frame_screen_size();
     return ui_to_logical(g_ui_ctx, size.x, size.y);
 }
@@ -943,9 +970,9 @@ FlVec2 ui_viewport_size(void) {
 // with FlItemFlags_scroll_target, computing the clay id exactly as the layout open path does, so the existing
 // next_hot_id/hot_id arbitration picks it up. Call it once per frame for the area you read the wheel over.
 
-void ui_scroll_target(FlLayoutId layout_id) {
+void fl_input_scroll_target(FlLayoutId layout_id) {
     FlUiCtx* self = g_ui_ctx;
-    u32 clay_id = ui_layout_id_to_clay_id(layout_id);
+    u32 clay_id = fl_input_hashed_id(layout_id);
     ItemState* item = get_or_create_key(self, clay_id);
     item->flags |= FlItemFlags_scroll_target;
 }
@@ -954,7 +981,7 @@ void ui_scroll_target(FlLayoutId layout_id) {
 // scroll_target flag (see ui_track_element in ui.h for the hot/active-arbitration side effect).
 
 void ui_track_element(FlLayoutId layout_id) {
-    get_or_create_key(g_ui_ctx, ui_layout_id_to_clay_id(layout_id));
+    get_or_create_key(g_ui_ctx, fl_input_hashed_id(layout_id));
 }
 
 // Scoped per-frame wheel delta. Returns the frame's wheel delta only when this
@@ -962,9 +989,9 @@ void ui_track_element(FlLayoutId layout_id) {
 // item->state.hot directly, not signal.wheel_delta.
 // Per-frame delta only; any cumulative offset is the caller's to accumulate.
 
-FlVec2 ui_mouse_wheel_delta(FlLayoutId layout_id) {
+FlVec2 fl_input_mouse_wheel_delta(FlLayoutId layout_id) {
     FlUiCtx* self = g_ui_ctx;
-    u32 clay_id = ui_layout_id_to_clay_id(layout_id);
+    u32 clay_id = fl_input_hashed_id(layout_id);
     if (clay_id == 0 || self->hot_scroll_target_id != clay_id) {
         return (FlVec2) { 0 };
     }
@@ -1002,7 +1029,7 @@ FlListClipper fl_list_clipper_create(int32_t total_items, float item_height, flo
 // A spacer's extent is authored logical px, exactly like every FlLayoutSizing the layout seam scales in
 // ui_apply_sizing (ui/layout.c), so it goes through the same scale-and-snap.
 // clang-format off
-void ui_spacer(float height_logical) {
+void fl_spacer(float height_logical) {
     const float height = ui_scale_and_snap(height_logical, ui_scale_y(g_ui_ctx));
     Clay__OpenElement();
     Clay_ElementDeclaration config = { .layout = { .sizing = {
@@ -1019,7 +1046,7 @@ void ui_spacer(float height_logical) {
 // clang-format on
 
 // clang-format off
-void ui_spacer_h(float width_logical) {
+void fl_spacer_h(float width_logical) {
     const float width = ui_scale_and_snap(width_logical, ui_scale_x(g_ui_ctx));
     Clay__OpenElement();
     Clay_ElementDeclaration config = { .layout = { .sizing = {
@@ -1349,14 +1376,54 @@ void ui_set_display_resolution(int width, int height) {
 }
 
 // Returns 1.0f when no UI context is current.
-float ui_get_scale(void) {
+float fl_input_get_scale(void) {
     FlUiCtx* ctx = g_ui_ctx;
     return ctx ? ctx->ui_scale : 1.0f;
 }
 
-float ui_get_text_scale(void) {
+float fl_input_get_text_scale(void) {
     FlUiCtx* ctx = g_ui_ctx;
     return ctx ? ctx->text_scale : 1.0f;
+}
+
+float fl_input_get_pixel_aspect(void) {
+    return g_ui_ctx->pixel_aspect;
+}
+
+bool fl_clipboard_set_text(FlString text) {
+    if (!g_ui_ctx->clipboard_enabled) {
+        return false;
+    }
+    return backend_set_clipboard_text(text);
+}
+
+void fl_cursor_set(FlCursor cursor) {
+    g_ui_ctx->requested_cursor = cursor;
+}
+
+FlCursor fl_cursor_get_requested(void) {
+    return g_ui_ctx->requested_cursor;
+}
+
+void fl_cursor_set_visible(bool visible) {
+    g_ui_ctx->cursor_visible = visible;
+}
+
+bool fl_cursor_get_visible(void) {
+    return g_ui_ctx->cursor_visible;
+}
+
+void fl_frame_set_alpha(uint8_t alpha) {
+    g_ui_ctx->global_alpha = alpha;
+}
+
+FlString fl_format_frame_string(const char* format, ...) {
+    va_list args;
+    va_start(args, format);
+    FlString message = vsprintf_arena(g_ui_ctx->render_frame_allocator, format, args);
+    va_end(args);
+
+    return message;
 }
 
 void fl_background_set(FlImageHandle handle) {

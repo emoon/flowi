@@ -53,14 +53,14 @@ static void scroll_vis_frame(FlUiCtx* ctx) {
     ui_update_begin(ctx);
     fl_scroll_area_id(FL_ID("scroll_vis_area"), .sizing = { sizing_grow(), sizing_grow() },
                       .direction = FlLayoutDirection_TopToBottom) {
-        ui_button(FL_S("svb0"));
-        ui_button(FL_S("svb1"));
-        ui_button(FL_S("svb2"));
-        ui_button(FL_S("svb3"));
-        ui_button(FL_S("svb4"));
-        ui_button(FL_S("svb5"));
-        ui_button(FL_S("svb6"));
-        ui_button(FL_S("svb7"));
+        fl_button(FL_S("svb0"));
+        fl_button(FL_S("svb1"));
+        fl_button(FL_S("svb2"));
+        fl_button(FL_S("svb3"));
+        fl_button(FL_S("svb4"));
+        fl_button(FL_S("svb5"));
+        fl_button(FL_S("svb6"));
+        fl_button(FL_S("svb7"));
     }
     ui_update_end(ctx, 1.0f / 60.0f);
 }
@@ -83,7 +83,7 @@ UTEST(render, scroll_widget_visibility_reroute) {
                      "last child is fully clipped below the viewport and must not be visible");
 
     // The content extent is the real content size, 480px > 80px, and not the viewport-size fallback.
-    FlScrollContainerExtent extent = ui_get_scroll_container_extent(ui_layout_id_to_clay_id(FL_ID("scroll_vis_area")));
+    FlScrollContainerExtent extent = ui_get_scroll_container_extent(fl_input_hashed_id(FL_ID("scroll_vis_area")));
     ASSERT_TRUE_MSG(extent.found, "scroll container extent must be queryable after two frames");
     ASSERT_TRUE_MSG(extent.content_extent.y > extent.viewport_size.y,
                     "content extent must exceed the viewport (real content dims, not the viewport fallback)");
@@ -116,26 +116,26 @@ static void scroll_wheel_frame(FlUiCtx* ctx, f32 mx, f32 my, f32 wheel_y) {
     ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }) {
         fl_scroll_area_id(FL_ID("wheel_area_a"), .sizing = { sizing_fixed(100), sizing_fixed(80) },
                           .direction = FlLayoutDirection_TopToBottom) {
-            ui_button(FL_S("wa0"));
-            ui_button(FL_S("wa1"));
-            ui_button(FL_S("wa2"));
-            ui_button(FL_S("wa3"));
-            ui_button(FL_S("wa4"));
-            ui_button(FL_S("wa5"));
-            ui_button(FL_S("wa6"));
-            ui_button(FL_S("wa7"));
+            fl_button(FL_S("wa0"));
+            fl_button(FL_S("wa1"));
+            fl_button(FL_S("wa2"));
+            fl_button(FL_S("wa3"));
+            fl_button(FL_S("wa4"));
+            fl_button(FL_S("wa5"));
+            fl_button(FL_S("wa6"));
+            fl_button(FL_S("wa7"));
         }
         ui_layout_area(.sizing = { sizing_fixed(100), sizing_fixed(80) }) {}
         fl_scroll_area_id(FL_ID("wheel_area_b"), .sizing = { sizing_fixed(100), sizing_fixed(80) },
                           .direction = FlLayoutDirection_TopToBottom) {
-            ui_button(FL_S("wb0"));
-            ui_button(FL_S("wb1"));
-            ui_button(FL_S("wb2"));
-            ui_button(FL_S("wb3"));
-            ui_button(FL_S("wb4"));
-            ui_button(FL_S("wb5"));
-            ui_button(FL_S("wb6"));
-            ui_button(FL_S("wb7"));
+            fl_button(FL_S("wb0"));
+            fl_button(FL_S("wb1"));
+            fl_button(FL_S("wb2"));
+            fl_button(FL_S("wb3"));
+            fl_button(FL_S("wb4"));
+            fl_button(FL_S("wb5"));
+            fl_button(FL_S("wb6"));
+            fl_button(FL_S("wb7"));
         }
     }
     ui_update_end(ctx, 1.0f / 60.0f);
@@ -149,8 +149,8 @@ UTEST(render, scroll_wheel_hover_gate) {
     // rects.
     render_set_layout(ctx, 1920.0f, 1080.0f);
 
-    const u32 id_a = ui_layout_id_to_clay_id(FL_ID("wheel_area_a"));
-    const u32 id_b = ui_layout_id_to_clay_id(FL_ID("wheel_area_b"));
+    const u32 id_a = fl_input_hashed_id(FL_ID("wheel_area_a"));
+    const u32 id_b = fl_input_hashed_id(FL_ID("wheel_area_b"));
 
     // Warm-up: no wheel and the cursor parked away from both areas, so both containers' screen rects are in
     // item_state and their content and viewport sizes are recorded for the next frame's max scroll.
@@ -231,8 +231,8 @@ UTEST(render, scroll_wheel_nested) {
     FlUiCtx* ctx = render_fixture_get();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
 
-    const u32 outer_id = ui_layout_id_to_clay_id(FL_ID("nest_outer"));
-    const u32 inner_id = ui_layout_id_to_clay_id(FL_ID("nest_inner"));
+    const u32 outer_id = fl_input_hashed_id(FL_ID("nest_outer"));
+    const u32 inner_id = fl_input_hashed_id(FL_ID("nest_inner"));
 
     // The inner area is at y 10..70, fully inside the outer viewport (0..80).
     scroll_nested_setup(ctx, 10.0f);
@@ -270,8 +270,8 @@ UTEST(render, scroll_wheel_clipped_away) {
     FlUiCtx* ctx = render_fixture_get();
     ASSERT_TRUE_MSG(ctx != nullptr, "render fixture creation failed");
 
-    const u32 outer_id = ui_layout_id_to_clay_id(FL_ID("nest_outer"));
-    const u32 inner_id = ui_layout_id_to_clay_id(FL_ID("nest_inner"));
+    const u32 outer_id = fl_input_hashed_id(FL_ID("nest_outer"));
+    const u32 inner_id = fl_input_hashed_id(FL_ID("nest_inner"));
 
     scroll_nested_setup(ctx, 60.0f);
     ScrollAreaState* outer = hashmap_get(&ctx->shared->scroll_states, outer_id);
@@ -422,13 +422,13 @@ UTEST(render, placed_child_scroll_clip) {
     // 80px) and never the placed children. It is queried after the second frame, because Clay fills contentSize
     // once the scroll container exists and it is still zero on the first frame.
     Clay_ScrollContainerData scd
-        = Clay_GetScrollContainerData((Clay_ElementId) { .id = ui_layout_id_to_clay_id(ID("placed_clip")) });
+        = Clay_GetScrollContainerData((Clay_ElementId) { .id = fl_input_hashed_id(ID("placed_clip")) });
     ASSERT_TRUE_MSG(scd.found, "clip container scroll data is queryable");
     ASSERT_TRUE_MSG(scd.contentDimensions.width <= 80.5f,
                     "placed children do not grow the container's content extent (flowed D+E only)");
 }
 
-// Two ui_scrollbar widgets in one frame without an id_override do not collide. The automatic id is seeded from the
+// Two fl_scrollbar widgets in one frame without an id_override do not collide. The automatic id is seeded from the
 // bound value pointer, which is stable per instance, so each scrollbar gets its own element id. The case has two
 // vertical scrollbars side by side, bound to different float*. One is hovered and tapped and the other is
 // checked to be untouched.
@@ -462,11 +462,11 @@ static TwoScrollbars two_scrollbars_frame(FlUiCtx* ctx, const ScrollbarsFrame* i
         // The left box [0..40]x[0..300] holds scrollbar A. A 160px spacer separates it from the right box, so
         // hovering A never touches B.
         ui_layout_area_id(ID("sb_box_a"), .sizing = { sizing_fixed(40), sizing_fixed(300) }) {
-            r.a = ui_scrollbar(va, .min = 0.0f, .max = 100.0f, .width = 40.0f);
+            r.a = fl_scrollbar(va, .min = 0.0f, .max = 100.0f, .width = 40.0f);
         }
         ui_layout_area(.sizing = { sizing_fixed(160), sizing_fixed(300) }) {}
         ui_layout_area_id(ID("sb_box_b"), .sizing = { sizing_fixed(40), sizing_fixed(300) }) {
-            r.b = ui_scrollbar(vb, .min = 0.0f, .max = 100.0f, .width = 40.0f);
+            r.b = fl_scrollbar(vb, .min = 0.0f, .max = 100.0f, .width = 40.0f);
         }
     }
     ui_update_end(ctx, 1.0f / 60.0f);
@@ -516,7 +516,7 @@ UTEST(render, scrollbar_full_viewport_ratio_no_nan) {
         ui_update_begin(ctx);
         ui_layout_area(.sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
             ui_layout_area_id(ID("sb_full_box"), .sizing = { sizing_fixed(40), sizing_fixed(300) }) {
-                ui_scrollbar(&value, .min = 0.0f, .max = 100.0f, .width = 40.0f, .viewport_ratio = 1.0f,
+                fl_scrollbar(&value, .min = 0.0f, .max = 100.0f, .width = 40.0f, .viewport_ratio = 1.0f,
                              .widget.id_override = FL_S("sb_full"));
             }
         }
@@ -592,8 +592,8 @@ static void wheel_scroll_frame(void* user_data) {
     st->ctx = g_ui_ctx;
 
     ui_layout_area_id(k_wheel_scroll_id, .sizing = { .width = sizing_grow(), .height = sizing_grow() }) {
-        ui_scroll_target(k_wheel_scroll_id);
-        FlVec2 wheel = ui_mouse_wheel_delta(k_wheel_scroll_id);
+        fl_input_scroll_target(k_wheel_scroll_id);
+        FlVec2 wheel = fl_input_mouse_wheel_delta(k_wheel_scroll_id);
         st->offset_y -= wheel.y; // positive dy scrolls the content up, so the offset grows
         if (st->offset_y < 0.0f) {
             st->offset_y = 0.0f;
@@ -654,7 +654,7 @@ UTEST(render, wheel_scroll) {
 }
 
 static void reset_scroll_state(FlUiCtx* ctx, FlLayoutId id) {
-    ScrollAreaState* area = hashmap_get(&ctx->shared->scroll_states, ui_layout_id_to_clay_id(id));
+    ScrollAreaState* area = hashmap_get(&ctx->shared->scroll_states, fl_input_hashed_id(id));
     if (area != nullptr) {
         area->scroll_offset = (FlVec2) { 0 };
         area->scroll_target = (FlVec2) { 0 };
@@ -675,11 +675,11 @@ static void scroll_nav_frame(FlUiCtx* ctx, const char* const* names, u32 count, 
                 if (i == 6) {
                     fl_spacer(90.0f);
                 }
-                ui_button(string_from_cstr(names[i]));
+                fl_button(string_from_cstr(names[i]));
             }
             fl_spacer(40.0f);
         }
-        ui_button(FL_S("snav_footer"));
+        fl_button(FL_S("snav_footer"));
     }
     ui_update_end(ctx, 1.0f / 60.0f);
     ctx->nav_frame.nav_down = false;
@@ -705,7 +705,7 @@ UTEST(render, scroll_nav_crosses_culled_items_and_footer) {
     };
     u32 ids[16];
     for_count(i, 16) {
-        ids[i] = ui_layout_id_to_clay_id((FlLayoutId) { .name = string_from_cstr(k_names[i]) });
+        ids[i] = fl_input_hashed_id((FlLayoutId) { .name = string_from_cstr(k_names[i]) });
     }
     reset_scroll_state(ctx, FL_ID("snav_area"));
     ctx->focused_id = ids[0];
@@ -718,7 +718,7 @@ UTEST(render, scroll_nav_crosses_culled_items_and_footer) {
         ASSERT_EQ_MSG(ids[i + 1], fl_focused_id(), "repeated nav_down advances one row per step");
     }
     scroll_nav_frame(ctx, k_names, 16, true, false);
-    ASSERT_EQ_MSG(ui_layout_id_to_clay_id(FL_ID("snav_footer")), fl_focused_id(), "nav_down past last row hits footer");
+    ASSERT_EQ_MSG(fl_input_hashed_id(FL_ID("snav_footer")), fl_focused_id(), "nav_down past last row hits footer");
     scroll_nav_idle(ctx, k_names, 16, 40);
 
     scroll_nav_frame(ctx, k_names, 16, false, true);
@@ -729,7 +729,7 @@ UTEST(render, scroll_nav_crosses_culled_items_and_footer) {
         ASSERT_EQ_MSG(ids[step - 1], fl_focused_id(), "repeated nav_up retreats one row per step");
     }
     scroll_nav_idle(ctx, k_names, 16, 60);
-    ScrollAreaState* area = hashmap_get(&ctx->shared->scroll_states, ui_layout_id_to_clay_id(FL_ID("snav_area")));
+    ScrollAreaState* area = hashmap_get(&ctx->shared->scroll_states, fl_input_hashed_id(FL_ID("snav_area")));
     ASSERT_TRUE_MSG(area != nullptr && area->scroll_offset.y < 0.5f, "returning to row 0 reveals leading header");
 
     ctx->focused_id = 0;
@@ -761,14 +761,14 @@ static void scroll_rail_frame(FlUiCtx* ctx, const char* const* rows, u32 row_cou
                    .child_gap = 16, .padding = { 16, 16, 16, 16 }) {
         ui_layout_area(.sizing = { sizing_fixed(120), sizing_grow() }, .direction = FlLayoutDirection_TopToBottom,
                        .child_gap = 8) {
-            ui_button(FL_S("srail_0"));
-            ui_button(FL_S("srail_1"));
-            ui_button(FL_S("srail_2"));
+            fl_button(FL_S("srail_0"));
+            fl_button(FL_S("srail_1"));
+            fl_button(FL_S("srail_2"));
         }
         fl_scroll_area_id(FL_ID("srail_area"), .sizing = { sizing_grow(), sizing_grow() },
                           .direction = FlLayoutDirection_TopToBottom, .child_gap = 8) {
             for_count(i, row_count) {
-                ui_button(string_from_cstr(rows[i]));
+                fl_button(string_from_cstr(rows[i]));
             }
         }
     }
@@ -786,8 +786,8 @@ UTEST(render, scroll_nav_rail_exit_and_visible_reentry) {
     static const char* const k_rows[10] = {
         "r0", "row_wide_01", "r2", "row_wide_03", "r4", "row_wide_05", "r6", "row_wide_07", "r8", "row_wide_09",
     };
-    const u32 rail0_id = ui_layout_id_to_clay_id(FL_ID("srail_0"));
-    const u32 row9_id = ui_layout_id_to_clay_id(FL_ID("row_wide_09"));
+    const u32 rail0_id = fl_input_hashed_id(FL_ID("srail_0"));
+    const u32 row9_id = fl_input_hashed_id(FL_ID("row_wide_09"));
 
     reset_scroll_state(ctx, FL_ID("srail_area"));
     scroll_rail_frame(ctx, k_rows, 10, false, false);
@@ -800,14 +800,14 @@ UTEST(render, scroll_nav_rail_exit_and_visible_reentry) {
     ASSERT_FALSE_MSG(ui_is_widget_visible(ID("r0")), "r0 is scrolled off-screen");
 
     scroll_rail_frame(ctx, k_rows, 10, true, false);
-    ASSERT_EQ_MSG(ui_layout_id_to_clay_id(FL_ID("srail_2")), fl_focused_id(), "nav_left exits onto aligned rail item");
+    ASSERT_EQ_MSG(fl_input_hashed_id(FL_ID("srail_2")), fl_focused_id(), "nav_left exits onto aligned rail item");
 
     ctx->focused_id = rail0_id;
     ctx->last_focused_id = rail0_id;
     scroll_rail_frame(ctx, k_rows, 10, false, false);
     scroll_rail_frame(ctx, k_rows, 10, false, true);
-    ASSERT_NE_MSG(ui_layout_id_to_clay_id(FL_ID("r0")), fl_focused_id(), "nav_right skips scrolled-off row");
-    ASSERT_TRUE_MSG(ui_get_element_state_by_id(fl_focused_id()).visible, "nav_right lands on visible row");
+    ASSERT_NE_MSG(fl_input_hashed_id(FL_ID("r0")), fl_focused_id(), "nav_right skips scrolled-off row");
+    ASSERT_TRUE_MSG(fl_input_get_element_state_by_id(fl_focused_id()).visible, "nav_right lands on visible row");
 
     ctx->focused_id = 0;
     ctx->last_focused_id = 0;
@@ -860,7 +860,7 @@ static OcclusionFrameResult run_float_occlusion_frame(FlUiCtx* ctx, FloatFrameIn
     ui_layout_area(.sizing = { sizing_fixed(320), sizing_fixed(240) }) {
         fl_scroll_area_id(FL_ID("occ_bg_scroll"), .sizing = { sizing_fixed(320), sizing_fixed(240) },
                           .direction = FlLayoutDirection_TopToBottom) {
-            res.bg_clicked = ui_button(FL_S("occ_bg_btn")).clicked;
+            res.bg_clicked = fl_button(FL_S("occ_bg_btn")).clicked;
             ui_layout_area(.sizing = { sizing_fixed(200), sizing_fixed(600) }) {}
         }
         fl_floating_area_id(FL_ID("occ_drawer"), .attach_to = FlFloatingAttachTo_Parent,
@@ -870,7 +870,7 @@ static OcclusionFrameResult run_float_occlusion_frame(FlUiCtx* ctx, FloatFrameIn
             ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }, .direction = FlLayoutDirection_TopToBottom,
                            .padding = padding_all(12), .color = ui_color(30, 35, 45, 255)) {
                 ui_layout_area(.sizing = { sizing_grow(), sizing_fixed(60) }) {}
-                res.drawer_clicked = ui_button(FL_S("occ_drawer_btn")).clicked;
+                res.drawer_clicked = fl_button(FL_S("occ_drawer_btn")).clicked;
                 fl_scroll_area_id(FL_ID("occ_drawer_scroll"), .sizing = { sizing_grow(), sizing_fixed(100) },
                                   .direction = FlLayoutDirection_TopToBottom) {
                     ui_layout_area(.sizing = { sizing_fixed(120), sizing_fixed(400) }) {}
@@ -883,7 +883,7 @@ static OcclusionFrameResult run_float_occlusion_frame(FlUiCtx* ctx, FloatFrameIn
 }
 
 static f32 scroll_offset_of(FlUiCtx* ctx, FlLayoutId id) {
-    ScrollAreaState* area = hashmap_get(&ctx->shared->scroll_states, ui_layout_id_to_clay_id(id));
+    ScrollAreaState* area = hashmap_get(&ctx->shared->scroll_states, fl_input_hashed_id(id));
     return area != nullptr ? area->scroll_offset.y : 0.0f;
 }
 
@@ -918,7 +918,7 @@ UTEST(render, capturing_float_occludes_clicks_and_wheel) {
     ASSERT_LT_MSG(scroll_offset_of(ctx, FL_ID("occ_bg_scroll")), 0.5f,
                   "background scroll area under drawer scroll area must stay occluded");
 
-    const f32 drawer_btn_y = ui_get_element_state(ID("occ_drawer_btn")).pos.y + 4.0f;
+    const f32 drawer_btn_y = fl_input_get_element_state(ID("occ_drawer_btn")).pos.y + 4.0f;
     run_float_occlusion_frame(ctx, (FloatFrameInput) { .mx = 200.0f, .my = drawer_btn_y, .capture = cap });
     run_float_occlusion_frame(ctx,
                               (FloatFrameInput) { .mx = 200.0f, .my = drawer_btn_y, .pressed = true, .capture = cap });
@@ -945,7 +945,7 @@ static void run_nested_float_z_frame(FlUiCtx* ctx, FlTextInputState* ti_state) {
                             .sizing = { sizing_fixed(220), sizing_fixed(200) }) {
             ui_layout_area_id(FL_ID("nz_drawer_bg"), .sizing = { sizing_grow(), sizing_grow() },
                               .direction = FlLayoutDirection_TopToBottom, .color = ui_color(20, 40, 80, 255)) {
-                ui_text_input(FL_S("nz_input"), ti_state, (FlTextInputConfig) { 0 });
+                fl_text_input_show_impl(FL_S("nz_input"), ti_state, (FlTextInputConfig) { 0 });
                 fl_scroll_area_id(FL_ID("nz_scroll"), .sizing = { sizing_fixed(200), sizing_fixed(120) },
                                   .direction = FlLayoutDirection_TopToBottom, .show_scrollbar = true,
                                   .scrollbar_mode = FlScrollbarDisplayMode_Always) {
@@ -1012,16 +1012,16 @@ UTEST(render, nested_floats_inherit_parent_z_index) {
     render_set_layout(ctx, 320.0f, 240.0f);
     render_use_default_font(ctx, 1);
 
-    FlTextInputState* ti_state = ui_text_input_create(64);
+    FlTextInputState* ti_state = fl_text_input_create(64);
     ASSERT_TRUE_MSG(ti_state != nullptr, "text input creation failed");
     ui_text_input_set_text(ti_state, FL_S("abc"));
-    const u32 bg_id = ui_layout_id_to_clay_id(FL_ID("nz_drawer_bg"));
+    const u32 bg_id = fl_input_hashed_id(FL_ID("nz_drawer_bg"));
     char sb_name_buf[32];
-    snprintf(sb_name_buf, sizeof(sb_name_buf), "_sb_%u", ui_layout_id_to_clay_id(FL_ID("nz_scroll")));
-    const u32 sb_id = ui_layout_id_to_clay_id((FlLayoutId) { .name = string_from_cstr(sb_name_buf) });
+    snprintf(sb_name_buf, sizeof(sb_name_buf), "_sb_%u", fl_input_hashed_id(FL_ID("nz_scroll")));
+    const u32 sb_id = fl_input_hashed_id((FlLayoutId) { .name = string_from_cstr(sb_name_buf) });
 
     reset_scroll_state(ctx, FL_ID("nz_scroll"));
-    ctx->focused_id = ui_layout_id_to_clay_id(FL_ID("nz_input"));
+    ctx->focused_id = fl_input_hashed_id(FL_ID("nz_input"));
     run_nested_float_z_frame(ctx, ti_state);
     ti_state->cursor_blink_t = 0.0f;
     run_nested_float_z_frame(ctx, ti_state);
@@ -1039,7 +1039,7 @@ UTEST(render, nested_floats_inherit_parent_z_index) {
                     "scrollbar thumb must be visible over the drawer background");
 
     ctx->focused_id = 0;
-    ui_text_input_destroy(ti_state);
+    fl_text_input_destroy(ti_state);
 }
 
 static bool run_clipped_float_frame(FlUiCtx* ctx, FloatFrameInput in) {
@@ -1050,7 +1050,7 @@ static bool run_clipped_float_frame(FlUiCtx* ctx, FloatFrameInput in) {
     ui_layout_area(.sizing = { sizing_fixed(220), sizing_fixed(200) }, .direction = FlLayoutDirection_LeftToRight) {
         fl_scroll_area_id(FL_ID("clip_left_scroll"), .sizing = { sizing_fixed(100), sizing_fixed(200) },
                           .direction = FlLayoutDirection_TopToBottom) {
-            left_clicked = ui_button(FL_S("clip_left_btn")).clicked;
+            left_clicked = fl_button(FL_S("clip_left_btn")).clicked;
             ui_layout_area(.sizing = { sizing_fixed(100), sizing_fixed(400) }, .color = ui_color(20, 180, 40, 255)) {}
         }
         ui_layout_area(.sizing = { sizing_fixed(120), sizing_fixed(200) },
@@ -1092,7 +1092,7 @@ UTEST(render, floating_clip_to_attached_parent_clips_paint_and_hit) {
     ASSERT_TRUE_MSG(px_near(&buf, 160, 100, drawer_red, 2),
                     "drawer must still paint inside its attached parent clip rect");
 
-    const f32 left_btn_y = ui_get_element_state(ID("clip_left_btn")).pos.y + 4.0f;
+    const f32 left_btn_y = fl_input_get_element_state(ID("clip_left_btn")).pos.y + 4.0f;
     run_clipped_float_frame(ctx, (FloatFrameInput) { .mx = 60.0f, .my = left_btn_y, .clip_to = clip });
     run_clipped_float_frame(ctx, (FloatFrameInput) { .mx = 60.0f, .my = left_btn_y, .pressed = true, .clip_to = clip });
     bool left_clicked = run_clipped_float_frame(
@@ -1149,7 +1149,7 @@ UTEST(render, programmatic_focus_scrolls_vertical_and_horizontal_areas) {
     ASSERT_FALSE_MSG(ui_is_widget_visible(v_spec.focus_target), "last vertical item starts offscreen");
 
     run_programmatic_focus_scroll_frame(ctx, &v_spec, true);
-    ScrollAreaState* v_state = hashmap_get(&ctx->shared->scroll_states, ui_layout_id_to_clay_id(v_spec.area_id));
+    ScrollAreaState* v_state = hashmap_get(&ctx->shared->scroll_states, fl_input_hashed_id(v_spec.area_id));
     ASSERT_TRUE_MSG(v_state != nullptr && v_state->scroll_target.y > 0.0f,
                     "fl_set_focus must set vertical scroll_target");
     for_count(i, 60) {
@@ -1172,7 +1172,7 @@ UTEST(render, programmatic_focus_scrolls_vertical_and_horizontal_areas) {
     ASSERT_FALSE_MSG(ui_is_widget_visible(h_spec.focus_target), "last horizontal item starts offscreen");
 
     run_programmatic_focus_scroll_frame(ctx, &h_spec, true);
-    ScrollAreaState* h_state = hashmap_get(&ctx->shared->scroll_states, ui_layout_id_to_clay_id(h_spec.area_id));
+    ScrollAreaState* h_state = hashmap_get(&ctx->shared->scroll_states, fl_input_hashed_id(h_spec.area_id));
     ASSERT_TRUE_MSG(h_state != nullptr && h_state->scroll_target.x > 0.0f,
                     "fl_set_focus must set horizontal scroll_target");
     for_count(i, 60) {
@@ -1192,7 +1192,7 @@ static void run_slider_in_scroll_area_frame(FlUiCtx* ctx, f32 mx, f32 my, f32 wh
     ui_update_begin(ctx);
     fl_scroll_area_id(FL_ID("ws_slider_area"), .sizing = { sizing_fixed(300), sizing_fixed(180) },
                       .direction = FlLayoutDirection_TopToBottom) {
-        ui_slider_float(FL_S("ws_inner_slider"), value, 0.0f, 100.0f, .step = 5.0f);
+        fl_slider_float(FL_S("ws_inner_slider"), value, 0.0f, 100.0f, .step = 5.0f);
         ui_layout_area(.sizing = { sizing_fixed(260), sizing_fixed(600) }) {}
     }
     ui_update_end(ctx, 1.0f / 60.0f);
@@ -1209,7 +1209,7 @@ UTEST(render, wheel_over_scroll_target_inside_scroll_area_does_not_scroll_contai
     run_slider_in_scroll_area_frame(ctx, -10.0f, -10.0f, 0.0f, &value);
     run_slider_in_scroll_area_frame(ctx, -10.0f, -10.0f, 0.0f, &value);
 
-    const FlElementState slider_state = ui_get_element_state(ID("ws_inner_slider"));
+    const FlElementState slider_state = fl_input_get_element_state(ID("ws_inner_slider"));
     ASSERT_TRUE_MSG(slider_state.found, "slider inside scroll area was laid out");
     const f32 sx = slider_state.pos.x + slider_state.size.x * 0.5f;
     const f32 sy = slider_state.pos.y + slider_state.size.y * 0.5f;
@@ -1283,7 +1283,7 @@ UTEST(render, programmatic_focus_scrolls_to_newly_appended_item_in_same_frame) {
 
     // Frame 3: grow to 10 items (400px content) and focus the new last item on the same frame.
     run_growing_scroll_focus_frame(ctx, area, 10u, appended, true);
-    ScrollAreaState* st = hashmap_get(&ctx->shared->scroll_states, ui_layout_id_to_clay_id(area));
+    ScrollAreaState* st = hashmap_get(&ctx->shared->scroll_states, fl_input_hashed_id(area));
     ASSERT_TRUE_MSG(st != nullptr && st->scroll_target.y > 200.0f,
                     "focusing a newly appended item uses the current frame's resolved content extent");
 

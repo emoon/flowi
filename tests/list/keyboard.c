@@ -1,4 +1,4 @@
-// ui_list keyboard navigation, type-ahead and focus-request tests
+// fl_input_list keyboard navigation, type-ahead and focus-request tests
 
 #include "list/common.h"
 
@@ -271,7 +271,7 @@ UTEST(list_focus_request, seeds_cursor_engages_focus_and_claims_ring) {
     ListModel m;
     list_model_init(&m, ID("focusreq_seed"), 8,
                     240.0f); // all 8 rows are visible, so the seeded row's ring is on screen
-    const u32 list_clay = ui_layout_id_to_clay_id(m.list);
+    const u32 list_clay = fl_input_hashed_id(m.list);
     // The default theme has a border.focus color that is not transparent.
     ui_set_theme(ctx, nullptr);
     focusreq_setup(ctx, &m);

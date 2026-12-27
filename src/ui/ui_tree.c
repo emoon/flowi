@@ -162,7 +162,7 @@ static void arrow_slot(FlTreeContext* self, u32 row, bool expanded) {
 static void row_lead(FlTreeContext* self, u32 row, FlTreeRow r) {
     u32 blank_levels = r.has_children ? r.depth : (u32)r.depth + 1;
     if (blank_levels > 0) {
-        ui_spacer_h(self->indent * (f32)blank_levels);
+        fl_spacer_h(self->indent * (f32)blank_levels);
     }
     if (r.has_children) {
         arrow_slot(self, row, r.expanded);
@@ -305,7 +305,7 @@ FlListRange fl_tree_begin_virtual(FlLayoutId id, uint32_t root_count, const FlTr
     self->rows = nullptr;
     self->count = self->flat.row_count;
     tree_reset_frame(self, config.indent);
-    follow_row_change(self, ui_layout_id_to_clay_id(id), set);
+    follow_row_change(self, fl_input_hashed_id(id), set);
 
     return tree_list_begin(self, (ListBeginArgs) {
                                      .id = id,

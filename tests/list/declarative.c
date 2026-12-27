@@ -1,8 +1,8 @@
-// declarative ui_list policy tests
+// declarative fl_input_list policy tests
 
 #include "list/common.h"
 
-// ui_list(id, items, count, set, opts) takes an array of {id, label, icon} descriptors and the caller-owned set,
+// fl_input_list(id, items, count, set, opts) takes an array of {id, label, icon} descriptors and the caller-owned set,
 // runs the whole interaction internally (virtualization, selection, keyboard nav, marquee, drag-reorder,
 // auto-apply) and returns the outcomes on the result. The geometry is the drag case's: row_height 24 + gap 12
 // gives a 36px stride in a 120px viewport at the window origin (ui_scale 1, content Y == screen Y at scroll 0).
@@ -71,7 +71,7 @@ static FlListResult decl_step_ex(const DeclCase* c, DeclStep step) {
     ui_update_begin(ctx);
     ui_layout_area_id(ID("decl_root"), .sizing = { sizing_fixed(300), sizing_fixed(120) },
                       .direction = LayoutDirection_TopToBottom) {
-        lr = ui_list(c->list, c->shown_items, c->shown_count, c->shown_set, opts);
+        lr = fl_input_list(c->list, c->shown_items, c->shown_count, c->shown_set, opts);
     }
     ui_update_end(ctx, 1.0f / 60.0f);
     return lr;
@@ -180,7 +180,7 @@ static void decl_phase_no_reorder(int* utest_result, DeclCase* c) {
 }
 
 // (6) count == 0 and items == nullptr both render an empty list with a zero result. The null-items case passes a
-// non-zero count to show that ui_list ignores the count when there is no array.
+// non-zero count to show that fl_input_list ignores the count when there is no array.
 static void decl_phase_empty(int* utest_result, DeclCase* c) {
     const FlListOpts no_reorder = { .row_height = 24.0f, .gap = 12.0f, .multi_select = true, .reorderable = false };
     const DeclStep offscreen = { .pointer = list_ptr_hover(-100.0f, -100.0f), .opts = &no_reorder };

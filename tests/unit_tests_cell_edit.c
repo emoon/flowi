@@ -57,7 +57,8 @@ static void ce_input_cell(CeState* st) {
         fl_text_input_request_focus(st->input, false);
     }
     st->emitted = true;
-    st->input_signal = ui_text_input(ce_input.name, st->input, (FlTextInputConfig) { .borderless = !st->bordered });
+    st->input_signal
+        = fl_text_input_show_impl(ce_input.name, st->input, (FlTextInputConfig) { .borderless = !st->bordered });
     st->input_clicks += st->input_signal.clicked ? 1 : 0;
     st->frames_unfocused += st->input_signal.focused ? 0 : 1;
     if (st->input_signal.submitted) {
@@ -99,7 +100,7 @@ static void ce_frame(void* user) {
         st->result = fl_list_end();
         st->selection_requests += st->result.request_count;
     }
-    st->input_rect = ui_get_element_state_by_id(ui_layout_id_to_clay_id(ce_input));
+    st->input_rect = fl_input_get_element_state_by_id(fl_input_hashed_id(ce_input));
 }
 
 typedef struct CeApp {

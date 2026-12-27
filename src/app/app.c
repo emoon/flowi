@@ -1089,13 +1089,13 @@ void fl_app_inject_mouse_button(FlApp* app, FlMouseButton button, bool down) {
 }
 
 // Inject a raw relative-motion delta (a hidden-drag scrub), folded into the core's raw-delta accumulator and read
-// via ui_mouse_drag_delta() (scaled). Like the other inject_* calls it is observed on the following tick.
+// via fl_input_mouse_drag_delta() (scaled). Like the other inject_* calls it is observed on the following tick.
 void fl_app_inject_mouse_delta(FlApp* app, f32 delta_x, f32 delta_y) {
     FL_APP_REQUIRE_HEADLESS(app);
     window_backend_headless_inject_mouse_delta(&app->window_backend, app_main_os_window(app), delta_x, delta_y);
 }
 
-// Queue a mouse-wheel delta (x/y), cached by ui_input_update for the scoped ui_mouse_wheel_delta() read.
+// Queue a mouse-wheel delta (x/y), cached by ui_input_update for the scoped fl_input_mouse_wheel_delta() read.
 // Routed through the window backend, not straight to input state, so it is observed on the following tick.
 void fl_app_inject_wheel(FlApp* app, f32 x, f32 y) {
     FL_APP_REQUIRE_HEADLESS(app);

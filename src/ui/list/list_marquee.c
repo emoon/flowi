@@ -110,7 +110,7 @@ static void arm_on_empty_press(FlListContext* self, ListState* st, const ListVie
 
     st->marquee_pressed = true;
     st->marquee_active = false;
-    st->marquee_additive = (ui_keyboard_modifiers() & FlKeyModifier_Control) != 0;
+    st->marquee_additive = (fl_input_keyboard_modifiers() & FlKeyModifier_Control) != 0;
     st->marquee_anchor_content_y = (f64)(mouse_y - vp->top) + list_scroll_offset(self); // press point in content space
     st->marquee_anchor_x = mouse_x;
 }

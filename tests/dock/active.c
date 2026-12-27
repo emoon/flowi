@@ -35,14 +35,14 @@ static void dock_active_frame(void* user_data) {
 
     FlDockWorkspace* ws = dock_fixture_emit(&st->fx, dock_split(FlDockAxis_X, 0.5f, dock_leaf(500), dock_leaf(501)));
     dock_panel(500, FL_S("Left")) {
-        ui_button(FL_S("left_button"));
+        fl_button(FL_S("left_button"));
     }
     if (!st->skip_right) {
         dock_panel(501, FL_S("Right")) {
             if (st->text_input) {
-                ui_text_input(FL_S("right_input"), &s_dock_active_input, (FlTextInputConfig) { 0 });
+                fl_text_input_show_impl(FL_S("right_input"), &s_dock_active_input, (FlTextInputConfig) { 0 });
             } else {
-                ui_button(FL_S("right_button"));
+                fl_button(FL_S("right_button"));
             }
         }
     }
@@ -130,7 +130,7 @@ UTEST(dock_workspace, changing_the_active_panel_blurs_the_keyboard_ring) {
 
     // Hand the ring to a widget in the other panel. The dock cannot attribute the ring to a panel, which is why
     // the blur below is unconditional.
-    const u32 left_button = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("left_button"), .id = 0 });
+    const u32 left_button = fl_input_hashed_id((FlLayoutId) { .name = FL_S("left_button"), .id = 0 });
     st.fx.ctx->focused_id = left_button;
     fl_app_tick(app, &st, dock_active_frame);
     ASSERT_EQ_MSG(fl_focused_id(), left_button, "the button holds the ring while it keeps emitting");
@@ -151,7 +151,7 @@ UTEST(dock_workspace, a_text_input_reclaims_the_ring_the_same_frame) {
     st.text_input = true;
     ASSERT_TRUE_MSG(dock_activate_panel(app, &st, 500), "the left panel starts out active");
 
-    const u32 right_input = ui_layout_id_to_clay_id((FlLayoutId) { .name = FL_S("right_input"), .id = 0 });
+    const u32 right_input = fl_input_hashed_id((FlLayoutId) { .name = FL_S("right_input"), .id = 0 });
     ItemState* input = hashmap_get(&st.fx.ctx->shared->item_state, right_input);
     ASSERT_TRUE_MSG(input != nullptr && input->state.size.x > 0.0f, "the right panel's text input was not laid out");
     i32 cx = (i32)(input->state.pos.x + input->state.size.x * 0.5f);

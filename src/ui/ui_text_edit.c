@@ -174,7 +174,7 @@ void ui_text_input_init(FlTextInputState* state, FlArena* arena) {
     stb_textedit_initialize_state(STB_STATE(state), 1); // 1 = single-line mode
 }
 
-FlTextInputState* ui_text_input_create(uint32_t capacity) {
+FlTextInputState* fl_text_input_create(uint32_t capacity) {
     FlArena* arena = arena_new();
     FlTextInputState* state = arena_alloc_zero(arena, FlTextInputState);
     ui_text_input_init(state, arena);
@@ -188,7 +188,7 @@ FlTextInputState* ui_text_input_create(uint32_t capacity) {
     return state;
 }
 
-void ui_text_input_destroy(FlTextInputState* state) {
+void fl_text_input_destroy(FlTextInputState* state) {
     if (state) {
         ui_virtual_keyboard_detach_target(state->vk_ctx, state);
         fl_arena_destroy(state->arena);
@@ -239,7 +239,7 @@ void fl_text_input_commit_snapshot(FlTextInputState* state) {
     if (!text_input_has_buffer(state)) {
         return;
     }
-    saved_text_store(state->arena, &state->snapshot, ui_text_input_get_text(state));
+    saved_text_store(state->arena, &state->snapshot, fl_text_input_get_text(state));
 }
 
 bool ui_text_input_set_text(FlTextInputState* state, FlString text) {
@@ -277,7 +277,7 @@ static bool can_sync_text(const FlTextInputState* state, FlString text) {
 }
 
 static void sync_baselines_to_buffer(FlTextInputState* state) {
-    const FlString text = ui_text_input_get_text(state);
+    const FlString text = fl_text_input_get_text(state);
     saved_text_store(state->arena, &state->last_synced, text);
     if (state->snapshot.valid) {
         saved_text_store(state->arena, &state->snapshot, text);
@@ -294,7 +294,7 @@ static void apply_synced_text(FlTextInputState* state, FlString text) {
 }
 
 static void sync_buffer_to_text(FlTextInputState* state, FlString text) {
-    if (fl_string_equals(ui_text_input_get_text(state), text)) {
+    if (fl_string_equals(fl_text_input_get_text(state), text)) {
         saved_text_store(state->arena, &state->last_synced, text);
         return;
     }
@@ -374,7 +374,7 @@ void fl_text_input_mark_synced(FlTextInputState* state, FlString text) {
     saved_text_store(state->arena, &state->last_synced, text);
 }
 
-FlString ui_text_input_get_text(const FlTextInputState* state) {
+FlString fl_text_input_get_text(FlTextInputState* state) {
     if (!state || !state->buffer) {
         return (FlString) { .data = nullptr, .length = 0, .is_static = 0 };
     }
