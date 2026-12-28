@@ -1,6 +1,7 @@
 /// How a popup is positioned.
 enum PopupAnchor {
-    /// Below the element given to `Popup::begin` as `anchor_id`.
+    /// Below the element given to `Popup::begin` as `anchor_id`, flipping above it when opening downward would
+    /// overflow the viewport and there is room above.
     Element = 0,
     /// At `PopupConfig.point`.
     Point = 1,
@@ -26,6 +27,13 @@ struct PopupConfig {
     anchor: PopupAnchor,
     /// The screen position to anchor to, in logical pixels. It is used when `anchor` is `PopupAnchor::Point`.
     point: Vec2,
+    /// Whether the popup leaves keyboard focus where it is instead of claiming a focus scope.
+    ///
+    /// Use this for non-focus-stealing overlays such as autocomplete lists. Set `PopupConfig.capture_input` to
+    /// true as well to capture pointer input and keep an anchored `TextInput` from blurring on row clicks. When
+    /// `PopupConfig.auto_close` is also true, clicks inside either the anchor element or the popup keep the popup
+    /// open, clicks outside both dismiss it, and `Popup::closed_scope_id` reports the anchor id.
+    preserve_focus: bool,
 }
 
 /// How a tooltip is positioned.

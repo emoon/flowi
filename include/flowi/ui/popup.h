@@ -16,7 +16,8 @@ extern "C" {
 
 // How a popup is positioned.
 typedef enum FlPopupAnchor {
-    // Below the element given to `fl_popup_begin` as `anchor_id`.
+    // Below the element given to `fl_popup_begin` as `anchor_id`, flipping above it when opening downward would
+    // overflow the viewport and there is room above.
     FlPopupAnchor_Element = 0,
     // At `FlPopupConfig.point`.
     FlPopupAnchor_Point = 1,
@@ -63,6 +64,13 @@ typedef struct FlPopupConfig {
     FlPopupAnchor anchor;
     // The screen position to anchor to, in logical pixels. It is used when `anchor` is `FlPopupAnchor_Point`.
     FlVec2 point;
+    // Whether the popup leaves keyboard focus where it is instead of claiming a focus scope.
+    //
+    // Use this for non-focus-stealing overlays such as autocomplete lists. Set `FlPopupConfig.capture_input` to
+    // true as well to capture pointer input and keep an anchored `TextInput` from blurring on row clicks. When
+    // `FlPopupConfig.auto_close` is also true, clicks inside either the anchor element or the popup keep the popup
+    // open, clicks outside both dismiss it, and `fl_popup_closed_scope_id` reports the anchor id.
+    bool preserve_focus;
 } FlPopupConfig;
 
 // The settings for a tooltip.

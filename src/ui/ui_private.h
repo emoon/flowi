@@ -481,13 +481,24 @@ typedef struct UiScopeFocusSnapshot {
     bool popup_needs_initial_focus;
     bool popup_auto_close;
     bool popup_focus_scope_emitted;
+    u32 popup_stack_count;
     u32 next_popup_panel_count;
+    u32 next_anchored_overlay_count;
 } UiScopeFocusSnapshot;
 
 typedef struct UiPopupPanel {
     u32 scope_id;
     u32 element_id;
 } UiPopupPanel;
+
+typedef struct UiAnchoredOverlay {
+    u32 anchor_id;
+    u32 element_id;
+    u32 parent_scope_id;
+    u64 open_frame;
+    bool capture_input;
+    bool auto_close;
+} UiAnchoredOverlay;
 
 typedef struct UiScopeEntry {
     u32 seq;
@@ -690,9 +701,9 @@ typedef struct FlUiCtx {
     u32 popup_panel_count;
     UiPopupPanel next_popup_panels[UI_POPUP_MAX_PANELS];
     u32 next_popup_panel_count;
-    UiPopupPanel anchored_overlays[UI_POPUP_MAX_PANELS];
+    UiAnchoredOverlay anchored_overlays[UI_POPUP_MAX_PANELS];
     u32 anchored_overlay_count;
-    UiPopupPanel next_anchored_overlays[UI_POPUP_MAX_PANELS];
+    UiAnchoredOverlay next_anchored_overlays[UI_POPUP_MAX_PANELS];
     u32 next_anchored_overlay_count;
 
     // True between ui_update_begin and ui_update_end, the window in which render_frame_allocator holds this

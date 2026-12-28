@@ -16,3 +16,6 @@ bool ui_hit_test_occluded(const FlUiCtx* ctx, i32 hit_layer, Vec2 point);
 
 // Topmost interactive item id at point from this context's last hit-test pass, or 0 if none.
 u32 ui_hit_test_top_item_at(const FlUiCtx* self, Vec2 point);
+
+// Topmost scroll-target item id at point from this context's last hit-test pass, or 0 if none.
+u32 ui_hit_test_top_scroll_target_at(const FlUiCtx* self, Vec2 point);

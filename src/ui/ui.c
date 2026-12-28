@@ -510,7 +510,7 @@ void ui_ctx_set_clipboard_enabled(FlUiCtx* ctx, bool enabled) {
     ctx->clipboard_enabled = enabled;
 }
 
-// The previous frame's topmost hovered scroll target decides the wheel's arbiter.
+// The topmost hovered scroll target at the pointer decides the wheel's arbiter.
 static bool hot_item_is_scroll_target(const FlUiCtx* self) {
     return self->hot_scroll_target_id != 0;
 }
@@ -534,17 +534,21 @@ static void set_item_hot_flag(FlUiCtx* self, u32 id, bool hot) {
     }
 }
 
+static bool pointer_press_edge(const FlUiCtx* self) {
+    return self->mouse_pressed_this_frame || self->mouse_buttons_pressed_this_frame[FlMouseButton_Right];
+}
+
 // Re-resolve the pointer's topmost item on a press frame so same-tick move+press routes
 // popup auto-close, text-input clicks, item signals, and active_id to the same winner.
 static void sync_press_hot_item(FlUiCtx* self) {
-    if (!self->mouse_pressed_this_frame || self->last_hit_test_pass == 0) {
+    if (!pointer_press_edge(self) || self->last_hit_test_pass == 0) {
         self->press_hit_id = 0;
         return;
     }
 
     const Vec2 mouse = { self->input_state.mouse.x, self->input_state.mouse.y };
     const u32 winner = ui_hit_test_top_item_at(self, mouse);
-    self->press_hit_id = winner;
+    self->press_hit_id = self->mouse_pressed_this_frame ? winner : 0;
 
     if (self->hot_state_id != winner) {
         set_item_hot_flag(self, self->hot_state_id, false);
@@ -555,6 +559,15 @@ static void sync_press_hot_item(FlUiCtx* self) {
     }
     set_item_hot_flag(self, winner, true);
     self->hot_state_id = winner;
+}
+
+static void sync_wheel_scroll_target(FlUiCtx* self) {
+    bool has_wheel = self->input_state.mouse.wheel_x_cached != 0.0f || self->input_state.mouse.wheel_y_cached != 0.0f;
+    if (!has_wheel || self->last_hit_test_pass == 0) {
+        return;
+    }
+    const Vec2 mouse = { self->input_state.mouse.x, self->input_state.mouse.y };
+    self->hot_scroll_target_id = ui_hit_test_top_scroll_target_at(self, mouse);
 }
 
 void ui_update_begin(FlUiCtx* self) {
@@ -589,6 +602,7 @@ void ui_update_begin(FlUiCtx* self) {
 
     // The wheel goes to exactly one arbiter: a hot Scroll Target widget owns it (Clay gets a zero delta and the
     // cache stays intact for the widget's read); otherwise Clay's scroll containers get it.
+    sync_wheel_scroll_target(self);
     if (hot_item_is_scroll_target(self)) {
         scroll_delta = (Clay_Vector2) { 0, 0 };
     }
@@ -634,6 +648,7 @@ void ui_update_begin(FlUiCtx* self) {
     self->popup_stack_count = 0;
     self->popup_focus_scope_emitted = false;
     self->next_popup_panel_count = 0;
+    self->next_anchored_overlay_count = 0;
     self->wheel_scope_id = 0;
     self->scroll_area_stack_depth = 0;
     self->scroll_area_overflow = 0;

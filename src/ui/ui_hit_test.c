@@ -346,19 +346,34 @@ void ui_hit_test_frame(FlUiCtx* self, Clay_RenderCommandArray commands, float dt
     self->next_hot_scroll_target_id = state.hot_scroll.id;
 }
 
-u32 ui_hit_test_top_item_at(const FlUiCtx* self, Vec2 point) {
-    const u64 pass = self->last_hit_test_pass;
-    if (pass == 0) {
+static bool item_matches_hit_query(const FlUiCtx* self, const ItemState* item, u32 id, Vec2 point,
+                                   bool scroll_target_only) {
+    if (item->hit_pass != self->last_hit_test_pass || !item->state.found) {
+        return false;
+    }
+    if (scroll_target_only && !(item->flags & FlItemFlags_scroll_target)) {
+        return false;
+    }
+    return item_takes_hover(self, item, id, point);
+}
+
+static u32 top_item_at(const FlUiCtx* self, Vec2 point, bool scroll_target_only) {
+    if (self->last_hit_test_pass == 0) {
         return 0;
     }
     HitWinner winner = { 0, -1, -1 };
     for_each_hashmap(&self->shared->item_state, key, item) {
-        if (item->hit_pass != pass || !item->state.found) {
-            continue;
-        }
-        if (item_takes_hover(self, item, *key, point)) {
+        if (item_matches_hit_query(self, item, *key, point, scroll_target_only)) {
             hit_winner_record(&winner, *key, item->hit_layer, item->hit_element_index);
         }
     }
     return winner.id;
+}
+
+u32 ui_hit_test_top_item_at(const FlUiCtx* self, Vec2 point) {
+    return top_item_at(self, point, false);
+}
+
+u32 ui_hit_test_top_scroll_target_at(const FlUiCtx* self, Vec2 point) {
+    return top_item_at(self, point, true);
 }

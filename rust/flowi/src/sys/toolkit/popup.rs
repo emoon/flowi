@@ -4,7 +4,8 @@
 #[repr(C)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum PopupAnchor {
-    /// Below the element given to `fl_popup_begin` as `anchor_id`.
+    /// Below the element given to `fl_popup_begin` as `anchor_id`, flipping above it when opening downward would
+    /// overflow the viewport and there is room above.
     Element = 0,
     /// At `PopupConfig.point`.
     Point = 1,
@@ -72,10 +73,17 @@ pub struct PopupConfig {
     pub anchor: crate::sys::PopupAnchor,
     /// The screen position to anchor to, in logical pixels. It is used when `anchor` is `PopupAnchor::Point`.
     pub point: crate::sys::Vec2,
+    /// Whether the popup leaves keyboard focus where it is instead of claiming a focus scope.
+    ///
+    /// Use this for non-focus-stealing overlays such as autocomplete lists. Set `PopupConfig.capture_input` to
+    /// true as well to capture pointer input and keep an anchored `TextInput` from blurring on row clicks. When
+    /// `PopupConfig.auto_close` is also true, clicks inside either the anchor element or the popup keep the popup
+    /// open, clicks outside both dismiss it, and `fl_popup_closed_scope_id` reports the anchor id.
+    pub preserve_focus: bool,
 }
 
 const _: () = {
-    assert!(core::mem::size_of::<PopupConfig>() == 24, "PopupConfig size drift");
+    assert!(core::mem::size_of::<PopupConfig>() == 28, "PopupConfig size drift");
     assert!(core::mem::align_of::<PopupConfig>() == 4, "PopupConfig align drift");
     assert!(core::mem::offset_of!(PopupConfig, offset) == 0, "PopupConfig.offset offset drift");
     assert!(core::mem::offset_of!(PopupConfig, z_index) == 8, "PopupConfig.z_index offset drift");
@@ -83,6 +91,7 @@ const _: () = {
     assert!(core::mem::offset_of!(PopupConfig, auto_close) == 11, "PopupConfig.auto_close offset drift");
     assert!(core::mem::offset_of!(PopupConfig, anchor) == 12, "PopupConfig.anchor offset drift");
     assert!(core::mem::offset_of!(PopupConfig, point) == 16, "PopupConfig.point offset drift");
+    assert!(core::mem::offset_of!(PopupConfig, preserve_focus) == 24, "PopupConfig.preserve_focus offset drift");
 };
 
 /// The settings for a tooltip.

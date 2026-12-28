@@ -130,6 +130,7 @@ fn draw_scaled_popups() {
                 z_index: 100,
                 capture_input: false,
                 auto_close: false,
+                ..PopupConfig::default()
             },
         );
         let _ = Item::behavior("point_popup_card", ItemFlags::CLICKABLE);
@@ -152,6 +153,7 @@ fn draw_scaled_popups() {
                 z_index: 100,
                 capture_input: false,
                 auto_close: false,
+                ..PopupConfig::default()
             },
         );
         let _ = Item::behavior("anchored_popup_card", ItemFlags::CLICKABLE);

@@ -98,7 +98,9 @@ UiScopeFocusSnapshot ui_scope_capture_focus(const FlUiCtx* ctx) {
         .popup_needs_initial_focus = ctx->popup_needs_initial_focus,
         .popup_auto_close = ctx->popup_auto_close,
         .popup_focus_scope_emitted = ctx->popup_focus_scope_emitted,
+        .popup_stack_count = ctx->popup_stack_count,
         .next_popup_panel_count = ctx->next_popup_panel_count,
+        .next_anchored_overlay_count = ctx->next_anchored_overlay_count,
     };
 }
 
@@ -107,6 +109,9 @@ void ui_scope_restore_focus(FlUiCtx* ctx, UiScopeFocusSnapshot snap) {
     ctx->rendering_popup = snap.rendering_popup;
     if (snap.next_popup_panel_count < ctx->next_popup_panel_count) {
         ctx->next_popup_panel_count = snap.next_popup_panel_count;
+    }
+    if (snap.next_anchored_overlay_count < ctx->next_anchored_overlay_count) {
+        ctx->next_anchored_overlay_count = snap.next_anchored_overlay_count;
     }
 
     bool armed_focus = ctx->popup_focus_scope_id != 0 && ctx->popup_focus_scope_id != snap.popup_focus_scope_id;

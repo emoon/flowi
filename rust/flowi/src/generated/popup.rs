@@ -34,6 +34,13 @@ pub struct PopupConfig {
     pub anchor: crate::sys::PopupAnchor,
     /// The screen position to anchor to, in logical pixels. It is used when `anchor` is `PopupAnchor::Point`.
     pub point: crate::sys::Vec2,
+    /// Whether the popup leaves keyboard focus where it is instead of claiming a focus scope.
+    ///
+    /// Use this for non-focus-stealing overlays such as autocomplete lists. Set `PopupConfig.capture_input` to
+    /// true as well to capture pointer input and keep an anchored `TextInput` from blurring on row clicks. When
+    /// `PopupConfig.auto_close` is also true, clicks inside either the anchor element or the popup keep the popup
+    /// open, clicks outside both dismiss it, and `Popup::closed_scope_id` reports the anchor id.
+    pub preserve_focus: bool,
 }
 
 impl Default for PopupConfig {
@@ -53,6 +60,7 @@ impl Default for PopupConfig {
             auto_close: zero.auto_close,
             anchor: zero.anchor,
             point: zero.point,
+            preserve_focus: zero.preserve_focus,
         }
     }
 }
@@ -71,6 +79,7 @@ impl PopupConfig {
             auto_close: self.auto_close,
             anchor: self.anchor,
             point: self.point,
+            preserve_focus: self.preserve_focus,
         }
     }
 }
