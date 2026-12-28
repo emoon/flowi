@@ -99,16 +99,20 @@ static void apply_focus_signals(const ItemInput* in, bool auto_focus, FlSignal* 
     }
 }
 
+static bool item_pressed_this_frame(const FlUiCtx* self, bool hovered) {
+    return hovered && self->mouse_pressed_this_frame && !self->popup_closed_this_frame;
+}
+
 // Pressed and released in the same frame, where active_id has not been updated yet (that happens in
 // ui_update_end, after widget rendering).
 static bool is_fast_tap(const FlUiCtx* self, bool hovered) {
-    return self->mouse_pressed_this_frame && self->mouse_released_this_frame && hovered;
+    return item_pressed_this_frame(self, hovered) && self->mouse_released_this_frame;
 }
 
 static void apply_click_signals(const ItemInput* in, FlSignal* signal) {
     const FlUiCtx* self = in->ui;
     bool is_active = (self->active_id == in->widget_id);
-    signal->pressed = signal->hovered && self->mouse_pressed_this_frame;
+    signal->pressed = item_pressed_this_frame(self, signal->hovered);
     signal->released = is_active && self->mouse_released_this_frame;
 
     signal->clicked = is_active && self->mouse_released_this_frame && signal->hovered;
@@ -160,7 +164,7 @@ static void apply_drag_signals(const ItemInput* in, FlSignal* signal) {
     bool is_active = (self->active_id == in->widget_id);
     Vec2 mouse = { self->input_state.mouse.x, self->input_state.mouse.y };
 
-    if (signal->hovered && self->mouse_pressed_this_frame) {
+    if (item_pressed_this_frame(self, signal->hovered)) {
         item->is_dragging = true;
         item->drag_start_mouse = mouse;
     }

@@ -595,6 +595,24 @@ impl TextInput {
         unsafe { sys::fl_text_input_sync_text_if_armed(self.handle, sys::RawStr::borrow(text)) }
     }
 
+    /// Returns true if the text field lost keyboard focus on the current frame.
+    ///
+    /// Fires for a single frame when focus moves away (for example via Tab, Escape with
+    /// [`TextInputConfig::revert_on_cancel`](crate::TextInputConfig#structfield.revert_on_cancel),
+    /// or a click outside the field and its anchored overlays). Call this after [`TextInput::show`]
+    /// on the same frame while a UI context is active.
+    ///
+    /// # Panics
+    /// Panics when called without a live [`Application`](crate::Application) or an active native
+    /// host frame on the calling thread, or off the thread that owns the live context.
+    #[inline]
+    pub fn blurred(&self) -> bool {
+        let _frame = ui_context_or_open_frame_guard("TextInput::blurred");
+        // SAFETY: self.handle is the live handle fl_text_input_create returned, and _frame
+        // guarantees a live `g_ui_ctx` on the calling thread.
+        unsafe { sys::fl_text_input_blurred(self.handle) }
+    }
+
     /// Emit the text-input widget for this handle labelled label and return its interaction Signal.
     /// The Signal's text_changed, submitted (Enter) and cancelled (Escape) are true only on the frame they
     /// happen. Call inside a frame callback.

@@ -218,6 +218,7 @@ typedef struct ItemState {
     Vec2 hit_min;
     Vec2 hit_max;
     i32 hit_layer;
+    i32 hit_element_index;
 
     // Internal interaction state
     bool was_focused;         // Had focus last frame (for detecting transitions)
@@ -577,10 +578,13 @@ typedef struct FlUiCtx {
 
     // IMGUI interaction tracking
     u32 hot_id;               // ID of widget mouse is over
+    u32 hot_state_id;         // ID whose ItemState.state.hot was last stamped to 1
     u32 active_id;            // ID of widget being interacted with
     u32 next_hot_id;          // Hot ID for next frame (built during frame)
+    u32 press_hit_id;         // Topmost item at the pointer on a press frame (0 when not pressed or popup dismissed)
     u32 hot_scroll_target_id; // Topmost hovered FlItemFlags_scroll_target (independent of non-scroll children)
     u32 next_hot_scroll_target_id;
+    u64 last_hit_test_pass; // UiShared.hit_test_pass of the last completed ui_hit_test_frame for this context
 
     // Mouse state captured at ui_update_begin (before input clears the flags)
     bool mouse_pressed_this_frame;
@@ -686,6 +690,10 @@ typedef struct FlUiCtx {
     u32 popup_panel_count;
     UiPopupPanel next_popup_panels[UI_POPUP_MAX_PANELS];
     u32 next_popup_panel_count;
+    UiPopupPanel anchored_overlays[UI_POPUP_MAX_PANELS];
+    u32 anchored_overlay_count;
+    UiPopupPanel next_anchored_overlays[UI_POPUP_MAX_PANELS];
+    u32 next_anchored_overlay_count;
 
     // True between ui_update_begin and ui_update_end, the window in which render_frame_allocator holds this
     // frame's storage. fl_frame_str asserts on it, so a host that drives the UI layer directly (no fl_app window

@@ -26,6 +26,12 @@ void ui_popup_promote_panels(FlUiCtx* ctx);
 // an interactive item belonging to `scope_id`).
 bool ui_popup_click_inside(const FlUiCtx* ctx, u32 scope_id);
 
+// Register a capturing element-attached floating overlay for the current frame without touching popup_panels.
+void ui_anchored_overlay_register(FlUiCtx* ctx, u32 parent_id, u32 element_id);
+
+// True when the current pointer position lies inside any capturing floating overlay anchored to `parent_id`.
+bool ui_anchored_overlay_click_inside(const FlUiCtx* ctx, u32 parent_id);
+
 // Claim the popup focus scope for scope_id, saving the focus it displaces and recording its auto-close policy.
 // Without take_over the scope is claimed only when none is armed; with take_over it replaces any other armed scope.
 // Returns true when the focus was saved (the scope was newly claimed).

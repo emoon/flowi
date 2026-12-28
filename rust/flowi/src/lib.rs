@@ -135,6 +135,8 @@ pub use crate::sys::{
 /// The visible index window [`List::begin`] returns. The other List value types ([`ListConfig`], which
 /// [`List::begin`] takes, and the per-frame [`ListResult`] [`List::end`] returns) are this crate's own.
 pub use crate::sys::ListRange;
+/// Active UTF-8 selection byte range returned by [`TextInput::selection_byte_range`].
+pub use crate::sys::TextInputSelection;
 
 /// The value types for [`ListUniform`]: alignment mode ([`ListUniformAlign`]), row hit zone
 /// ([`ListUniformZone`]), per-frame options ([`ListUniformOpts`]), split-zone row signals

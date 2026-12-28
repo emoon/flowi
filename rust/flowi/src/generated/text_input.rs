@@ -46,6 +46,19 @@ impl TextInput {
         unsafe { crate::sys::fl_text_input_set_text_keep_snapshot(self.handle, crate::sys::RawStr::borrow(text)) }
     }
 
+    /// Replaces the text with a copy of `text` and moves the cursor to `cursor_byte_offset` without changing the
+    /// revert snapshot.
+    ///
+    /// `cursor_byte_offset` is clamped to the length of `text` and snapped back to a UTF-8 character boundary.
+    /// Focus is left unchanged. If `text` exceeds the maximum buffer length, the text and cursor are left unchanged.
+    /// Use this to splice an autocomplete token while keeping the pre-edit snapshot used by
+    /// `TextInputConfig.revert_on_cancel`.
+    #[inline]
+    pub fn set_text_with_cursor(&mut self, text: impl AsRef<str>, cursor_byte_offset: u32) {
+        let text = text.as_ref();
+        unsafe { crate::sys::fl_text_input_set_text_with_cursor(self.handle, crate::sys::RawStr::borrow(text), cursor_byte_offset) }
+    }
+
     /// Arms a single focused external sync for the next sync call.
     ///
     /// Call this after an accepted focused edit action, such as a keyboard step, so the next
@@ -85,6 +98,21 @@ impl TextInput {
     #[inline]
     pub fn text(&self) -> String {
         unsafe { let ret = crate::sys::fl_text_input_get_text(self.handle); ret.into_string() }
+    }
+
+    /// Returns the caret position as a UTF-8 byte offset into the current text.
+    #[inline]
+    pub fn cursor_byte_offset(&self) -> u32 {
+        unsafe { crate::sys::fl_text_input_cursor_byte_offset(self.handle) }
+    }
+
+    /// Returns the active selection range as UTF-8 byte offsets into the current text.
+    ///
+    /// `TextInputSelection.start` is always less than or equal to `TextInputSelection.end`. When nothing is
+    /// selected, both equal the caret byte offset.
+    #[inline]
+    pub fn selection_byte_range(&self) -> crate::sys::TextInputSelection {
+        unsafe { crate::sys::fl_text_input_selection_byte_range(self.handle) }
     }
 
     /// Removes all text and moves the cursor to the start.

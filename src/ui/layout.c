@@ -4,6 +4,7 @@
 #include "external/clay/clay.h"
 #include "painter.h"
 #include "pixel_snap.h"
+#include "ui_popup.h"
 #include "ui_private.h"
 #include "wheel_scope.h"
 #include <stddef.h>
@@ -346,11 +347,20 @@ void fl_floating_start(FlLayoutId id) {
     fl_layout_start(id);
 }
 
+static void register_anchored_overlay_if_capturing(FlUiCtx* ctx, FlFloatingConfig config) {
+    if (config.pointer_capture != FlFloatingPointerCapture_Capture) {
+        return;
+    }
+    ui_anchored_overlay_register(ctx, config.parent_id, Clay_GetOpenElementId());
+}
+
 void fl_floating_configure(FlFloatingConfig config) {
+    FlUiCtx* ctx = g_ui_ctx;
+
     Clay_ElementDeclaration decl = { 0 };
 
-    float scale_x = ui_scale_x(g_ui_ctx);
-    float scale_y = ui_scale_y(g_ui_ctx);
+    float scale_x = ui_scale_x(ctx);
+    float scale_y = ui_scale_y(ctx);
     ui_apply_sizing(&decl.layout.sizing, config.sizing, scale_x, scale_y);
 
     switch (config.attach_to) {
@@ -363,6 +373,7 @@ void fl_floating_configure(FlFloatingConfig config) {
         case FlFloatingAttachTo_Element:
             decl.floating.attachTo = CLAY_ATTACH_TO_ELEMENT_WITH_ID;
             decl.floating.parentId = config.parent_id;
+            register_anchored_overlay_if_capturing(ctx, config);
             break;
         case FlFloatingAttachTo_Root:
             decl.floating.attachTo = CLAY_ATTACH_TO_ROOT;

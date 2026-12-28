@@ -524,6 +524,39 @@ static void allocate_focus_order(FlUiCtx* self) {
     self->focus_order_capacity = max_focusable;
 }
 
+static void set_item_hot_flag(FlUiCtx* self, u32 id, bool hot) {
+    if (id == 0) {
+        return;
+    }
+    ItemState* item = hashmap_get(&self->shared->item_state, id);
+    if (item != nullptr) {
+        item->state.hot = hot ? 1 : 0;
+    }
+}
+
+// Re-resolve the pointer's topmost item on a press frame so same-tick move+press routes
+// popup auto-close, text-input clicks, item signals, and active_id to the same winner.
+static void sync_press_hot_item(FlUiCtx* self) {
+    if (!self->mouse_pressed_this_frame || self->last_hit_test_pass == 0) {
+        self->press_hit_id = 0;
+        return;
+    }
+
+    const Vec2 mouse = { self->input_state.mouse.x, self->input_state.mouse.y };
+    const u32 winner = ui_hit_test_top_item_at(self, mouse);
+    self->press_hit_id = winner;
+
+    if (self->hot_state_id != winner) {
+        set_item_hot_flag(self, self->hot_state_id, false);
+    }
+    if (self->hot_id != winner) {
+        set_item_hot_flag(self, self->hot_id, false);
+        self->hot_id = winner;
+    }
+    set_item_hot_flag(self, winner, true);
+    self->hot_state_id = winner;
+}
+
 void ui_update_begin(FlUiCtx* self) {
     perf_scope_function();
 
@@ -540,7 +573,11 @@ void ui_update_begin(FlUiCtx* self) {
     self->requested_cursor = (FlCursor) { .shape = FlCursorShape_Arrow };
 
     // Runs after ui_input_update() has captured mouse_pressed_this_frame.
+    sync_press_hot_item(self);
     ui_popup_check_auto_close(self);
+    if (self->popup_closed_this_frame) {
+        self->press_hit_id = 0;
+    }
 
     Clay_Vector2 pointer_pos = { self->input_state.mouse.x, self->input_state.mouse.y };
     bool pointer_down = self->input_state.mouse.buttons[FlMouseButton_Left];

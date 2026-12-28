@@ -195,15 +195,22 @@ void fl_text_input_destroy(FlTextInputState* state) {
     }
 }
 
+static void collapse_cursor(FlTextInputState* state, int pos) {
+    if (!state->stb_state) {
+        return;
+    }
+    STB_STATE(state)->cursor = pos;
+    STB_STATE(state)->select_start = pos;
+    STB_STATE(state)->select_end = pos;
+}
+
 // Reset stb undo/redo history and collapse the cursor and selection to one position.
 static void reset_editor_state(FlTextInputState* state, int pos) {
     if (!state->stb_state) {
         return;
     }
     stb_textedit_initialize_state(STB_STATE(state), 1);
-    STB_STATE(state)->cursor = pos;
-    STB_STATE(state)->select_start = pos;
-    STB_STATE(state)->select_end = pos;
+    collapse_cursor(state, pos);
 }
 
 static bool text_input_has_buffer(const FlTextInputState* state) {
@@ -540,6 +547,123 @@ FlString ui_text_edit_selection(const FlTextInputState* state) {
 
 void ui_text_edit_cut(FlTextInputState* state) {
     stb_textedit_cut(state, state->stb_state);
+    state->cursor_blink_t = 0.0f;
+}
+
+static int clamp_utf8_boundary(const char* buf, u32 len, u32 byte_offset) {
+    if (byte_offset >= len) {
+        return (int)len;
+    }
+    int pos = (int)byte_offset;
+    if (pos > 0 && is_utf8_cont(buf[pos])) {
+        return utf8_prev_boundary(buf, pos);
+    }
+    return pos;
+}
+
+void fl_text_input_set_text_with_cursor(FlTextInputState* state, FlString text, uint32_t cursor_byte_offset) {
+    if (!ui_text_input_set_text(state, text)) {
+        return;
+    }
+    const int pos = clamp_utf8_boundary(state->buffer, state->buffer_length, cursor_byte_offset);
+    collapse_cursor(state, pos);
+    state->cursor_blink_t = 0.0f;
+}
+
+uint32_t fl_text_input_cursor_byte_offset(FlTextInputState* state) {
+    if (!text_input_has_buffer(state) || !state->stb_state) {
+        return 0;
+    }
+    return (uint32_t)clamp(STB_STATE(state)->cursor, 0, (int)state->buffer_length);
+}
+
+FlTextInputSelection fl_text_input_selection_byte_range(FlTextInputState* state) {
+    if (!text_input_has_buffer(state) || !state->stb_state) {
+        return (FlTextInputSelection) { 0 };
+    }
+    const STB_TexteditState* st = STB_STATE(state);
+    if (st->select_start == st->select_end) {
+        const u32 cursor = (u32)clamp(st->cursor, 0, (int)state->buffer_length);
+        return (FlTextInputSelection) { .start = cursor, .end = cursor };
+    }
+    const SelectionBounds sel = clamped_selection(state);
+    return (FlTextInputSelection) { .start = (u32)sel.start, .end = (u32)sel.end };
+}
+
+bool fl_text_input_blurred(FlTextInputState* state) {
+    if (state == nullptr || !state->has_blurred) {
+        return false;
+    }
+    return state->blurred_frame == g_ui_ctx->frame_counter;
+}
+
+static int locate_click_fixed_width(const FlTextInputState* state, float x, float cell_w) {
+    int pos = 0;
+    u32 idx = 0;
+    while (pos < (int)state->buffer_length) {
+        if (x < ((float)idx + 0.5f) * cell_w) {
+            return pos;
+        }
+        pos = utf8_next_boundary(state->buffer, (int)state->buffer_length, pos);
+        idx++;
+    }
+    return (int)state->buffer_length;
+}
+
+static int locate_click_password(const FlTextInputState* state, FlUiCtx* ctx, float x) {
+    const float bullet_w = can_measure(ctx) ? ui_text_edit_measure(ctx, S("\xE2\x80\xA2")).x : 0.0f;
+    return locate_click_fixed_width(state, x, bullet_w > 0.0f ? bullet_w : 8.0f);
+}
+
+static int midpoint_utf8_boundary(const char* buf, int lo, int hi) {
+    const int next = utf8_next_boundary(buf, hi, lo);
+    if (next >= hi) {
+        return hi;
+    }
+    const int mid = clamp_utf8_boundary(buf, (u32)hi, (u32)(lo + (hi - lo) / 2));
+    return mid > lo ? mid : next;
+}
+
+static int locate_click_plain(const FlTextInputState* state, FlUiCtx* ctx, float x) {
+    const int len = (int)state->buffer_length;
+    const float total_w = can_measure(ctx) ? prefix_width(ctx, state, len) : 0.0f;
+    if (total_w <= 0.0f) {
+        return locate_click_fixed_width(state, x, 8.0f);
+    }
+    if (x >= total_w) {
+        return len;
+    }
+
+    int lo = 0;
+    int hi = len;
+    float w_lo = 0.0f;
+    float w_hi = total_w;
+    for (;;) {
+        const int mid = midpoint_utf8_boundary(state->buffer, lo, hi);
+        if (mid >= hi) {
+            break;
+        }
+        const float w_mid = prefix_width(ctx, state, mid);
+        if (x < w_mid) {
+            hi = mid;
+            w_hi = w_mid;
+        } else {
+            lo = mid;
+            w_lo = w_mid;
+        }
+    }
+    return (x - w_lo < w_hi - x) ? lo : hi;
+}
+
+void ui_text_edit_click(FlTextInputState* state, const FlTextInputConfig* cfg, float x) {
+    if (!text_input_has_buffer(state) || !state->stb_state) {
+        return;
+    }
+    int pos = 0;
+    if (x > 0.0f && state->buffer_length > 0) {
+        pos = cfg->password_mode ? locate_click_password(state, g_ui_ctx, x) : locate_click_plain(state, g_ui_ctx, x);
+    }
+    collapse_cursor(state, pos);
     state->cursor_blink_t = 0.0f;
 }
 

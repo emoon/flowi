@@ -50,6 +50,8 @@ struct FlTextInputState {
     bool select_all_requested;
     bool focused_sync_armed;
     bool buffer_mutated;
+    bool has_blurred;
+    u64 blurred_frame;
     FlUiCtx* vk_ctx;
     FlArena* arena;
 };

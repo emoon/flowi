@@ -42,5 +42,8 @@ FlString ui_text_edit_selection(const FlTextInputState* state);
 // Delete the selection. Restarts the caret blink.
 void ui_text_edit_cut(FlTextInputState* state);
 
+// Place the caret at screen-space x relative to the start of the displayed text, snapping to a UTF-8 boundary.
+void ui_text_edit_click(FlTextInputState* state, const FlTextInputConfig* cfg, float x);
+
 // Size of text in screen px at the active font and text scale.
 Vec2 ui_text_edit_measure(FlUiCtx* ctx, FlString text);

@@ -187,6 +187,7 @@ static void item_update_resolved(FlUiCtx* self, ItemState* item, const HitItemTa
     item->hit_pass = state->pass;
     item->frame = self->shared->item_epoch;
     item->hit_layer = target->root_index;
+    item->hit_element_index = target->element_index;
     item_set_geometry(self, item, &target->box, target->clip);
     item_set_interaction(self, item, target, state);
     update_item_animations(item, state->rates);
@@ -339,6 +340,25 @@ void ui_hit_test_frame(FlUiCtx* self, Clay_RenderCommandArray commands, float dt
     }
 
     update_unemitted_items(self, &state);
+    self->last_hit_test_pass = state.pass;
+    self->hot_state_id = self->hot_id;
     self->next_hot_id = state.hot.id;
     self->next_hot_scroll_target_id = state.hot_scroll.id;
+}
+
+u32 ui_hit_test_top_item_at(const FlUiCtx* self, Vec2 point) {
+    const u64 pass = self->last_hit_test_pass;
+    if (pass == 0) {
+        return 0;
+    }
+    HitWinner winner = { 0, -1, -1 };
+    for_each_hashmap(&self->shared->item_state, key, item) {
+        if (item->hit_pass != pass || !item->state.found) {
+            continue;
+        }
+        if (item_takes_hover(self, item, *key, point)) {
+            hit_winner_record(&winner, *key, item->hit_layer, item->hit_element_index);
+        }
+    }
+    return winner.id;
 }

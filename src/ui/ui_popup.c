@@ -174,19 +174,38 @@ void fl_popup_close_scope(FlLayoutId anchor_id) {
     }
 }
 
-void ui_popup_register_panel(FlUiCtx* ctx, u32 scope_id, u32 element_id) {
+static bool panel_list_try_add(UiPopupPanel* panels, u32* count, u32 scope_id, u32 element_id) {
     if (scope_id == 0 || element_id == 0) {
-        return;
+        return true;
     }
-    for_count(i, ctx->next_popup_panel_count) {
-        const UiPopupPanel* p = &ctx->next_popup_panels[i];
-        if (p->scope_id == scope_id && p->element_id == element_id) {
-            return;
+    for_count(i, *count) {
+        if (panels[i].scope_id == scope_id && panels[i].element_id == element_id) {
+            return true;
         }
     }
-    if (ctx->next_popup_panel_count < UI_POPUP_MAX_PANELS) {
-        ctx->next_popup_panels[ctx->next_popup_panel_count++]
-            = (UiPopupPanel) { .scope_id = scope_id, .element_id = element_id };
+    if (*count >= UI_POPUP_MAX_PANELS) {
+        return false;
+    }
+    panels[(*count)++] = (UiPopupPanel) { .scope_id = scope_id, .element_id = element_id };
+    return true;
+}
+
+void ui_popup_register_panel(FlUiCtx* ctx, u32 scope_id, u32 element_id) {
+    panel_list_try_add(ctx->next_popup_panels, &ctx->next_popup_panel_count, scope_id, element_id);
+}
+
+void ui_anchored_overlay_register(FlUiCtx* ctx, u32 parent_id, u32 element_id) {
+    if (panel_list_try_add(ctx->next_anchored_overlays, &ctx->next_anchored_overlay_count, parent_id, element_id)) {
+        return;
+    }
+    if (parent_id != ctx->focused_id) {
+        return;
+    }
+    for_count(i, UI_POPUP_MAX_PANELS) {
+        if (ctx->next_anchored_overlays[i].scope_id != ctx->focused_id) {
+            ctx->next_anchored_overlays[i] = (UiPopupPanel) { .scope_id = parent_id, .element_id = element_id };
+            return;
+        }
     }
 }
 
@@ -201,6 +220,12 @@ void ui_popup_promote_panels(FlUiCtx* ctx) {
         }
     }
     ctx->popup_panel_count = count;
+
+    for_count(i, ctx->next_anchored_overlay_count) {
+        ctx->anchored_overlays[i] = ctx->next_anchored_overlays[i];
+    }
+    ctx->anchored_overlay_count = ctx->next_anchored_overlay_count;
+    ctx->next_anchored_overlay_count = 0;
 }
 
 static bool box_contains_point(Clay_BoundingBox b, Vec2 point) {
@@ -209,9 +234,9 @@ static bool box_contains_point(Clay_BoundingBox b, Vec2 point) {
     return b.width > 0.0f && b.height > 0.0f && in_x && in_y;
 }
 
-static bool point_in_popup_panels(const FlUiCtx* ctx, u32 scope_id, Vec2 point) {
-    for_count(i, ctx->popup_panel_count) {
-        const UiPopupPanel* p = &ctx->popup_panels[i];
+static bool point_in_panel_list(const UiPopupPanel* panels, u32 count, u32 scope_id, Vec2 point) {
+    for_count(i, count) {
+        const UiPopupPanel* p = &panels[i];
         if (p->scope_id != scope_id) {
             continue;
         }
@@ -221,6 +246,14 @@ static bool point_in_popup_panels(const FlUiCtx* ctx, u32 scope_id, Vec2 point) 
         }
     }
     return false;
+}
+
+bool ui_anchored_overlay_click_inside(const FlUiCtx* ctx, u32 parent_id) {
+    if (parent_id == 0) {
+        return false;
+    }
+    Vec2 mouse = { ctx->input_state.mouse.x, ctx->input_state.mouse.y };
+    return point_in_panel_list(ctx->anchored_overlays, ctx->anchored_overlay_count, parent_id, mouse);
 }
 
 static bool hot_item_in_scope(const FlUiCtx* ctx, u32 scope_id, Vec2 point) {
@@ -234,15 +267,29 @@ static bool hot_item_in_scope(const FlUiCtx* ctx, u32 scope_id, Vec2 point) {
     return ui_item_hit_contains(hot_item, point);
 }
 
+static bool anchored_overlay_in_scope(const FlUiCtx* ctx, u32 scope_id, Vec2 point) {
+    if (ctx->focused_id == 0) {
+        return false;
+    }
+    const ItemState* focused = hashmap_get(&ctx->shared->item_state, ctx->focused_id);
+    if (focused == nullptr || focused->popup_scope_id != scope_id) {
+        return false;
+    }
+    return point_in_panel_list(ctx->anchored_overlays, ctx->anchored_overlay_count, ctx->focused_id, point);
+}
+
 bool ui_popup_click_inside(const FlUiCtx* ctx, u32 scope_id) {
     if (scope_id == 0) {
         return false;
     }
     Vec2 mouse = { ctx->input_state.mouse.x, ctx->input_state.mouse.y };
-    if (point_in_popup_panels(ctx, scope_id, mouse)) {
+    if (point_in_panel_list(ctx->popup_panels, ctx->popup_panel_count, scope_id, mouse)) {
         return true;
     }
-    return hot_item_in_scope(ctx, scope_id, mouse);
+    if (hot_item_in_scope(ctx, scope_id, mouse)) {
+        return true;
+    }
+    return anchored_overlay_in_scope(ctx, scope_id, mouse);
 }
 
 // Click outside, skipped on the frame the popup opened (the click that opened it shouldn't close it).

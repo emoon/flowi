@@ -1,5 +1,17 @@
 mod text_input_state
 
+/// The active selection range of a `TextInput` in UTF-8 bytes.
+///
+/// Returned by `TextInput::selection_byte_range`. When nothing is selected, `start` and `end` both equal the caret
+/// byte offset.
+#[attributes(Copy)]
+struct TextInputSelection {
+    /// The start byte offset of the selection (inclusive).
+    start: u32,
+    /// The end byte offset of the selection (exclusive).
+    end: u32,
+}
+
 /// A single-line text field, such as a search box or an inline rename.
 ///
 /// Create the field once and keep it across frames. Each frame, show it and act on the signal it returns. Use
@@ -26,6 +38,14 @@ api TextInput {
     /// keeping the pre-edit snapshot, call `TextInput::set_text_keep_snapshot` before echoing the same value to
     /// `TextInput::sync_text_focused`.
     [borrowed] set_text_keep_snapshot(state: *TextInputState, text: String)
+    /// Replaces the text with a copy of `text` and moves the cursor to `cursor_byte_offset` without changing the
+    /// revert snapshot.
+    ///
+    /// `cursor_byte_offset` is clamped to the length of `text` and snapped back to a UTF-8 character boundary.
+    /// Focus is left unchanged. If `text` exceeds the maximum buffer length, the text and cursor are left unchanged.
+    /// Use this to splice an autocomplete token while keeping the pre-edit snapshot used by
+    /// `TextInputConfig.revert_on_cancel`.
+    [borrowed] set_text_with_cursor(state: *TextInputState, text: String, cursor_byte_offset: u32)
     /// Replaces the text with a copy of `text` if the field does not have focus.
     ///
     /// Call this inside a frame callback with the external value so updates show while unfocused without overwriting
@@ -72,6 +92,19 @@ api TextInput {
     /// The string points into the field's buffer. It stays valid until the text next changes, from code or from the
     /// user typing, or until you free the field.
     [const] [rename(text)] get_text(state: *TextInputState) -> String
+    /// Returns the caret position as a UTF-8 byte offset into the current text.
+    [const] cursor_byte_offset(state: *TextInputState) -> u32
+    /// Returns the active selection range as UTF-8 byte offsets into the current text.
+    ///
+    /// `TextInputSelection.start` is always less than or equal to `TextInputSelection.end`. When nothing is
+    /// selected, both equal the caret byte offset.
+    [const] selection_byte_range(state: *TextInputState) -> TextInputSelection
+    /// Returns true if the text field lost keyboard focus on the current frame.
+    ///
+    /// Fires for a single frame when focus moves away (for example via Tab, Escape with
+    /// `TextInputConfig.revert_on_cancel`, or a click outside the field and its anchored overlays).
+    /// Call this after `TextInput::show` on the same frame while a UI context is active.
+    [manual] [const] blurred(state: *TextInputState) -> bool
     /// Removes all text and moves the cursor to the start.
     ///
     /// If the field has focus, this also updates the revert snapshot used by `TextInputConfig.revert_on_cancel`.

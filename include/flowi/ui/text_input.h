@@ -15,6 +15,17 @@
 extern "C" {
 #endif
 
+// The active selection range of a `TextInput` in UTF-8 bytes.
+//
+// Returned by `fl_text_input_selection_byte_range`. When nothing is selected, `start` and `end` both equal the caret
+// byte offset.
+typedef struct FlTextInputSelection {
+    // The start byte offset of the selection (inclusive).
+    uint32_t start;
+    // The end byte offset of the selection (exclusive).
+    uint32_t end;
+} FlTextInputSelection;
+
 // A single-line text field, such as a search box or an inline rename.
 //
 // Create the field once and keep it across frames. Each frame, show it and act on the signal it returns. Use
@@ -40,6 +51,14 @@ FL_API void fl_text_input_set_text(FlTextInputState* state, FlString text);
 // keeping the pre-edit snapshot, call `fl_text_input_set_text_keep_snapshot` before echoing the same value to
 // `fl_text_input_sync_text_focused`.
 FL_API void fl_text_input_set_text_keep_snapshot(FlTextInputState* state, FlString text);
+// Replaces the text with a copy of `text` and moves the cursor to `cursor_byte_offset` without changing the
+// revert snapshot.
+//
+// `cursor_byte_offset` is clamped to the length of `text` and snapped back to a UTF-8 character boundary.
+// Focus is left unchanged. If `text` exceeds the maximum buffer length, the text and cursor are left unchanged.
+// Use this to splice an autocomplete token while keeping the pre-edit snapshot used by
+// `FlTextInputConfig.revert_on_cancel`.
+FL_API void fl_text_input_set_text_with_cursor(FlTextInputState* state, FlString text, uint32_t cursor_byte_offset);
 // Replaces the text with a copy of `text` if the field does not have focus.
 //
 // Call this inside a frame callback with the external value so updates show while unfocused without overwriting
@@ -86,6 +105,19 @@ FL_API void fl_text_input_commit_snapshot(FlTextInputState* state);
 // The string points into the field's buffer. It stays valid until the text next changes, from code or from the
 // user typing, or until you free the field.
 FL_API FlString fl_text_input_get_text(FlTextInputState* state);
+// Returns the caret position as a UTF-8 byte offset into the current text.
+FL_API uint32_t fl_text_input_cursor_byte_offset(FlTextInputState* state);
+// Returns the active selection range as UTF-8 byte offsets into the current text.
+//
+// `FlTextInputSelection.start` is always less than or equal to `FlTextInputSelection.end`. When nothing is
+// selected, both equal the caret byte offset.
+FL_API FlTextInputSelection fl_text_input_selection_byte_range(FlTextInputState* state);
+// Returns true if the text field lost keyboard focus on the current frame.
+//
+// Fires for a single frame when focus moves away (for example via Tab, Escape with
+// `FlTextInputConfig.revert_on_cancel`, or a click outside the field and its anchored overlays).
+// Call this after `fl_text_input_show` on the same frame while a UI context is active.
+FL_API bool fl_text_input_blurred(FlTextInputState* state);
 // Removes all text and moves the cursor to the start.
 //
 // If the field has focus, this also updates the revert snapshot used by `FlTextInputConfig.revert_on_cancel`.

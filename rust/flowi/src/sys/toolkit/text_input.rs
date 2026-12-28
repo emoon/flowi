@@ -3,6 +3,26 @@
 #[allow(unused_imports)]
 use crate::sys::text_input_state::*;
 
+/// The active selection range of a `TextInput` in UTF-8 bytes.
+///
+/// Returned by `fl_text_input_selection_byte_range`. When nothing is selected, `start` and `end` both equal the caret
+/// byte offset.
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct TextInputSelection {
+    /// The start byte offset of the selection (inclusive).
+    pub start: u32,
+    /// The end byte offset of the selection (exclusive).
+    pub end: u32,
+}
+
+const _: () = {
+    assert!(core::mem::size_of::<TextInputSelection>() == 8, "TextInputSelection size drift");
+    assert!(core::mem::align_of::<TextInputSelection>() == 4, "TextInputSelection align drift");
+    assert!(core::mem::offset_of!(TextInputSelection, start) == 0, "TextInputSelection.start offset drift");
+    assert!(core::mem::offset_of!(TextInputSelection, end) == 4, "TextInputSelection.end offset drift");
+};
+
 // A single-line text field, such as a search box or an inline rename.
 //
 // Create the field once and keep it across frames. Each frame, show it and act on the signal it returns. Use
@@ -29,6 +49,14 @@ extern "C" {
     /// keeping the pre-edit snapshot, call `fl_text_input_set_text_keep_snapshot` before echoing the same value to
     /// `fl_text_input_sync_text_focused`.
     pub fn fl_text_input_set_text_keep_snapshot(state: *mut crate::sys::TextInputState, text: crate::sys::RawStr);
+    /// Replaces the text with a copy of `text` and moves the cursor to `cursor_byte_offset` without changing the
+    /// revert snapshot.
+    ///
+    /// `cursor_byte_offset` is clamped to the length of `text` and snapped back to a UTF-8 character boundary.
+    /// Focus is left unchanged. If `text` exceeds the maximum buffer length, the text and cursor are left unchanged.
+    /// Use this to splice an autocomplete token while keeping the pre-edit snapshot used by
+    /// `TextInputConfig.revert_on_cancel`.
+    pub fn fl_text_input_set_text_with_cursor(state: *mut crate::sys::TextInputState, text: crate::sys::RawStr, cursor_byte_offset: u32);
     /// Replaces the text with a copy of `text` if the field does not have focus.
     ///
     /// Call this inside a frame callback with the external value so updates show while unfocused without overwriting
@@ -75,6 +103,19 @@ extern "C" {
     /// The string points into the field's buffer. It stays valid until the text next changes, from code or from the
     /// user typing, or until you free the field.
     pub fn fl_text_input_get_text(state: *mut crate::sys::TextInputState) -> crate::sys::RawStr;
+    /// Returns the caret position as a UTF-8 byte offset into the current text.
+    pub fn fl_text_input_cursor_byte_offset(state: *mut crate::sys::TextInputState) -> u32;
+    /// Returns the active selection range as UTF-8 byte offsets into the current text.
+    ///
+    /// `TextInputSelection.start` is always less than or equal to `TextInputSelection.end`. When nothing is
+    /// selected, both equal the caret byte offset.
+    pub fn fl_text_input_selection_byte_range(state: *mut crate::sys::TextInputState) -> crate::sys::TextInputSelection;
+    /// Returns true if the text field lost keyboard focus on the current frame.
+    ///
+    /// Fires for a single frame when focus moves away (for example via Tab, Escape with
+    /// `TextInputConfig.revert_on_cancel`, or a click outside the field and its anchored overlays).
+    /// Call this after `fl_text_input_show` on the same frame while a UI context is active.
+    pub fn fl_text_input_blurred(state: *mut crate::sys::TextInputState) -> bool;
     /// Removes all text and moves the cursor to the start.
     ///
     /// If the field has focus, this also updates the revert snapshot used by `TextInputConfig.revert_on_cancel`.

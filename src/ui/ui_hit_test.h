@@ -13,3 +13,6 @@ void ui_hit_test_frame(FlUiCtx* self, Clay_RenderCommandArray commands, float dt
 bool ui_item_hit_contains(const ItemState* item, Vec2 point);
 
 bool ui_hit_test_occluded(const FlUiCtx* ctx, i32 hit_layer, Vec2 point);
+
+// Topmost interactive item id at point from this context's last hit-test pass, or 0 if none.
+u32 ui_hit_test_top_item_at(const FlUiCtx* self, Vec2 point);

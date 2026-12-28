@@ -523,12 +523,17 @@ pub struct TextInputConfig {
     /// Use this with `revert_on_cancel` when you validate submitted text and reject invalid values. Call
     /// `fl_text_input_commit_snapshot` when you accept a submit so a later Escape restores the accepted text.
     pub keep_snapshot_on_submit: bool,
+    /// Whether pressing Tab, Shift+Tab, Up, Down, PageUp, or PageDown keeps focus on the input instead of moving
+    /// focus to another widget.
+    ///
+    /// `fl_input_key_pressed` still reports those keys so you can drive an autocomplete popup or accept a suggestion.
+    pub retain_focus_on_nav: bool,
     /// The settings shared by every widget.
     pub widget: crate::sys::WidgetConfig,
 }
 
 const _: () = {
-    assert!(core::mem::size_of::<TextInputConfig>() == 136, "TextInputConfig size drift");
+    assert!(core::mem::size_of::<TextInputConfig>() == 144, "TextInputConfig size drift");
     assert!(core::mem::align_of::<TextInputConfig>() == 8, "TextInputConfig align drift");
     assert!(core::mem::offset_of!(TextInputConfig, max_length) == 0, "TextInputConfig.max_length offset drift");
     assert!(core::mem::offset_of!(TextInputConfig, allowed_chars) == 8, "TextInputConfig.allowed_chars offset drift");
@@ -543,6 +548,7 @@ const _: () = {
     assert!(core::mem::offset_of!(TextInputConfig, borderless) == 69, "TextInputConfig.borderless offset drift");
     assert!(core::mem::offset_of!(TextInputConfig, revert_on_cancel) == 70, "TextInputConfig.revert_on_cancel offset drift");
     assert!(core::mem::offset_of!(TextInputConfig, keep_snapshot_on_submit) == 71, "TextInputConfig.keep_snapshot_on_submit offset drift");
-    assert!(core::mem::offset_of!(TextInputConfig, widget) == 72, "TextInputConfig.widget offset drift");
+    assert!(core::mem::offset_of!(TextInputConfig, retain_focus_on_nav) == 72, "TextInputConfig.retain_focus_on_nav offset drift");
+    assert!(core::mem::offset_of!(TextInputConfig, widget) == 80, "TextInputConfig.widget offset drift");
 };
 

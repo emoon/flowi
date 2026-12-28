@@ -354,6 +354,11 @@ typedef struct FlTextInputConfig {
     // Use this with `revert_on_cancel` when you validate submitted text and reject invalid values. Call
     // `fl_text_input_commit_snapshot` when you accept a submit so a later Escape restores the accepted text.
     bool keep_snapshot_on_submit;
+    // Whether pressing Tab, Shift+Tab, Up, Down, PageUp, or PageDown keeps focus on the input instead of moving
+    // focus to another widget.
+    //
+    // `fl_input_key_pressed` still reports those keys so you can drive an autocomplete popup or accept a suggestion.
+    bool retain_focus_on_nav;
     // The settings shared by every widget.
     FlWidgetConfig widget;
 } FlTextInputConfig;

@@ -831,6 +831,11 @@ pub struct TextInputConfig<'a> {
     /// Use this with `revert_on_cancel` when you validate submitted text and reject invalid values. Call
     /// `TextInput::commit_snapshot` when you accept a submit so a later Escape restores the accepted text.
     pub keep_snapshot_on_submit: bool,
+    /// Whether pressing Tab, Shift+Tab, Up, Down, PageUp, or PageDown keeps focus on the input instead of moving
+    /// focus to another widget.
+    ///
+    /// `Input::key_pressed` still reports those keys so you can drive an autocomplete popup or accept a suggestion.
+    pub retain_focus_on_nav: bool,
     /// The settings shared by every widget.
     pub widget: crate::generated::widget_config::WidgetConfig<'a>,
 }
@@ -859,6 +864,7 @@ impl Default for TextInputConfig<'_> {
             borderless: zero.borderless,
             revert_on_cancel: zero.revert_on_cancel,
             keep_snapshot_on_submit: zero.keep_snapshot_on_submit,
+            retain_focus_on_nav: zero.retain_focus_on_nav,
             widget: Default::default(),
         }
     }
@@ -889,6 +895,7 @@ impl TextInputConfig<'_> {
                 borderless: self.borderless,
                 revert_on_cancel: self.revert_on_cancel,
                 keep_snapshot_on_submit: self.keep_snapshot_on_submit,
+                retain_focus_on_nav: self.retain_focus_on_nav,
                 widget: self.widget.to_sys(),
             }
         }

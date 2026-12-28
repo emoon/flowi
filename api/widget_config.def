@@ -351,6 +351,11 @@ struct TextInputConfig {
     /// Use this with `revert_on_cancel` when you validate submitted text and reject invalid values. Call
     /// `TextInput::commit_snapshot` when you accept a submit so a later Escape restores the accepted text.
     keep_snapshot_on_submit: bool,
+    /// Whether pressing Tab, Shift+Tab, Up, Down, PageUp, or PageDown keeps focus on the input instead of moving
+    /// focus to another widget.
+    ///
+    /// `Input::key_pressed` still reports those keys so you can drive an autocomplete popup or accept a suggestion.
+    retain_focus_on_nav: bool,
     /// The settings shared by every widget.
     widget: WidgetConfig,
 }

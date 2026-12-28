@@ -11,6 +11,7 @@
 #include <ui/ui_theme.h>
 #include <ui/ui_types.h>
 #include "ui.h"
+#include "ui_popup.h"
 #include "ui_private.h"
 #include "ui_text_buffer.h"
 #include "ui_text_edit.h"
@@ -341,6 +342,41 @@ static void open_virtual_keyboard(const TextField* f, FlString label) {
     f->state->vk_ctx = ctx;
 }
 
+static bool pointer_hits_field(const FlUiCtx* ctx, u32 clay_id) {
+    if (clay_id == 0 || ctx->press_hit_id != clay_id) {
+        return false;
+    }
+    const ItemState* item = hashmap_get(&ctx->shared->item_state, clay_id);
+    if (item == nullptr || !item->state.found) {
+        return false;
+    }
+    return ctx->popup_focus_scope_id == 0 || item->popup_scope_id == ctx->popup_focus_scope_id;
+}
+
+static bool outside_click_blurs(const TextField* f, u32 clay_id, bool pressed_inside) {
+    if (!f->ctx->mouse_pressed_this_frame || pressed_inside) {
+        return false;
+    }
+    if (f->ctx->active_virtual_keyboard != nullptr) {
+        return false;
+    }
+    return !ui_anchored_overlay_click_inside(f->ctx, clay_id);
+}
+
+static void record_blur(FlTextInputState* state, u64 frame_counter) {
+    state->has_blurred = true;
+    state->blurred_frame = frame_counter;
+}
+
+static void release_focus_on_blur(const TextField* f, u32 clay_id, FlSignal* signal) {
+    ui_item_release_focus(f->ctx, clay_id);
+    signal->focused = false;
+    record_blur(f->state, f->ctx->frame_counter);
+    f->state->was_focused_last_frame = false;
+    f->state->snapshot.valid = false;
+    f->state->focused_sync_armed = false;
+}
+
 // Restore the latest snapshot and release keyboard focus on Escape while preserving signal->cancelled.
 static void revert_and_unfocus(const TextField* f, FlLayoutId input_id, FlSignal* signal) {
     FlTextInputState* state = f->state;
@@ -353,12 +389,8 @@ static void revert_and_unfocus(const TextField* f, FlLayoutId input_id, FlSignal
         state->target_scroll_x = 0.0f;
     }
 
-    ui_item_release_focus(f->ctx, fl_input_hashed_id(input_id));
-
-    signal->focused = false;
     signal->text_changed = false;
-    state->was_focused_last_frame = false;
-    state->focused_sync_armed = false;
+    release_focus_on_blur(f, fl_input_hashed_id(input_id), signal);
 }
 
 static void expire_stale_focus(FlTextInputState* state, u64 frame_counter) {
@@ -390,17 +422,46 @@ static bool handle_revert_or_submit(const TextField* f, FlLayoutId input_id, FlS
     return false;
 }
 
-// Per-frame work of a focused field: snapshot and virtual keyboard on focus gain, then keyboard handling.
-static void update_focused(const TextField* f, FlString label, FlLayoutId input_id, FlSignal* signal) {
-    FlTextInputState* state = f->state;
-    expire_stale_focus(state, f->ctx->frame_counter);
+static void consume_retained_nav(const TextField* f) {
+    if (f->cfg->borderless || f->cfg->retain_focus_on_nav) {
+        fl_consume_nav_up();
+        fl_consume_nav_down();
+    }
+    if (f->cfg->retain_focus_on_nav) {
+        f->ctx->nav_next_pressed = false;
+        f->ctx->nav_prev_pressed = false;
+    }
+}
 
-    const bool gained = signal->focused && !state->was_focused_last_frame;
+static void sync_live_focus_loss(const TextField* f, u32 clay_id, FlSignal* signal) {
+    if (f->ctx->focused_id != clay_id) {
+        signal->focused = false;
+    }
+}
+
+// Per-frame work of a focused field: snapshot and virtual keyboard on focus gain, then keyboard handling.
+static void update_focused(const TextField* f, FlString label, FlLayoutId input_id, bool pressed_inside,
+                           FlSignal* signal) {
+    FlTextInputState* state = f->state;
+    const u32 clay_id = fl_input_hashed_id(input_id);
+    expire_stale_focus(state, f->ctx->frame_counter);
+    sync_live_focus_loss(f, clay_id, signal);
+
+    const bool was_focused = state->was_focused_last_frame;
+    const bool gained = signal->focused && !was_focused;
     state->was_focused_last_frame = signal->focused;
+    state->has_blurred = false;
 
     if (!signal->focused) {
+        if (was_focused) {
+            record_blur(state, f->ctx->frame_counter);
+        }
         state->snapshot.valid = false;
         state->focused_sync_armed = false;
+        return;
+    }
+    if (outside_click_blurs(f, clay_id, pressed_inside)) {
+        release_focus_on_blur(f, clay_id, signal);
         return;
     }
     if (gained) {
@@ -413,10 +474,7 @@ static void update_focused(const TextField* f, FlString label, FlLayoutId input_
     }
 
     f->ctx->text_input_focused_this_frame = true;
-    if (f->cfg->borderless) {
-        fl_consume_nav_up();
-        fl_consume_nav_down();
-    }
+    consume_retained_nav(f);
 }
 
 // clang-format off
@@ -502,12 +560,20 @@ FlSignal fl_text_input_show_impl(FlString label, FlTextInputState* state, FlText
     FlItemFlags flags = FlItemFlags_clickable | FlItemFlags_focusable | FlItemFlags_hot_animation | FlItemFlags_focus_animation;
     FlSignal signal = ui_item_behavior(input_id, flags, cfg.widget);
 
+    const u32 clay_id = fl_input_hashed_id(input_id);
+    const bool pressed_inside = ctx->mouse_pressed_this_frame && pointer_hits_field(ctx, clay_id);
+
     // Text input needs explicit focus when clicked (UI doesn't auto-focus clickable widgets)
-    if (signal.clicked) {
-        ctx->focused_id = fl_input_hashed_id(input_id);
+    if (pressed_inside) {
+        ctx->focused_id = clay_id;
+        const FieldBox box = field_box(&field, clay_id);
+        const float text_x = (signal.mouse_pos.x - box.padding_h) * ui_scale_x(ctx) + state->scroll_offset_x;
+        ui_text_edit_click(state, &cfg, text_x);
+    } else if (signal.clicked) {
+        ctx->focused_id = clay_id;
     }
 
-    update_focused(&field, label, input_id, &signal);
+    update_focused(&field, label, input_id, pressed_inside, &signal);
     render_field(&field, input_id, signal.focused);
 
     if (ctx->active_virtual_keyboard && ctx->vk_target_text_input == state) {
