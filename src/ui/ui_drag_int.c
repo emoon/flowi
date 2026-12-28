@@ -539,6 +539,7 @@ static FlDragIntResult drag_int_run_edit(const DragIntContext* d, UiDragIntState
         .revert_on_cancel = true,
         .widget = { .id_index = edit_id.id },
     };
+    const FlString saved_text_input = d->ui->text_input_this_frame;
     if (!just_entered) {
         drag_int_step_edit_draft(d, di, edit_clay_id, &ti_cfg);
     }
@@ -551,6 +552,7 @@ static FlDragIntResult drag_int_run_edit(const DragIntContext* d, UiDragIntState
                       .border = fl_border(d->theme.border.focus, d->box.border_width)) {
         ti_sig = fl_text_input_show_impl(edit_id.name, di->edit_input, ti_cfg);
     }
+    d->ui->text_input_this_frame = saved_text_input;
 
     if (just_entered) {
         res.signal = ti_sig;

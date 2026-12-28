@@ -307,3 +307,7 @@ void ui_input_update(FlUiCtx* ctx, double dt) {
     advance_gamepads(state, dt);
     clear_window_events(&state->window_events);
 }
+
+FlString fl_input_typed_text(void) {
+    return g_ui_ctx->text_input_this_frame;
+}

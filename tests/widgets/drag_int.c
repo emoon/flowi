@@ -17,6 +17,8 @@ typedef struct DiProbe {
     bool set_focus;
     FlDragIntResult last;
     FlElementState rect;
+    char typed_after[64];
+    u64 typed_after_len;
 } DiProbe;
 
 static const FlString k_di_id = FL_S_("drag_field");
@@ -37,6 +39,11 @@ static void di_frame(void* user) {
             cfg.widget.id_override = k_di_id;
             p->last = fl_drag_int_impl(FL_S("Gain"), &p->value, p->min_val, p->max_val, cfg);
         }
+    }
+    const FlString typed = fl_input_typed_text();
+    p->typed_after_len = typed.length < sizeof(p->typed_after) ? typed.length : sizeof(p->typed_after);
+    if (p->typed_after_len > 0) {
+        memcpy(p->typed_after, typed.data, p->typed_after_len);
     }
     p->rect = fl_input_get_element_state_by_id(fl_input_hashed_id((FlLayoutId) { .name = k_di_id, .id = 0 }));
 }
@@ -765,6 +772,8 @@ UTEST(ui_drag_int, inline_edit_up_down_stepping_and_escape_revert) {
     fl_app_inject_text(d.app, FL_S("72"));
     fl_app_inject_key(d.app, FlKey_Up, true);
     di_ticks(&d, 1);
+    ASSERT_TRUE_MSG(fl_string_equals((FlString) { .data = d.p.typed_after, .length = d.p.typed_after_len }, FL_S("72")),
+                    "fl_input_typed_text still returns \"72\" after DragInt runs");
     fl_app_inject_key(d.app, FlKey_Up, false);
     fl_app_inject_mouse_move(d.app, 300, 140);
     di_ticks(&d, 2);

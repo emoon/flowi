@@ -131,6 +131,17 @@ impl Input {
         unsafe { crate::sys::fl_input_text_input_active() }
     }
 
+    /// Returns the composed UTF-8 text received this frame, or an empty string if none was received.
+    ///
+    /// Text beyond 64 bytes in one frame is dropped on a codepoint boundary. In C the returned view is only valid
+    /// for this frame, so copy it to keep it. Like the key queries, it does not depend on focus, so check
+    /// `Input::text_input_active` to skip it when a text input had focus in the previous frame.
+    #[inline]
+    pub fn typed_text() -> String {
+        let _frame = crate::frame_thread::ui_context_or_open_frame_guard("Input::typed_text");
+        unsafe { let ret = crate::sys::fl_input_typed_text(); ret.into_string() }
+    }
+
     /// Returns the state of the element `id` for this frame.
     ///
     /// If the element was not laid out, `ElementState.found` is false. In C the rect is in physical pixels, so

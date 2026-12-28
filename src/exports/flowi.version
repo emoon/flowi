@@ -197,6 +197,7 @@ FLOWI_1.0 {
     fl_input_push_window_event;
     fl_input_scroll_target;
     fl_input_text_input_active;
+    fl_input_typed_text;
     fl_input_viewport_size;
     fl_inspector_element_count;
     fl_inspector_element_get;

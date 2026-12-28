@@ -69,6 +69,12 @@ FL_API bool fl_input_key_released(FlKey key);
 // If you map keys to your own actions, skip the editing keys while this is true. Those are the characters,
 // Backspace, Delete and the arrows.
 FL_API bool fl_input_text_input_active(void);
+// Returns the composed UTF-8 text received this frame, or an empty string if none was received.
+//
+// Text beyond 64 bytes in one frame is dropped on a codepoint boundary. In C the returned view is only valid
+// for this frame, so copy it to keep it. Like the key queries, it does not depend on focus, so check
+// `fl_input_text_input_active` to skip it when a text input had focus in the previous frame.
+FL_API FlString fl_input_typed_text(void);
 // Returns the state of the element `id` for this frame.
 //
 // If the element was not laid out, `FlElementState.found` is false. In C the rect is in physical pixels, so
