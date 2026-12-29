@@ -293,7 +293,8 @@ static u64 dropdown_draw_list(const Dropdown* d, const DropdownSearch* search, c
                                         (FlListOpts) { .row_height = UI_DROPDOWN_ROW_HEIGHT,
                                                        .gap = UI_DROPDOWN_ROW_GAP,
                                                        .multi_select = false,
-                                                       .reorderable = false });
+                                                       .reorderable = false,
+                                                       .scrollbar_mode = FlScrollbarDisplayMode_Always });
 
         // Edge hand-offs out of the list: Nav-Up at the top returns to search; Nav-Down at the bottom enters Cancel.
         if (d->cfg->searchable && lr.nav_up_edge) {
