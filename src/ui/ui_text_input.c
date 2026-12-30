@@ -162,7 +162,12 @@ static const float s_scroll_ease_speed = 18.0f;
 // then ease toward the target.
 static void scroll_to_cursor(const TextField* f, FlString display, float cursor_x, float visible_width) {
     FlTextInputState* state = f->state;
-    if (display.length == 0 || !state->stb_state) {
+    if (!state->stb_state) {
+        return;
+    }
+    if (display.length == 0) {
+        state->scroll_offset_x = 0.0f;
+        state->target_scroll_x = 0.0f;
         return;
     }
 
@@ -201,9 +206,47 @@ typedef struct FieldBox {
     FlLayoutAlignmentY text_align;
 } FieldBox;
 
+static FlString format_char_counter(const TextField* f) {
+    const FlTextInputConfig* cfg = f->cfg;
+    if (!cfg->show_character_count || cfg->max_length == 0) {
+        return (FlString) { 0 };
+    }
+    const u32 count = (u32)utf8_codepoint_count(fl_text_input_get_text(f->state));
+    return fl_sprintf_arena(f->ctx->render_frame_allocator, "%u/%u", count, cfg->max_length);
+}
+
+static float text_viewport_px(const TextField* f, const FieldBox* box, FlString counter) {
+    const float visible_px = max(box->visible_width * ui_scale_x(f->ctx), 0.0f);
+    if (counter.length == 0) {
+        return visible_px;
+    }
+    return max(visible_px - ui_text_edit_measure(f->ctx, counter).x, 0.0f);
+}
+
+static float right_align_offset_x(const TextField* f, float viewport_px, FlString display) {
+    if (!f->cfg->align_right) {
+        return 0.0f;
+    }
+    if (display.length == 0) {
+        return viewport_px;
+    }
+    return max(viewport_px - ui_text_edit_measure(f->ctx, display).x, 0.0f);
+}
+
+static FlLayoutAlignmentX content_align_x(const TextField* f, float viewport_px, FlString display) {
+    if (!f->cfg->align_right) {
+        return LayoutAlignmentX_Left;
+    }
+    const FlString shown = display.length > 0 ? display : f->cfg->placeholder;
+    if (shown.length == 0) {
+        return LayoutAlignmentX_Right;
+    }
+    return ui_text_edit_measure(f->ctx, shown).x < viewport_px ? LayoutAlignmentX_Right : LayoutAlignmentX_Left;
+}
+
 // The text, or the placeholder while empty, followed by the optional character counter.
-static void render_content(const TextField* f, const FieldBox* box, FlString display) {
-    FlTextInputState* state = f->state;
+static void render_content(const TextField* f, const FieldBox* box, FlString display, FlString counter,
+                           FlLayoutAlignmentX align_x) {
     const FlTextInputConfig* cfg = f->cfg;
     const struct FlThemeColors* theme = ui_get_theme_colors(f->ctx);
 
@@ -211,7 +254,8 @@ static void render_content(const TextField* f, const FieldBox* box, FlString dis
         // TODO: Render selection highlight as a colored rectangle behind text
 
         // Wrap text in a growing container to prevent it from affecting parent layout
-        ui_layout_area(.sizing = { sizing_grow(), sizing_grow() }, .child_alignment = { .y = box->text_align }) {
+        ui_layout_area(.sizing = { sizing_grow(), sizing_grow() },
+                       .child_alignment = { .x = align_x, .y = box->text_align }) {
             fl_text_styled(display, (FlTextConfig) { .color = theme->text.primary, .valign = FlTextVAlign_Center });
         }
     } else if (cfg->placeholder.length > 0) {
@@ -219,9 +263,7 @@ static void render_content(const TextField* f, const FieldBox* box, FlString dis
         fl_text_styled(placeholder, (FlTextConfig) { .color = theme->text.secondary, .valign = FlTextVAlign_Center });
     }
 
-    if (cfg->show_character_count && cfg->max_length > 0) {
-        const u32 count = (u32)utf8_codepoint_count(fl_text_input_get_text(state));
-        const FlString counter = fl_sprintf_arena(f->ctx->render_frame_allocator, "%u/%u", count, cfg->max_length);
+    if (counter.length > 0) {
         fl_text_styled(counter, (FlTextConfig) { .color = theme->text.secondary, .valign = FlTextVAlign_Center });
     }
 }
@@ -300,15 +342,20 @@ static void render_cursor(const TextField* f, const FieldBox* box, u32 clay_id, 
     const FlColor color = ui_get_theme_colors(ctx)->text.primary;
 
     // Unique per-frame id for the cursor element.
+    const float caret_w = 2.0f * scale_x;
+    float caret_x = box->padding_h * scale_x + cursor_x - state->scroll_offset_x;
+    if (f->cfg->align_right && box->padding_h == 0.0f) {
+        caret_x = min(caret_x, max(box->visible_width * scale_x - caret_w, 0.0f));
+    }
     Clay__OpenElementWithId((Clay_ElementId) { .id = 0xFFFF0000 + (u32)(ctx->frame_counter & 0xFFFF) });
 
     Clay_ElementDeclaration cursor_decl = {
-        .layout = { .sizing = { .width = clay_fixed(2.0f * scale_x), .height = clay_fixed(cursor_h) } },
+        .layout = { .sizing = { .width = clay_fixed(caret_w), .height = clay_fixed(cursor_h) } },
         .backgroundColor = (Clay_Color) { color.r, color.g, color.b, color.a },
         .floating = { .attachTo = CLAY_ATTACH_TO_ELEMENT_WITH_ID,
                       .parentId = clay_id,
                       .attachPoints = { .element = CLAY_ATTACH_POINT_LEFT_TOP, .parent = CLAY_ATTACH_POINT_LEFT_TOP },
-                      .offset = { .x = box->padding_h * scale_x + cursor_x - state->scroll_offset_x, .y = cursor_top },
+                      .offset = { .x = caret_x, .y = cursor_top },
                       .pointerCaptureMode = CLAY_POINTER_CAPTURE_MODE_PASSTHROUGH,
                       .zIndex = 10 },
     };
@@ -493,9 +540,13 @@ static void render_field(const TextField* f, FlLayoutId input_id, bool focused) 
 
     const FlString display = text_buffer_display_copy(f->ctx->render_frame_allocator, fl_text_input_get_text(state),
                                                       f->cfg->password_mode);
+    const FlString counter = format_char_counter(f);
+    const float viewport_px = text_viewport_px(f, &box, counter);
+    const float align_offset_x = right_align_offset_x(f, viewport_px, display);
+    const FlLayoutAlignmentX align_x = content_align_x(f, viewport_px, display);
     const float cursor_x = (focused && state->stb_state) ? cursor_offset(f, display) : 0.0f;
     if (focused) {
-        scroll_to_cursor(f, display, cursor_x, box.visible_width);
+        scroll_to_cursor(f, display, cursor_x, viewport_px / ui_scale_x(f->ctx));
     }
 
     // Outer border container (focus ring)
@@ -507,17 +558,17 @@ static void render_field(const TextField* f, FlLayoutId input_id, bool focused) 
             input_id, .sizing = { box.inner_width, box.inner_height },
             .padding = fl_padding_hv(box.padding_h, box.padding_v), .color = bg_color,
             .radius = corner_radius(max(box.radius - box.border, 0.0f)),
-            .child_alignment = ui_align(Left, Center),
+            .child_alignment = { .x = align_x, .y = LayoutAlignmentY_Center },
             .clip = { .horizontal = true,
                       .vertical = false,
                       .manual_scroll = true,
                       .scroll_pos = ui_to_logical(f->ctx, -state->scroll_offset_x, 0.0f) }) {
-            render_content(f, &box, display);
+            render_content(f, &box, display, counter, align_x);
         }
 
         // Render blinking cursor when focused (outside the clipped container so it can attach to it)
         if (focused && state->stb_state) {
-            render_cursor(f, &box, clay_id, cursor_x);
+            render_cursor(f, &box, clay_id, align_offset_x + cursor_x);
         }
     }
 }
@@ -567,7 +618,13 @@ FlSignal fl_text_input_show_impl(FlString label, FlTextInputState* state, FlText
     if (pressed_inside) {
         ctx->focused_id = clay_id;
         const FieldBox box = field_box(&field, clay_id);
-        const float text_x = (signal.mouse_pos.x - box.padding_h) * ui_scale_x(ctx) + state->scroll_offset_x;
+        const FlString display = text_buffer_display_copy(ctx->render_frame_allocator, fl_text_input_get_text(state),
+                                                          cfg.password_mode);
+        const FlString counter = format_char_counter(&field);
+        const float viewport_px = text_viewport_px(&field, &box, counter);
+        const float align_offset_x = right_align_offset_x(&field, viewport_px, display);
+        const float text_x
+            = (signal.mouse_pos.x - box.padding_h) * ui_scale_x(ctx) - align_offset_x + state->scroll_offset_x;
         ui_text_edit_click(state, &cfg, text_x);
     } else if (signal.clicked) {
         ctx->focused_id = clay_id;

@@ -528,6 +528,10 @@ pub struct TextInputConfig {
     ///
     /// `fl_input_key_pressed` still reports those keys so you can drive an autocomplete popup or accept a suggestion.
     pub retain_focus_on_nav: bool,
+    /// Whether the text, placeholder, and cursor align to the right edge while the content fits inside the field.
+    ///
+    /// When the text overflows the visible width, it falls back to left-aligned horizontal scrolling.
+    pub align_right: bool,
     /// The settings shared by every widget.
     pub widget: crate::sys::WidgetConfig,
 }
@@ -549,6 +553,7 @@ const _: () = {
     assert!(core::mem::offset_of!(TextInputConfig, revert_on_cancel) == 70, "TextInputConfig.revert_on_cancel offset drift");
     assert!(core::mem::offset_of!(TextInputConfig, keep_snapshot_on_submit) == 71, "TextInputConfig.keep_snapshot_on_submit offset drift");
     assert!(core::mem::offset_of!(TextInputConfig, retain_focus_on_nav) == 72, "TextInputConfig.retain_focus_on_nav offset drift");
+    assert!(core::mem::offset_of!(TextInputConfig, align_right) == 73, "TextInputConfig.align_right offset drift");
     assert!(core::mem::offset_of!(TextInputConfig, widget) == 80, "TextInputConfig.widget offset drift");
 };
 

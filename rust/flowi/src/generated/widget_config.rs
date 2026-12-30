@@ -836,6 +836,10 @@ pub struct TextInputConfig<'a> {
     ///
     /// `Input::key_pressed` still reports those keys so you can drive an autocomplete popup or accept a suggestion.
     pub retain_focus_on_nav: bool,
+    /// Whether the text, placeholder, and cursor align to the right edge while the content fits inside the field.
+    ///
+    /// When the text overflows the visible width, it falls back to left-aligned horizontal scrolling.
+    pub align_right: bool,
     /// The settings shared by every widget.
     pub widget: crate::generated::widget_config::WidgetConfig<'a>,
 }
@@ -865,6 +869,7 @@ impl Default for TextInputConfig<'_> {
             revert_on_cancel: zero.revert_on_cancel,
             keep_snapshot_on_submit: zero.keep_snapshot_on_submit,
             retain_focus_on_nav: zero.retain_focus_on_nav,
+            align_right: zero.align_right,
             widget: Default::default(),
         }
     }
@@ -896,6 +901,7 @@ impl TextInputConfig<'_> {
                 revert_on_cancel: self.revert_on_cancel,
                 keep_snapshot_on_submit: self.keep_snapshot_on_submit,
                 retain_focus_on_nav: self.retain_focus_on_nav,
+                align_right: self.align_right,
                 widget: self.widget.to_sys(),
             }
         }

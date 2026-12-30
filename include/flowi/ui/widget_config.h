@@ -359,6 +359,10 @@ typedef struct FlTextInputConfig {
     //
     // `fl_input_key_pressed` still reports those keys so you can drive an autocomplete popup or accept a suggestion.
     bool retain_focus_on_nav;
+    // Whether the text, placeholder, and cursor align to the right edge while the content fits inside the field.
+    //
+    // When the text overflows the visible width, it falls back to left-aligned horizontal scrolling.
+    bool align_right;
     // The settings shared by every widget.
     FlWidgetConfig widget;
 } FlTextInputConfig;
